@@ -313,8 +313,8 @@ data class KeptNoteEdit(val wrote: String, val replaced: String? = null)
 
 /** What Undo needs, kept with the turn: the cells added, the code replaced, the text written or replaced (never the whole text). */
 @Serializable
-data class KeptChanges(val added: List<String> = emptyList(), val changed: List<KeptChanged> = emptyList(), val note: List<KeptNoteEdit> = emptyList()) {
-    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty()
+data class KeptChanges(val added: List<String> = emptyList(), val changed: List<KeptChanged> = emptyList(), val note: List<KeptNoteEdit> = emptyList(), val files: List<PhoneChange> = emptyList()) {
+    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty()
 }
 
 /** Kept records are written without nulls (the web's schema has absent fields, never null ones). */

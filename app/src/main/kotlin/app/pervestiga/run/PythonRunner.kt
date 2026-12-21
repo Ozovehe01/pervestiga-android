@@ -94,6 +94,8 @@ object PythonRunner {
             var started = 0L
             fun elapsed() = if (started == 0L) 0L else System.currentTimeMillis() - started
             val turn = Any()
+            var placed: app.pervestiga.data.PhoneStore.Placed? = null // files from the phone's folders this run was given
+            var whole = false // the code came to its end (or its own error), so what it wrote is whole
             try {
                 // Runs take turns for the phone's memory (RunTurn); the time limit starts with the code.
                 val mine = RunTurn.take(turn, { events.onStatus("Waiting for the other run to finish…") }) {
@@ -102,6 +104,12 @@ object PythonRunner {
                 if (!mine) return@async RunResult(RunOutcome.Stopped, null, 0)
                 // The Data library files the code names, into Python's working folder first.
                 runCatching { app.pervestiga.data.DataLibrary.place(context, code) { events.onStatus(it) } }
+                // The phone's own files it names, from the folders the user connected.
+                try {
+                    placed = app.pervestiga.data.PhoneStore.place(code) { events.onStatus(it) }
+                } catch (e: FriendlyException) {
+                    events.onOutput(Stream.Stderr, "Couldn't get the phone's files for this run: ${e.message}\n")
+                }
                 // A process that dies before this run's code starts ran none of it (one a Stop or the time limit
                 // just killed can still be on its way out when the next run binds): run it once more, fresh.
                 var attempt = 0
@@ -139,8 +147,8 @@ object PythonRunner {
                                 if (msg.data.getString(PyProtocol.STREAM) == "stderr") Stream.Stderr else Stream.Stdout,
                                 msg.data.getString(PyProtocol.TEXT).orEmpty(),
                             )
-                            PyProtocol.DONE -> return@async RunResult(RunOutcome.Ok, null, elapsed())
-                            PyProtocol.ERROR -> return@async RunResult(RunOutcome.Error, deviceError("python", msg.data.getString(PyProtocol.TEXT).orEmpty()), elapsed())
+                            PyProtocol.DONE -> { whole = true; return@async RunResult(RunOutcome.Ok, null, elapsed()) }
+                            PyProtocol.ERROR -> { whole = true; return@async RunResult(RunOutcome.Error, deviceError("python", msg.data.getString(PyProtocol.TEXT).orEmpty()), elapsed()) }
                         }
                     }
                     // The dead attempt's leftovers; a Stop pressed meanwhile still stops.
@@ -153,6 +161,13 @@ object PythonRunner {
                 RunResult(RunOutcome.Error, null, 0)
             } finally {
                 listeners.remove(id)
+                // What it wrote in the phone's folders is saved there before the next run starts, even when the note was left.
+                placed?.let { p ->
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        runCatching { if (whole) app.pervestiga.data.PhoneStore.collect(p) else app.pervestiga.data.PhoneStore.discard(p) }
+                            .getOrDefault(emptyList()).forEach { (line, problem) -> events.onOutput(if (problem) Stream.Stderr else Stream.Stdout, line + "\n") }
+                    }
+                }
                 RunTurn.give(turn)
             }
         }

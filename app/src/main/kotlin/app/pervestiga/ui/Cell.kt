@@ -322,6 +322,9 @@ fun CellBlock(
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
         if (serverLibs.isNotEmpty()) buffer.add(app.pervestiga.core.Stream.Stderr, "This code uses ${serverLibs.take(3).joinToString(", ")}, which ${if (serverLibs.size == 1) "runs" else "run"} on the server, so it's running there.\n")
+        if (!onDevice) app.pervestiga.core.phonePathsIn(src, app.pervestiga.data.PhoneStore.connected.value).firstOrNull()?.let { p ->
+            buffer.add(app.pervestiga.core.Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
+        }
         // pv_capture writes figures, tables and charts here (device runs) / server runs' are unpacked here.
         val outDir = java.io.File(context.cacheDir, "py-out/${java.util.UUID.randomUUID()}")
         var serverOutputs: LocalOutputs? = null

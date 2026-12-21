@@ -322,6 +322,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                 override suspend fun download(e: app.pervestiga.core.LabEntry) = app.pervestiga.data.WebApi.labDownload(e.path, e.kind)
                 override suspend fun push(e: app.pervestiga.core.LabEntry, repo: String, private: Boolean) = app.pervestiga.data.WebApi.labPush(e, repo, private).let { it.repo to it.url }
             }
+            override val files = app.pervestiga.data.PhoneStore
             override val data = object : app.pervestiga.core.AgentData {
                 override suspend fun list(): List<Pair<String, Long>> {
                     app.pervestiga.data.DataLibrary.refresh()

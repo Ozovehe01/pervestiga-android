@@ -17,6 +17,7 @@ import app.pervestiga.core.MAX_UPLOAD_BYTES
 import app.pervestiga.core.UploadResult
 import app.pervestiga.core.prepareUpload
 import app.pervestiga.core.tooLarge
+import kotlinx.coroutines.launch
 
 // "Upload file" and "Download", the Android way (the system file picker), with the
 // web's upload rules (core prepareUpload: 1 MB, text only, notebooks, language).
@@ -55,6 +56,27 @@ fun rememberFilePicker(onError: (String) -> Unit, onFiles: (List<CodeFile>) -> U
         if (ok.isNotEmpty()) files(ok)
     }
     return { launcher.launch(arrayOf("*/*")) }
+}
+
+/**
+ * Returns a function that opens the system's folder chooser; the folder chosen stays connected
+ * (data/PhoneStore.kt) and its name arrives. Closing the chooser does nothing.
+ */
+@Composable
+fun rememberFolderConnector(onError: (String) -> Unit, onConnected: (String) -> Unit): () -> Unit {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val connected by rememberUpdatedState(onConnected)
+    val errors by rememberUpdatedState(onError)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            try { connected(app.pervestiga.data.PhoneStore.connect(uri)) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { errors(app.pervestiga.data.Accounts.message(e, "load")) }
+        }
+    }
+    return {
+        try { launcher.launch(null) } catch (_: android.content.ActivityNotFoundException) { errors("This phone has no folder chooser. Share files to Pervestiga from your Files app instead.") }
+    }
 }
 
 /** Returns a function that saves `content` under a suggested name, via the system "save as". */

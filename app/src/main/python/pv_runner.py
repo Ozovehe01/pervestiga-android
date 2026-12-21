@@ -10,6 +10,7 @@ done() and error(text).
 """
 import builtins
 import faulthandler
+import io
 import os
 import sys
 import traceback
@@ -93,23 +94,36 @@ def render(src, fmt, dest, made_with, work_dir):
     pv_capture.render_file(src, fmt, dest, made_with)
 
 
+def _flush_files(names):
+    """Files the code left open: what it wrote is on disk before the app reads the folder."""
+    for v in list(names.values()):
+        if isinstance(v, io.IOBase):
+            try:
+                if not v.closed and v.writable():
+                    v.flush()
+            except (OSError, ValueError):
+                pass
+
+
 def run(code, emit, out_dir, work_dir, native_stderr=None):
     if native_stderr:
         capture_native_stderr(native_stderr)
     out, err = _Stream(emit, "stdout"), _Stream(emit, "stderr")
     saved = sys.stdout, sys.stderr, sys.stdin
     sys.stdout, sys.stderr, sys.stdin = out, err, _NoStdin()
+    globals_ = {"__name__": "__main__", "__builtins__": builtins}
     try:
         # Files the code writes land here (kept between runs, like Pyodide's home folder).
         _matplotlib_home(work_dir)
         os.chdir(work_dir)
         emit.start()
-        globals_ = {"__name__": "__main__", "__builtins__": builtins}
         pv_capture.run_sync(code, out_dir, "<exec>", globals_)
+        _flush_files(globals_)
         out.flush()
         err.flush()
         emit.done()
     except BaseException as e:  # SystemExit too: the run ends with its traceback, as in Pyodide
+        _flush_files(globals_)
         out.flush()
         err.flush()
         emit.error("".join(traceback.format_exception(type(e), e, e.__traceback__)))

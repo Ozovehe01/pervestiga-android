@@ -17,6 +17,9 @@ fun isStdlib(module: String): Boolean = module in STDLIB
 /** What Python has on every device (the phone's built-in set; the browser has these too) besides its standard library. */
 val DEVICE_PYTHON = setOf("numpy", "pandas", "scipy", "sklearn", "matplotlib", "mpl_toolkits", "seaborn", "PIL", "plotly", "altair", "bokeh", "IPython")
 
+/** Libraries the phone has and the browser doesn't: for the files on it (Excel, PDF; app/build.gradle.kts). */
+val PHONE_PYTHON = setOf("openpyxl", "et_xmlfile", "pypdf")
+
 /** The top-level modules a cell imports (`import a.b as c, d` → a, d; `from e.f import g` → e), in order; relative imports skipped. */
 fun topLevelImports(code: String): List<String> {
     val found = mutableListOf<String>()
@@ -35,7 +38,7 @@ fun topLevelImports(code: String): List<String> {
 }
 
 /** The libraries a Python cell imports that only the server has (PyTorch, XGBoost, transformers, …). */
-fun serverOnlyImports(code: String): List<String> = topLevelImports(code).filter { it !in STDLIB && it !in DEVICE_PYTHON }
+fun serverOnlyImports(code: String): List<String> = topLevelImports(code).filter { it !in STDLIB && it !in DEVICE_PYTHON && it !in PHONE_PYTHON }
 
 /** A Python cell importing a library only the server has runs there; otherwise where the model asked, or the phone. */
 fun runPlace(language: String, code: String, asked: String?): String? =

@@ -282,6 +282,23 @@ fun AssistantSheet(
     }
 }
 
+/** Under the composer: the phone's folders the Assistant can work in; a tap connects one more. */
+@Composable
+private fun PhoneFilesButton(modifier: Modifier) {
+    val folders by app.pervestiga.data.PhoneStore.connected.collectAsState()
+    var problem by remember { mutableStateOf<String?>(null) }
+    val connect = rememberFolderConnector({ problem = it }) { problem = null }
+    val label = when (folders.size) { 0 -> "Phone files"; 1 -> folders[0].name; else -> "${folders[0].name} +${folders.size - 1}" }
+    Row(
+        modifier.heightIn(min = 44.dp).plainClick(onClick = connect)
+            .semantics(mergeDescendants = true) { contentDescription = if (folders.isEmpty()) "Connect a folder on this phone" else "Folders connected: ${folders.joinToString(", ") { it.name }}. Connect another" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BjIcon(Icons.Folder, tint = if (folders.isEmpty()) t.faint else t.muted, size = 16.dp)
+        Text(problem ?: label, style = Type.xs, color = if (problem != null) t.fail else t.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+}
+
 /** Whether the on-screen keyboard is showing. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -337,6 +354,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     val thread = rememberScrollState()
     val latest = agent.items.lastOrNull()?.state
     LaunchedEffect(history.turns.size, agent.items.size, latest?.steps?.size, latest is AgentState.Working) { thread.animateScrollTo(thread.maxValue) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }) {
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(thread), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (emptyThread) {
             Column(
@@ -355,6 +373,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
             agent.items.forEach { androidx.compose.runtime.key(it.key) { AgentItemView(it, agent) } }
         }
     }
+    }
     // The Assistant's own question, when its last answer ends with one: options to tap (the web's AskPrompt).
     val lastAnswer = agent.items.lastOrNull()?.state?.let { st -> if (st is AgentState.Done) st.steps.lastOrNull()?.message else null }
         ?: if (agent.items.isEmpty()) history.turns.lastOrNull()?.reply?.let { it.answer ?: it.text } else null
@@ -367,7 +386,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
         if (hearing != null) PromptField(hearing, {}, "Listening… ask, or say what you want done", readOnly = true) {}
         else PromptField(input, { input = it.take(AssistantLimits.MAX_REQUEST_CHARS) }, "Ask about this note, or say what to do") { send(input) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            PhoneFilesButton(Modifier.weight(1f))
             Mic(enabled = !agent.working, onListening = { heardLive = it }, onHeard = { send(it, voice = true) })
             if (heardLive != null) Unit
             else if (agent.working) {

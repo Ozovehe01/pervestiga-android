@@ -112,7 +112,7 @@ class AgentSession(private val scope: CoroutineScope, private val noteId: String
         language = kept.language
         val checkpoint = kept.checkpoint.shown()
         val item = AgentItem(nextKey++, kept.request, kept.voice)
-        app.pervestiga.core.undoFromKept(kept.undo).let { u -> item.undo.added += u.added; item.undo.changed += u.changed; item.undo.note += u.note }
+        app.pervestiga.core.undoFromKept(kept.undo).let { u -> item.undo.added += u.added; item.undo.changed += u.changed; item.undo.note += u.note; item.undo.files += u.files }
         item.state = AgentState.Working(checkpoint.shown, "Picking up where it left off…", checkpoint.sent.size + 1, checkpoint.plan)
         items += item
         drive(item, kept.history, kept.mine.toSet(), checkpoint)
@@ -324,6 +324,8 @@ fun Finished(
             }
         }
         if (answer.isNotEmpty()) AnswerWithReferee(answer)
+        // A folder it needs: the button is with the answer that asks for it, not folded away with the steps.
+        if (!open) actions.lastOrNull { it.detail?.kind == "connect_folder" }?.let { ConnectFolderCard(it.detail!!.text) }
         extra()
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (answer.isNotEmpty()) IconTap(Icons.Copy, "Copy") { onCopy(answer) }
@@ -364,6 +366,7 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
         val d = a.detail
         if (d?.kind == "proposal") ProposalCard(app.pervestiga.core.NoteProposal(d.noteId, d.title, d.after, d.text))
         else if (d?.kind == "delete_data") DeleteDataCard(d.text, d.size)
+        else if (d?.kind == "connect_folder") ConnectFolderCard(d.text)
         else if (open && d != null) Box(
             Modifier.padding(start = 22.dp, top = 4.dp, bottom = 8.dp).fillMaxWidth().heightIn(max = 280.dp)
                 .background(t.raise, RoundedCornerShape(10.dp)).border(1.dp, t.line, RoundedCornerShape(10.dp))
@@ -394,7 +397,7 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
 }
 
 /** Details shown as a card with a button, not opened from the row. */
-private val CARDS = setOf("proposal", "delete_data")
+private val CARDS = setOf("proposal", "delete_data", "connect_folder")
 
 /** The frame the Assistant's asks share (the web's AskCard): a titled card, its body, and its buttons. */
 @Composable
@@ -476,6 +479,36 @@ private fun DeleteDataCard(name: String, size: Long) {
             }
             AskButton("Keep it", enabled = state != "working") { state = "kept" }
             if (state == "failed") TapFailed("It couldn’t be deleted. Try again.")
+        },
+    )
+}
+
+/** Sends a message to the Assistant from one of its cards. Provided by its panel. */
+val LocalAssistantSend = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** The Assistant needs files on the phone: the user chooses a folder (or files for the Data library), and it goes on by itself. */
+@Composable
+private fun ConnectFolderCard(why: String) {
+    val send = LocalAssistantSend.current
+    var done by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    var problem by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    val folder = rememberFolderConnector({ problem = it }) { name -> done = name; send?.invoke("I connected the folder “$name”. Go on.") }
+    done?.let { name ->
+        Row(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BjIcon(Icons.Check, tint = t.ok, size = 14.dp)
+            Text("Connected $name.", style = Type.xs, color = t.muted)
+        }
+        return
+    }
+    AskCard(
+        label = "Choose a folder on this phone", icon = Icons.Folder, title = "The Assistant asks for a folder on this phone",
+        body = {
+            if (why.isNotEmpty()) Text(why, style = Type.sm, color = t.fg)
+            Text("It can read, create and change files in the folder you choose, and nowhere else. It never deletes files. Undo puts changes back.", style = Type.xs, color = t.muted)
+        },
+        actions = {
+            AskButton("Choose a folder", filled = true, icon = Icons.Folder) { problem = null; folder() }
+            problem?.let { TapFailed(it) }
         },
     )
 }

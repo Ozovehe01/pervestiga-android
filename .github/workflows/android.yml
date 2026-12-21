@@ -164,7 +164,9 @@ jobs:
 
       - name: Web parity (fixtures, transpiler and Ruff match the web app's current code)
         run: |
-          git clone --depth 1 https://github.com/Ozovehe01/pervestiga.git /tmp/web
+          # A branch is checked against the web's branch of the same name (work done on both at once), else its main.
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" https://github.com/Ozovehe01/pervestiga.git /tmp/web 2>/dev/null \
+            || git clone --depth 1 https://github.com/Ozovehe01/pervestiga.git /tmp/web
           (cd /tmp/web && npm ci --ignore-scripts --no-audit --no-fund --silent) # the web modules import their own deps (zod)
           node --experimental-strip-types scripts/web-fixtures.mjs /tmp/web
           node --experimental-strip-types scripts/web-engines.mjs /tmp/web

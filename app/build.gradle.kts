@@ -104,6 +104,7 @@ dependencies {
     testImplementation(libs.coroutines.test)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
@@ -134,6 +135,9 @@ chaquopy {
             install("seaborn")
             install("altair")
             install("jsonschema<4.18")
+            // The phone's own files (data/PhoneStore.kt): Excel and PDF (core PythonImports.kt PHONE_PYTHON).
+            install("openpyxl==3.1.5")
+            install("pypdf==7.2.0")
             // pyparsing 3.3 deprecates camelCase names older matplotlib calls (imports printed warnings).
             install("pyparsing<3.3")
         }

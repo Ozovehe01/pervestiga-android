@@ -69,6 +69,10 @@ data class AgentCall(
     val model: String? = null,
     val prompt: String? = null,
     @kotlinx.serialization.SerialName("public") val isPublic: Boolean? = null,
+    /** The phone's files (PhoneFiles.kt): the path, read_file's first line, and what connect_folder is for. */
+    val path: String? = null,
+    val line: Int? = null,
+    val why: String? = null,
 ) {
     companion object {
         fun add(language: String, code: String) = AgentCall("add_cell", language = language, code = code)
@@ -100,6 +104,8 @@ data class AgentRequest(
     val notes: List<String>? = null,
     /** The note asked about: the server keeps its experiment memory by it (the web's noteId). */
     val noteId: String? = null,
+    /** The phone's folders the Assistant may work in: the server offers its phone tools for it (the web's agentRequest.phone). */
+    val phone: PhoneAccess? = null,
 )
 
 /** One call's result in the live conversation, by Claude's id for the call. */
@@ -243,7 +249,8 @@ private fun sentCall(c: AgentCall): AgentCall {
     val cut = { t: String -> headCut(t, AgentLimits.MAX_HISTORY_CODE_CHARS) }
     return when (c.tool) {
         "write_note" -> c.copy(after = headCut(c.after.orEmpty(), 400), text = cut(c.text.orEmpty()))
-        "replace_note" -> c.copy(find = cut(c.find.orEmpty()), replace = cut(c.replace.orEmpty()))
+        "replace_note", "edit_file" -> c.copy(find = cut(c.find.orEmpty()), replace = cut(c.replace.orEmpty()))
+        "write_file" -> c.copy(text = cut(c.text.orEmpty()))
         else -> c.code?.let { c.copy(code = cut(it)) } ?: c
     }
 }
@@ -265,6 +272,7 @@ fun keptChanges(undo: AgentUndo) = KeptChanges(
     added = undo.added.toList(),
     changed = undo.changed.map { KeptChanged(it.first, it.second) },
     note = undo.note.map { KeptNoteEdit(it.wrote, it.replaced) },
+    files = undo.files.toList(),
 )
 
 /** Undo from what was kept with the turn (the web's undoFromKept): text changes are taken back by what was written. */
@@ -272,6 +280,7 @@ fun undoFromKept(c: KeptChanges) = AgentUndo().apply {
     added += c.added
     changed += c.changed.map { it.id to it.code }
     note += c.note.map { NoteEdit("\u0000", "\u0000", it.wrote, it.replaced) }
+    files += c.files
 }
 
 /** A thing done, as kept with the turn, and back. */
@@ -281,6 +290,7 @@ fun AgentAction.kept() = KeptAction(text, tone, cellId, detail?.let { d ->
         "diff" -> KeptDetail("diff", before = d.before, after = d.text)
         "proposal" -> KeptDetail("proposal", text = d.text, noteId = d.noteId, title = d.title, after = d.after)
         "delete_data" -> KeptDetail("delete_data", name = d.text, size = d.size)
+        "connect_folder" -> null // a button for that moment only
         else -> KeptDetail(d.kind, text = d.text)
     }
 })
@@ -451,7 +461,9 @@ class AgentUndo {
     val added = mutableListOf<String>()
     val changed = mutableListOf<Pair<String, String>>()
     val note = mutableListOf<NoteEdit>()
-    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty()
+    /** Files on the phone it created or changed, each with its original kept (PhoneFiles.kt). */
+    val files = mutableListOf<PhoneChange>()
+    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty()
 }
 
 /** The note as the agent changes it; the app owns the cells. */
@@ -483,6 +495,8 @@ interface AgentNote {
     val others: OtherNotes? get() = null
     /** The user's Data library (list_data, save_data, find_datasets); null where it can't be reached. */
     val data: AgentData? get() = null
+    /** The phone's files, in the folders the user connected (list_files … connect_folder); null where they can't be reached. */
+    val files: AgentFiles? get() = null
     /** The user's models (find_models, list_models, get_model, try_model, download_model, push_model); null where they can't be reached. */
     val models: AgentModels? get() = null
     /**
@@ -833,6 +847,13 @@ private fun doingText(call: AgentCall): String = when (call.tool) {
     "save_data" -> "Saving the file to Data…"
     "delete_data" -> "Asking to delete a Data file…"
     "find_datasets" -> "Searching for datasets…"
+    "list_files" -> "Looking at the phone’s files…"
+    "find_files" -> "Looking for files on the phone…"
+    "read_file" -> "Reading ${call.path.orEmpty().substringAfterLast('/')}…"
+    "write_file" -> "Writing ${call.path.orEmpty().substringAfterLast('/')}…"
+    "edit_file" -> "Changing ${call.path.orEmpty().substringAfterLast('/')}…"
+    "copy_to_data" -> "Copying ${call.path.orEmpty().substringAfterLast('/')} to Data…"
+    "connect_folder" -> "Asking for a folder…"
     "find_models" -> "Searching Hugging Face for models…"
     "list_models" -> "Looking in your lab…"
     "get_model" -> "Getting ${call.repo.orEmpty()}…"
@@ -915,8 +936,9 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
         call.tool == "write_note" || call.tool == "replace_note" -> noteCall(call, note, undo)
         call.tool == "find_notes" || call.tool == "read_note" || call.tool == "ask_note" || call.tool == "propose_change" -> notesCall(call, reach)
         call.tool == "list_data" || call.tool == "save_data" || call.tool == "delete_data" || call.tool == "find_datasets" -> dataCall(call, note.data)
+        call.tool in PHONE_TOOLS -> phoneCall(call, note.files, undo)
         call.tool in MODEL_TOOLS -> modelCall(call, note.models, gpuOk)
-        call.tool == "try_code" -> tryCode(call, note)
+        call.tool == "try_code" -> tryCode(call, note, undo)
         else -> {
             val cells = note.read().third
             val n = call.cell ?: 0
@@ -940,6 +962,11 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                     "Cell $n wasn't run: $text" to AgentAction("Checked cell $n · not run, $count problem${if (count == 1) "" else "s"}", "fail", cell.id, ActionDetail("text", text))
                 } ?: run {
                     var where = runPlace(cell.language, cell.content, call.where)
+                    // The phone's files aren't on the server: said before a run is spent finding out.
+                    val phone = phonePathsIn(cell.content, note.files?.folders().orEmpty())
+                    if (where == "server" && phone.isNotEmpty()) return "Cell $n wasn't run: it would run on the server. ${notOnServer(phone.first())}" to
+                        AgentAction("Cell $n not run · the server can’t reach the phone’s files", "fail", cell.id)
+                    note.files?.changedByRun() // an earlier run's, not this request's
                     // The agent's own prediction sets a server run's limit: written into the cell, so the user sees it too.
                     val limited = if (where == "server") call.minutes?.takeIf { it > 0 }?.let { withTimeoutLine(cell.content, it, cell.language) } else null
                     if (limited != null) {
@@ -950,7 +977,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                     var after = note.read().third.firstOrNull { it.id == cell.id }
                     // A library the phone doesn't have: run again on the server by itself, without the model.
                     val failed = after?.lastRun?.takeIf { it.outcome == RunOutcome.Error }
-                    if (where != "server" && after?.language == "python" && failed != null && Regex("ModuleNotFoundError|No module named").containsMatchIn(failed.errorLine ?: failed.stderr)) {
+                    if (where != "server" && phone.isEmpty() && after?.language == "python" && failed != null && Regex("ModuleNotFoundError|No module named").containsMatchIn(failed.errorLine ?: failed.stderr)) {
                         where = "server"
                         note.run(cell.id, where, gpuOk)
                         after = note.read().third.firstOrNull { it.id == cell.id }
@@ -960,6 +987,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                         note.see(cell.id)
                         after = note.read().third.firstOrNull { it.id == cell.id } ?: after
                     }
+                    undo.files += note.files?.changedByRun().orEmpty()
                     val run = after?.lastRun
                     val result = after?.let { runReport(n, it) } ?: "Cell $n is gone from the note."
                     val detail = ActionDetail("output", clip(result.split("\n").drop(1).joinToString("\n").trim().ifEmpty { result }))
@@ -1002,14 +1030,21 @@ private suspend fun guardRun(note: AgentNote, language: String, code: String): P
     return "it would fail at once ($lines).${if (undefinedName) " Each cell is its own program in a fresh process: define, import or load the name in this code." else ""} Fix it and run again; if you're sure the check is wrong, run it again unchanged and it runs." to problems.size
 }
 
+private fun notOnServer(path: String) = "It can't reach the phone's files ($path): copy what it needs with copy_to_data and open that by its name alone, or, if the phone has every library it uses, run it on the device."
+
 /** try_code (the web's tryCode): throwaway code run outside the note, its output read back; nothing in the note changes. */
-private suspend fun tryCode(call: AgentCall, note: AgentNote): Pair<String, AgentAction> {
+private suspend fun tryCode(call: AgentCall, note: AgentNote, undo: AgentUndo): Pair<String, AgentAction> {
     val lang = call.language?.takeIf(::isLanguageId) ?: DEFAULT_LANGUAGE
     val label = languageConfig(lang).label
     val code = call.code.orEmpty()
     val where = if (lang == "python" || lang == "r") call.where ?: "device" else "server"
     guardRun(note, lang, code)?.let { (text, _) -> return "That code wasn't run: $text" to AgentAction("Checked the code · not run", "fail", detail = ActionDetail("text", text)) }
+    val phone = phonePathsIn(code, note.files?.folders().orEmpty())
+    if (phone.isNotEmpty() && (where == "server" || lang != "python" || serverOnlyImports(code).isNotEmpty()))
+        return "That code wasn't run: it would run on the server. ${notOnServer(phone.first())}" to AgentAction("Code not run · the server can’t reach the phone’s files", "fail")
+    note.files?.changedByRun()
     val run = note.scratch(lang, code, where) ?: return "try_code can't run here; put the code in a cell and run it." to AgentAction("Couldn’t try code here", "fail")
+    undo.files += note.files?.changedByRun().orEmpty()
     val on = if (run.where == "server") " on the server" else ""
     val head = when (run.outcome) {
         RunOutcome.Ok -> "The $label code ran without error$on in ${secs(run.ms)}."
@@ -1139,6 +1174,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 val notes = (pend.notes + if (last) listOf(LAST_STEP_RESULT) else emptyList()).takeLast(12)
                 asking = AgentRequest(request, lang, title, if (l.isEmpty()) text else "", emptyList(), if (l.isEmpty()) history else AssistantHistory(), live = true, transcript = l.toList(), results = pend.results, notes = notes, noteId = note.id)
             }
+            note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
             var reply: AgentReply? = null
             var attempt = 0
             var limitTries = 0
@@ -1333,6 +1369,11 @@ suspend fun undoAgent(note: AgentNote, undo: AgentUndo) {
             }
         }
         undo.note.removeAt(undo.note.lastIndex)
+    }
+    // The phone's files, newest change first, so each goes back through every version to the user's own.
+    while (undo.files.isNotEmpty()) {
+        note.files?.putBack(undo.files.last()) ?: break
+        undo.files.removeAt(undo.files.lastIndex)
     }
 }
 

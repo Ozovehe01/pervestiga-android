@@ -17,6 +17,7 @@ class PervestigaApp : Application() {
         app.pervestiga.data.Offline.init(this)
         app.pervestiga.data.PendingOutputs.init(this)
         app.pervestiga.data.NoteFolder.init(this)
+        app.pervestiga.data.PhoneStore.init(this)
         app.pervestiga.data.AiModel.load(this)
         Backend.client // create the client early so the saved session loads while the first frame draws
         app.pervestiga.data.InviteAlerts.schedule(this) // notes shared with you: checked about every 15 minutes

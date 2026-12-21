@@ -111,8 +111,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
         }
     }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+    fun addAll(uris: List<android.net.Uri>) {
         act("Adding…") {
             for (u in uris) {
                 val (name, bytes) = withContext(Dispatchers.IO) {
@@ -132,6 +131,9 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
             }
         }
     }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) addAll(uris) }
+    // Files shared to Pervestiga from another app: added when the user says so.
+    val shared by app.pervestiga.data.SharedIn.files.collectAsState()
 
     PageColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar(onHome = onHome) { AccountButton(onSettings) }
@@ -174,6 +176,8 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
             }
         }
 
+        PhoneFolders()
+
         DatasetSearch { scope.launch { runCatching { DataLibrary.refresh() } } }
 
         // Sources
@@ -185,10 +189,52 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
         Box(Modifier.height(64.dp))
     }
 
+    if (shared.isNotEmpty()) {
+        val n = shared.size
+        ConfirmDialog("Any cell can open ${if (n == 1) "it" else "them"} by name, and so can the Assistant. A file of the same name is replaced.", title = if (n == 1) "Add the shared file to Data?" else "Add $n shared files to Data?", confirmLabel = "Add") { ok ->
+            val uris = app.pervestiga.data.SharedIn.take()
+            if (ok) addAll(uris)
+        }
+    }
     removing?.let { f ->
         ConfirmDialog("Cells that open it will say it’s missing.", title = "Remove ${f.name}?", confirmLabel = "Remove") { ok ->
             removing = null
             if (ok) act("Removing…") { DataLibrary.remove(f.name) }
+        }
+    }
+}
+
+/** The folders on this phone the Assistant and cells can work in (data/PhoneStore.kt): connect one, or let it go. */
+@Composable
+private fun PhoneFolders() {
+    val folders by app.pervestiga.data.PhoneStore.connected.collectAsState()
+    var problem by remember { mutableStateOf<String?>(null) }
+    var letGo by remember { mutableStateOf<String?>(null) }
+    val connect = rememberFolderConnector({ problem = it }) { problem = null }
+    Column(Modifier.padding(top = 40.dp)) {
+        Eyebrow("Phone files")
+        Muted("Choose a folder on this phone and the Assistant can read, create and change the files in it, and cells can open them. It can’t see any other folder, and it never deletes files.", Modifier.padding(top = 4.dp))
+        if (folders.isNotEmpty()) Column(Modifier.padding(top = 10.dp).fillMaxWidth().card()) {
+            folders.forEachIndexed { i, f ->
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BjIcon(Icons.Folder, tint = t.muted, size = 16.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!f.canEdit) Text("Read only", style = Type.xs, color = t.faint)
+                    }
+                    TextBtn("Disconnect", { letGo = f.name }, style = Type.xs)
+                }
+                if (i < folders.lastIndex) Hairline()
+            }
+        }
+        FilledBtn(if (folders.isEmpty()) "Choose a folder" else "Add another folder", { problem = null; connect() }, Modifier.padding(top = 12.dp), variant = ButtonVariant.Soft, icon = Icons.Folder, small = true)
+        problem?.let { Notice(it, onDismiss = { problem = null }) }
+        Muted("Android doesn’t let apps have the whole phone storage or the whole Download folder. Choose a folder inside, or share a file to Pervestiga from any app.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
+    }
+    letGo?.let { name ->
+        ConfirmDialog("The files stay on your phone. The Assistant and cells won’t reach them until you choose the folder again.", title = "Disconnect $name?", confirmLabel = "Disconnect") { ok ->
+            letGo = null
+            if (ok) app.pervestiga.data.PhoneStore.disconnect(name)
         }
     }
 }

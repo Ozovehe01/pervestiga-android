@@ -69,12 +69,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         handleConnectReturn(intent)
+        app.pervestiga.data.SharedIn.accept(this, intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleConnectReturn(intent)
+        if (savedInstanceState == null) app.pervestiga.data.SharedIn.accept(this, intent) // not again when the screen turns
         setContent {
             PervestigaTheme {
                 val dark = isDark()
@@ -166,6 +168,8 @@ private fun SignedIn() {
             try { app.pervestiga.data.Backend.sweepLeftoverOutputs() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
         }
     }
+    // Files shared from another app: the Data screen asks whether to add them.
+    LaunchedEffect(nav) { app.pervestiga.data.SharedIn.files.collect { if (it.isNotEmpty() && nav.currentDestination?.route != "data") nav.tab("data") } }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val tab = app.pervestiga.core.tabOf(route)
     androidx.compose.runtime.CompositionLocalProvider(app.pervestiga.ui.LocalUsername provides username, app.pervestiga.ui.LocalNav provides nav) {
