@@ -80,6 +80,16 @@ def _scalar(v):
             return None
         return _scalar(got) if isinstance(got, (bool, int, float, str)) else None
     return None
+
+
+def _not_finite(v):
+    """Whether a logged value is a NaN or infinite number (a float, or a numpy / torch scalar)."""
+    try:
+        return not isinstance(v, (str, bytes)) and not math.isfinite(float(v))
+    except Exception:
+        return False
+
+
 MAX_OUTPUTS = 30
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = int(os.environ.get("PV_MAX_TOTAL_BYTES", 24 * 1024 * 1024))
@@ -161,6 +171,10 @@ class _Session:
             self.note(f"Only the first {MAX_LOGGED} logged values are kept.")
             return
         v = _scalar(value)
+        if v is None and _not_finite(value):
+            _live_point(key, float(value))  # the run's watch (pv_job.py) acts on it
+            self.note(f"log({key}=…) was not a number (NaN) or infinite at least once: those values aren't kept.")
+            return
         if v is None:
             self.note(f"log({key}=…) was skipped: only numbers, text and true/false can be logged (not arrays or objects).")
             return

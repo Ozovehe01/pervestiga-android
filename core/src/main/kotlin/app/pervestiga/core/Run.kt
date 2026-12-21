@@ -134,6 +134,8 @@ data class RunLive(
     val line: String = "",
     val series: Map<String, List<List<Double>>>? = null,
     val gpu: RunGpu? = null,
+    /** What looks wrong with the run (a loss that is NaN or climbing, an idle GPU, no output), in words for the user. */
+    val warning: String? = null,
 )
 
 /** A run's GPU now: its use (%) and memory (MiB). */

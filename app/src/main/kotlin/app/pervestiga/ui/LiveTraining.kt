@@ -49,10 +49,11 @@ fun LiveTraining(live: RunLive) {
     val name = picked?.takeIf { it in names } ?: firstSeries(names)
     val progress = progressOf(live.line)
     val gpu = live.gpu
-    if (name == null && progress == null && gpu == null) return
+    if (name == null && progress == null && gpu == null && live.warning == null) return
     val small = Type.output.copy(fontSize = Type.xs.fontSize)
 
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        live.warning?.let { Text(it, Modifier.padding(bottom = if (name != null || progress != null || gpu != null) 12.dp else 0.dp), style = Type.sm, color = t.fg) }
         if (progress != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).height(6.dp).background(t.tint, RoundedCornerShape(50))) {

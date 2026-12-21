@@ -40,7 +40,7 @@ private fun purposeOf(code: String): String {
         val line = raw.trim()
         val m = comment.find(line) ?: doc.find(line) ?: continue
         val t = m.groupValues[1]
-        if (!Regex("^(pip|gpu|timeout|network)\\s*:", RegexOption.IGNORE_CASE).containsMatchIn(t) && t.length > 3) return oneLine(t, 160)
+        if (!Regex("^(pip|gpu|timeout|network|watch)\\s*:", RegexOption.IGNORE_CASE).containsMatchIn(t) && t.length > 3) return oneLine(t, 160)
     }
     return ""
 }
