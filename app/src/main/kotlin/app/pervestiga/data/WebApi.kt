@@ -213,6 +213,10 @@ object WebApi {
     suspend fun dataSearch(q: String): FoundDatasets =
         call(HttpMethod.Get, "/api/data/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"), null, FoundDatasets.serializer())
 
+    /** The Assistant's find_papers: one search across open paper indexes (/api/papers/search). */
+    suspend fun papers(q: String, since: Int?): app.pervestiga.core.PaperFind =
+        call(HttpMethod.Get, "/api/papers/search?q=" + java.net.URLEncoder.encode(q, "UTF-8") + (since?.let { "&since=$it" } ?: ""), null, app.pervestiga.core.PaperFind.serializer())
+
     /** A found dataset's data files, each with its download address. */
     suspend fun dataFiles(source: String, id: String): FoundFiles =
         call(HttpMethod.Get, "/api/data/search?source=$source&id=" + java.net.URLEncoder.encode(id, "UTF-8"), null, FoundFiles.serializer())

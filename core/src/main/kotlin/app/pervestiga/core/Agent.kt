@@ -73,6 +73,8 @@ data class AgentCall(
     val path: String? = null,
     val line: Int? = null,
     val why: String? = null,
+    /** find_papers: only papers from this year on. */
+    val since: Int? = null,
 ) {
     companion object {
         fun add(language: String, code: String) = AgentCall("add_cell", language = language, code = code)
@@ -106,6 +108,8 @@ data class AgentRequest(
     val noteId: String? = null,
     /** The phone's folders the Assistant may work in: the server offers its phone tools for it (the web's agentRequest.phone). */
     val phone: PhoneAccess? = null,
+    /** This app can make find_papers (the web's agentRequest.papers). */
+    val papers: Boolean? = null,
 )
 
 /** One call's result in the live conversation, by Claude's id for the call. */
@@ -495,6 +499,8 @@ interface AgentNote {
     val others: OtherNotes? get() = null
     /** The user's Data library (list_data, save_data, find_datasets); null where it can't be reached. */
     val data: AgentData? get() = null
+    /** Searches the open paper indexes (find_papers; the web's /api/papers/search); null where it can't. Throws with words for the user. */
+    val papers: (suspend (query: String, since: Int?) -> PaperFind)? get() = null
     /** The phone's files, in the folders the user connected (list_files … connect_folder); null where they can't be reached. */
     val files: AgentFiles? get() = null
     /** The user's models (find_models, list_models, get_model, try_model, download_model, push_model); null where they can't be reached. */
@@ -624,6 +630,23 @@ fun notData(url: String, name: String = ""): Boolean {
     if (Regex("""\.(html?|md|markdown|rst|php|aspx?)$""").containsMatchIn(file) || Regex("""^readme(\.|$)""").containsMatchIn(file)) return true
     val u = runCatching { java.net.URI(url) }.getOrNull() ?: return false
     return u.host == "github.com" && !Regex("""/(raw|releases/download)/""").containsMatchIn(u.path.orEmpty()) && !Regex("""(^|&)raw=(true|1)""").containsMatchIn(u.query.orEmpty())
+}
+
+/** What find_papers read, as /api/papers/search gives it: the text for the agent, and one reference per paper for the user. */
+@Serializable data class PaperFind(val count: Int = 0, val result: String = "", val lines: List<String> = emptyList())
+
+/** find_papers (the web's papersCall). */
+private suspend fun papersCall(query: String, since: Int?, note: AgentNote): Pair<String, AgentAction> {
+    val search = note.papers ?: return "Paper search can't be reached here. Use web_search." to AgentAction("Paper search not reachable", "fail")
+    return try {
+        val found = search(query, since)
+        found.result to
+            if (found.count > 0) AgentAction("Found ${found.count} paper${if (found.count == 1) "" else "s"} on \"${shortLine(query)}\"", "plain", detail = ActionDetail("text", found.lines.joinToString("\n") { "- $it" }))
+            else AgentAction("No papers for \"${shortLine(query)}\"", "plain")
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        "Couldn't search for papers: ${e.message ?: "the search failed."} Use web_search instead." to AgentAction("Paper search failed", "fail")
+    }
 }
 
 /** list_data, save_data, delete_data and find_datasets (the web's dataCall): what goes back to the agent, and the line the user reads. */
@@ -847,6 +870,7 @@ private fun doingText(call: AgentCall): String = when (call.tool) {
     "save_data" -> "Saving the file to Data…"
     "delete_data" -> "Asking to delete a Data file…"
     "find_datasets" -> "Searching for datasets…"
+    "find_papers" -> "Searching for papers…"
     "list_files" -> "Looking at the phone’s files…"
     "find_files" -> "Looking for files on the phone…"
     "read_file" -> "Reading ${call.path.orEmpty().substringAfterLast('/')}…"
@@ -936,6 +960,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
         call.tool == "write_note" || call.tool == "replace_note" -> noteCall(call, note, undo)
         call.tool == "find_notes" || call.tool == "read_note" || call.tool == "ask_note" || call.tool == "propose_change" -> notesCall(call, reach)
         call.tool == "list_data" || call.tool == "save_data" || call.tool == "delete_data" || call.tool == "find_datasets" -> dataCall(call, note.data)
+        call.tool == "find_papers" -> papersCall(call.query.orEmpty().trim(), call.since, note)
         call.tool in PHONE_TOOLS -> phoneCall(call, note.files, undo)
         call.tool in MODEL_TOOLS -> modelCall(call, note.models, gpuOk)
         call.tool == "try_code" -> tryCode(call, note, undo)
@@ -1174,6 +1199,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 val notes = (pend.notes + if (last) listOf(LAST_STEP_RESULT) else emptyList()).takeLast(12)
                 asking = AgentRequest(request, lang, title, if (l.isEmpty()) text else "", emptyList(), if (l.isEmpty()) history else AssistantHistory(), live = true, transcript = l.toList(), results = pend.results, notes = notes, noteId = note.id)
             }
+            if (note.papers != null) asking = asking.copy(papers = true)
             note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
             var reply: AgentReply? = null
             var attempt = 0
