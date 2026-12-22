@@ -311,12 +311,21 @@ object Backend {
     /**
      * A new attempt of a note: new_attempt() (SQL, from the web's Research Map migration) copies its
      * title as "<title> (attempt N)", body, project, parent and code cells (not their runs or the
-     * outcome) and sets derived_from, in one transaction. Returns the new note's id.
+     * outcome) and sets derived_from, in one transaction. The one change it tries goes at the top of its
+     * text, in place of the one the copy brought along. Returns the new note's id.
      */
-    suspend fun newAttempt(fromId: String): String {
+    suspend fun newAttempt(fromId: String, change: String): String {
         if (!Offline.online || !Offline.send()) needsConnection("A new attempt")
         val id = client.postgrest.rpc("new_attempt", buildJsonObject { put("p_from", fromId) }).decodeAs<String>()
         Offline.syncAccount() // the copy takes the new note and its cells before it opens
+        // The attempt is made by now: failing to write its change in must not read as failing to make it.
+        try {
+            val made = note(id)
+            if (made != null) app.pervestiga.core.withChange(made.notes, change).let { text -> if (text != made.notes) updateNote(id) { notes(text) } }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            android.util.Log.w("Backend", "the attempt's change wasn't written in", e)
+        }
         changed()
         return id
     }

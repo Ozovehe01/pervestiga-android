@@ -1,0 +1,265 @@
+{
+  "notes": [
+    {
+      "id": "d",
+      "title": "d",
+      "derived_from": "b",
+      "created_at": "2026-12-06T00:00:00Z"
+    },
+    {
+      "id": "a",
+      "title": "a",
+      "derived_from": null,
+      "created_at": "2026-12-01T00:00:00Z"
+    },
+    {
+      "id": "c",
+      "title": "c",
+      "derived_from": "a",
+      "created_at": "2026-12-05T00:00:00Z"
+    },
+    {
+      "id": "b",
+      "title": "b",
+      "derived_from": "a",
+      "created_at": "2026-12-02T00:00:00Z"
+    },
+    {
+      "id": "x",
+      "title": "x",
+      "derived_from": "gone",
+      "created_at": "2026-12-03T00:00:00Z"
+    },
+    {
+      "id": "other",
+      "title": "other",
+      "derived_from": null,
+      "created_at": "2026-12-04T00:00:00Z"
+    }
+  ],
+  "families": [
+    {
+      "id": "d",
+      "want": [
+        [
+          "a",
+          0
+        ],
+        [
+          "b",
+          1
+        ],
+        [
+          "d",
+          2
+        ],
+        [
+          "c",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "x",
+      "want": [
+        [
+          "x",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "nope",
+      "want": []
+    }
+  ],
+  "changes": [
+    {
+      "body": "",
+      "change": "Add dropout 0.3",
+      "want": "**Change:** Add dropout 0.3\n"
+    },
+    {
+      "body": "# Goal\ntext",
+      "change": " use  AdamW\nnow ",
+      "want": "**Change:** use AdamW now\n\n# Goal\ntext"
+    },
+    {
+      "body": "**Change:** old one\n\n# Goal",
+      "change": "new one",
+      "want": "**Change:** new one\n\n# Goal"
+    },
+    {
+      "body": "**Change:** old one\n\n# Goal",
+      "change": "",
+      "want": "# Goal"
+    },
+    {
+      "body": "# Goal",
+      "change": "",
+      "want": "# Goal"
+    }
+  ],
+  "said": [
+    {
+      "body": "**Change:** Add dropout\n\nx",
+      "want": "Add dropout"
+    },
+    {
+      "body": "intro\n**Change:** later line",
+      "want": "later line"
+    },
+    {
+      "body": "Change: not marked",
+      "want": ""
+    }
+  ],
+  "code": [
+    {
+      "from": [
+        "a\nb",
+        "c"
+      ],
+      "to": [
+        "a\nB",
+        "c"
+      ],
+      "want": "1 line changed in cell 1"
+    },
+    {
+      "from": [
+        "a"
+      ],
+      "to": [
+        "a",
+        "x\ny"
+      ],
+      "want": "2 lines changed in cell 2"
+    },
+    {
+      "from": [
+        "a",
+        "b"
+      ],
+      "to": [
+        "a"
+      ],
+      "want": "1 line changed in cell 2"
+    },
+    {
+      "from": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ],
+      "to": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "want": "4 lines changed in 4 cells"
+    },
+    {
+      "from": [
+        "a"
+      ],
+      "to": [
+        "a"
+      ],
+      "want": ""
+    },
+    {
+      "from": [],
+      "to": [
+        ""
+      ],
+      "want": ""
+    }
+  ],
+  "runs": [
+    {
+      "noteId": "a",
+      "ranAt": "2026-12-01T00:00:00Z",
+      "outcome": "ok",
+      "logged": {
+        "lr": 0.1,
+        "val_acc": 0.8
+      }
+    },
+    {
+      "noteId": "a",
+      "ranAt": "2026-12-03T00:00:00Z",
+      "outcome": "ok",
+      "logged": {
+        "lr": 0.1,
+        "val_acc": 0.9
+      }
+    },
+    {
+      "noteId": "a",
+      "ranAt": "2026-12-04T00:00:00Z",
+      "outcome": "error",
+      "logged": {
+        "val_acc": 0.1
+      }
+    },
+    {
+      "noteId": "b",
+      "ranAt": "2026-12-02T00:00:00Z",
+      "outcome": "ok",
+      "logged": {
+        "lr": 0.2,
+        "note": "x"
+      }
+    }
+  ],
+  "metrics": [
+    "val_acc",
+    "lr"
+  ],
+  "scores": [
+    {
+      "id": "a",
+      "metric": "val_acc",
+      "want": 0.9
+    },
+    {
+      "id": "b",
+      "metric": "val_acc",
+      "want": null
+    },
+    {
+      "id": "b",
+      "metric": "lr",
+      "want": 0.2
+    }
+  ],
+  "higher": [
+    [
+      "val_acc",
+      true
+    ],
+    [
+      "valLoss",
+      false
+    ],
+    [
+      "test/RMSE",
+      false
+    ],
+    [
+      "lr",
+      null
+    ],
+    [
+      "F1 macro",
+      true
+    ],
+    [
+      "terror_index",
+      null
+    ]
+  ]
+}

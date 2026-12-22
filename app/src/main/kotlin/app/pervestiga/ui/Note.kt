@@ -192,9 +192,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     var uploadError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
     var choosingProject by remember { mutableStateOf(false) }
-    var attempting by remember { mutableStateOf(false) }
     var pinned by remember(note.id) { mutableStateOf(note.pinnedAt != null) }
-    var attemptError by remember { mutableStateOf<String?>(null) }
+    var subNoteError by remember { mutableStateOf<String?>(null) }
     val titleFocus = remember { FocusRequester() }
 
     val projects = rememberLive { Backend.projects() }
@@ -213,8 +212,6 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     val memory = children.firstOrNull { app.pervestiga.core.isMemoryNote(it.title, it.parentId) }
     val subNotes = children.filterNot { app.pervestiga.core.isMemoryNote(it.title, it.parentId) }
     val linkedFrom = links.value?.let { backlinksTo(note.id, it, notesIndex) }.orEmpty()
-    val origin = notesIndex.firstOrNull { it.id == note.derivedFrom }
-    val attempts = notesIndex.filter { it.derivedFrom == note.id }
     val project = projects.value?.firstOrNull { it.id == projectId }
 
     val saver = remember(note.id) {
@@ -233,18 +230,9 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     }
 
     /** new_attempt() copies the note as saved, so pending edits are flushed first. */
-    fun startAttempt() {
-        attempting = true
-        attemptError = null
-        scope.launch {
-            try {
-                registry.flushAll()
-                nav.navigate(noteRoute(Backend.newAttempt(note.id)))
-            } catch (e: Exception) {
-                attemptError = Accounts.message(e, "new_attempt")
-                attempting = false
-            }
-        }
+    suspend fun startAttempt(change: String) {
+        registry.flushAll()
+        nav.navigate(noteRoute(Backend.newAttempt(note.id, change)))
     }
 
     fun mark(next: Outcome?) {
@@ -580,23 +568,20 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                 cells.value?.let { cs -> RunsSection(note.id, cs, onGoToCell = ::goToCell, onPutBack = { id, code -> controls[id]?.putBack(code); goToCell(id) }) }
 
                 NoteList("Sub-notes", subNotes, empty = null, onOpen = ::openNote) {
-                    TextBtn("New sub-note", {
-                        scope.launch {
-                            registry.flushAll()
-                            runCatching { Backend.createNote("", projectId, note.id) }
-                                .onSuccess { nav.navigate("note/${it.id}") }
-                                .onFailure { attemptError = Accounts.message(it) }
-                        }
-                    })
-                }
-                NoteList("Linked from", linkedFrom, empty = "No notes link here.", onOpen = ::openNote)
-                if (origin != null) NoteList("Derived from", listOf(origin), empty = null, onOpen = ::openNote)
-                NoteList("Attempts", attempts, empty = null, onOpen = ::openNote) {
                     Column {
-                        TextBtn("New attempt", ::startAttempt, enabled = !attempting)
-                        ErrorLine(attemptError, Modifier.padding(top = 0.dp), onDismiss = { attemptError = null })
+                        TextBtn("New sub-note", {
+                            scope.launch {
+                                registry.flushAll()
+                                runCatching { Backend.createNote("", projectId, note.id) }
+                                    .onSuccess { nav.navigate("note/${it.id}") }
+                                    .onFailure { subNoteError = Accounts.message(it) }
+                            }
+                        })
+                        ErrorLine(subNoteError, Modifier.padding(top = 0.dp), onDismiss = { subNoteError = null })
                     }
                 }
+                NoteList("Linked from", linkedFrom, empty = "No notes link here.", onOpen = ::openNote)
+                AttemptTree(note.id, notesIndex, onOpen = ::openNote, onStart = ::startAttempt)
 
                 // The note's own actions, in the open at its end (as the web: Pin, Move, Export, Delete).
                 Row(Modifier.padding(top = 40.dp).fillMaxWidth().topLine(t.line).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {

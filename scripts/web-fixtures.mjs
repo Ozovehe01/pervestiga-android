@@ -96,6 +96,10 @@ const { listDateLocal } = await load("src/lib/ui/format.ts");
 const { LIST_DATE_CASES } = await load("tests/fixtures/list-date.ts");
 write("list_date.json", LIST_DATE_CASES.map(([name, then, now]) => ({ name, then, now, date: listDateLocal(then, now) })));
 
+// The experiment tree: the shared cases (core Attempts.kt must match)
+const { ATTEMPT_CASES } = await load("tests/fixtures/attempts.ts");
+write("attempts.json", ATTEMPT_CASES);
+
 // List headings: the shared cases with the web's own answers (core listGroupLocal must match)
 const { listGroupLocal } = await load("src/lib/ui/format.ts");
 const { LIST_GROUP_CASES } = await load("tests/fixtures/list-group.ts");
