@@ -49,6 +49,10 @@ class Workspace(
     private val dir: File,
     /** A file larger than this isn't copied in. */
     private val maxFile: Long = 200L * 1024 * 1024,
+    /** The most copied in at once, all files together: the smallest first, the rest left out and said. */
+    private val maxTotal: () -> Long = { Long.MAX_VALUE },
+    /** A file larger than this isn't kept in checkpoints: made since, it goes; changed since, it stays changed. */
+    private val maxKept: Long = 50L * 1024 * 1024,
 ) {
     val files = File(dir, "files")
     private val objects = File(dir, "kept/objects")
@@ -61,14 +65,34 @@ class Workspace(
     @Serializable
     private data class State(val base: Map<String, Base> = emptyMap())
     @Serializable
-    private data class Entry(val hash: String, val exec: Boolean = false, val link: String? = null)
+    private data class Entry(val hash: String, val exec: Boolean = false, val link: String? = null, /** Too large to keep: only how it looked. */ val large: Stamp? = null)
     @Serializable
     private data class Point(val id: Long, val label: String, val files: Map<String, Entry>)
 
     data class Checkpoint(val id: Long, val label: String)
 
     private var state: State = runCatching { json.decodeFromString(State.serializer(), stateFile.readText()) }.getOrDefault(State())
-    init { files.mkdirs() }
+    /** Each file's content mark, trusted while its size and time stay the same: a large folder isn't read whole after every command. */
+    private val marks = HashMap<String, Pair<Stamp, String>>()
+    private fun hash(f: File): String {
+        val now = Stamp(f.length(), f.lastModified())
+        marks[f.path]?.let { (was, mark) -> if (was == now) return mark }
+        val mark = hashOf(f)
+        // Written within the last seconds, it can change again without its time showing it.
+        if (System.currentTimeMillis() - now.modified > 3_000) marks[f.path] = now to mark else marks.remove(f.path)
+        return mark
+    }
+
+    init { mend() }
+
+    /** The working copy gone while what it held is remembered (a command removed the folder itself): begun again, never taken for every file deleted. */
+    private fun mend() {
+        if (!files.isDirectory) {
+            files.delete()
+            if (state.base.isNotEmpty()) save(State())
+            files.mkdirs()
+        }
+    }
 
     private fun save(s: State) { state = s; put(stateFile, json.encodeToString(State.serializer(), s)) }
 
@@ -105,15 +129,18 @@ class Workspace(
     /** Brings in what is new in the user's folder. A file changed on both sides keeps the working copy's version and is reported. */
     @Synchronized
     fun bring(home: HomeFolder): Brought {
+        mend()
         val there = home.files { p, _ -> leftOut(p) }
         val here = mine()
+        var room = maxTotal()
         val base = state.base.toMutableMap()
         val brought = mutableListOf<String>(); val removed = mutableListOf<String>(); val clashes = mutableListOf<String>(); val tooBig = mutableListOf<String>()
         try {
-            for ((path, stamp) in there) {
+            for ((path, stamp) in there.entries.sortedBy { it.value.size }) {
                 val was = base[path]
                 if (was?.stamp == stamp) continue
-                if (stamp.size > maxFile) { tooBig += path; continue }
+                if (stamp.size > maxFile || stamp.size > room) { tooBig += path; continue }
+                room -= stamp.size
                 val f = here[path]
                 val now = f?.let(::hash)
                 val part = File(dir, "incoming").apply { delete() }
@@ -143,6 +170,7 @@ class Workspace(
     /** What differs from the user's folder as it was last seen; with [home], what was changed there since is marked. */
     @Synchronized
     fun changes(home: HomeFolder? = null): List<FileChange> {
+        mend()
         val here = mine()
         val there = home?.files { p, _ -> leftOut(p) }
         fun clash(path: String) = there != null && there[path] != state.base[path]?.stamp
@@ -159,9 +187,10 @@ class Workspace(
     /**
      * Writes [paths] (null: every change) to the user's folder. A file changed there meanwhile is left
      * alone and reported, unless it is in [anyway]. Stopped half way, what was written is remembered.
+     * With [before], a file written since that time waits: a program still running may be in the middle of it.
      */
     @Synchronized
-    fun saveTo(home: HomeFolder, paths: Set<String>? = null, anyway: Set<String> = emptySet()): Saved {
+    fun saveTo(home: HomeFolder, paths: Set<String>? = null, anyway: Set<String> = emptySet(), before: Long? = null): Saved {
         val base = state.base.toMutableMap()
         val saved = mutableListOf<String>(); val deleted = mutableListOf<String>(); val clashes = mutableListOf<String>()
         try {
@@ -170,6 +199,7 @@ class Workspace(
                 if (c.clash && c.path !in anyway) { clashes += c.path; continue }
                 if (c.kind == ChangeKind.Deleted) { home.delete(c.path); base.remove(c.path); deleted += c.path; continue }
                 val f = File(files, c.path)
+                if (before != null && f.lastModified() > before) continue
                 val mark = hash(f)
                 base[c.path] = Base(home.write(c.path, f), mark); saved += c.path
             }
@@ -188,10 +218,11 @@ class Workspace(
         objects.mkdirs(); points.mkdirs()
         val entries = mine(all = true).mapValues { (_, f) ->
             if (Files.isSymbolicLink(f.toPath())) Entry("", link = Files.readSymbolicLink(f.toPath()).toString())
+            else if (f.length() > maxKept) Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified()))
             else {
                 val h = hash(f)
                 val kept = File(objects, h)
-                if (!kept.isFile) { val part = File(objects, "$h.part"); f.copyTo(part, overwrite = true); if (hash(part) == h) part.renameTo(kept) else { part.delete(); throw IOException("${f.name} was being written while it was kept") } }
+                if (!kept.isFile) { val part = File(objects, "$h.part"); f.copyTo(part, overwrite = true); if (hashOf(part) == h) part.renameTo(kept) else { part.delete(); throw IOException("${f.name} was being written while it was kept") } }
                 Entry(h, f.canExecute())
             }
         }
@@ -208,11 +239,13 @@ class Workspace(
 
     /** Puts the working copy back as it was at a checkpoint: files made since go, changed and deleted ones return. What tools made (node_modules, .git) stays. */
     @Synchronized
-    fun putBack(id: Long) {
+    fun putBack(id: Long, only: Set<String>? = null) {
+        mend()
         val p = point(File(points, "$id.json")) ?: throw IOException("That checkpoint isn’t kept any more")
-        p.files.values.firstOrNull { it.link == null && !File(objects, it.hash).isFile }?.let { throw IOException("That checkpoint isn’t whole any more") }
-        for ((path, f) in mine(all = true)) if (path !in p.files) f.delete()
+        p.files.filterKeys { only == null || it in only }.values.firstOrNull { it.link == null && it.large == null && !File(objects, it.hash).isFile }?.let { throw IOException("That checkpoint isn’t whole any more") }
+        for ((path, f) in mine(all = true)) if (path !in p.files && (only == null || path in only)) f.delete()
         for ((path, e) in p.files) {
+            if (e.large != null || (only != null && path !in only)) continue
             val to = File(files, path)
             val isLink = Files.isSymbolicLink(to.toPath())
             if (e.link != null) {
@@ -230,6 +263,28 @@ class Workspace(
         files.walkBottomUp().onEnter { !Files.isSymbolicLink(it.toPath()) && !leftOut(it.relativeTo(files).path) }.forEach { d ->
             if (d != files && d.isDirectory && !Files.isSymbolicLink(d.toPath()) && d.list()?.isEmpty() == true && p.files.keys.none { it.startsWith(d.relativeTo(files).path + "/") }) d.delete()
         }
+    }
+
+    /** What was made, changed or deleted since a checkpoint; nothing when it isn't kept any more. */
+    @Synchronized
+    fun changedSince(id: Long): List<FileChange> {
+        mend()
+        val p = point(File(points, "$id.json")) ?: return emptyList()
+        val here = mine(all = true)
+        return buildList {
+            for ((path, f) in here) {
+                val e = p.files[path]
+                val link = Files.isSymbolicLink(f.toPath())
+                val same = when {
+                    e == null -> { add(FileChange(path, ChangeKind.Added)); true }
+                    link || e.link != null -> link && e.link == Files.readSymbolicLink(f.toPath()).toString()
+                    e.large != null -> e.large == Stamp(f.length(), f.lastModified())
+                    else -> hash(f) == e.hash
+                }
+                if (!same) add(FileChange(path, ChangeKind.Changed))
+            }
+            for (path in p.files.keys) if (path !in here) add(FileChange(path, ChangeKind.Deleted))
+        }.sortedBy { it.path }
     }
 
     /** The newest [KEEP_POINTS] checkpoints stay, and every content they or the user's folder need. */
@@ -253,7 +308,7 @@ class Workspace(
             Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
 
-        private fun hash(f: File): String = f.inputStream().use { it.copyMarked(null) }
+        private fun hashOf(f: File): String = f.inputStream().use { it.copyMarked(null) }
 
         private fun InputStream.copyMarked(to: java.io.OutputStream?): String {
             val md = MessageDigest.getInstance("SHA-256")

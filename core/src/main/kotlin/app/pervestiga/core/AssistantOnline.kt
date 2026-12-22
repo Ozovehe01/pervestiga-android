@@ -293,10 +293,15 @@ data class KeptDetail(
     val name: String? = null,
     val size: Long? = null,
     val deleted: Boolean? = null,
+    /** "terminal": the command, what it printed, how it ended and the folder it left. */
+    val command: String? = null,
+    val output: String? = null,
+    val exit: Int? = null,
+    val cwd: String? = null,
 )
 
 @Serializable
-data class KeptAction(val text: String, val tone: String = "plain", val cellId: String? = null, val detail: KeptDetail? = null)
+data class KeptAction(val text: String, val tone: String = "plain", val cellId: String? = null, val detail: KeptDetail? = null, val after: Int? = null)
 
 @Serializable
 data class KeptPlan(val steps: List<String>, val done: Int)
@@ -317,8 +322,8 @@ data class KeptCellNote(val id: String, val side: String, val wrote: String)
 
 /** What Undo needs, kept with the turn: the cells added, the code replaced, the text written or replaced (never the whole text). */
 @Serializable
-data class KeptChanges(val added: List<String> = emptyList(), val changed: List<KeptChanged> = emptyList(), val note: List<KeptNoteEdit> = emptyList(), val files: List<PhoneChange> = emptyList(), val cellNotes: List<KeptCellNote>? = null) {
-    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty() && cellNotes.isNullOrEmpty()
+data class KeptChanges(val added: List<String> = emptyList(), val changed: List<KeptChanged> = emptyList(), val note: List<KeptNoteEdit> = emptyList(), val files: List<PhoneChange> = emptyList(), val cellNotes: List<KeptCellNote>? = null, val machine: KeptMachine? = null, val phoneMachine: KeptMachine? = null) {
+    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty() && cellNotes.isNullOrEmpty() && machine?.files.isNullOrEmpty() && phoneMachine?.files.isNullOrEmpty()
 }
 
 /** Kept records are written without nulls (the web's schema has absent fields, never null ones). */

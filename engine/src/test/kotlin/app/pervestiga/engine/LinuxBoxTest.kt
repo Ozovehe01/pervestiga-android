@@ -85,7 +85,10 @@ class LinuxBoxTest {
 
     @Test fun cancellingStopsIt() = runBlocking {
         val job = launch(Dispatchers.IO) { box.run("sleep 43", work) {} }
-        delay(1_000); job.cancel(); job.join()
+        delay(1_000)
+        val asked = System.nanoTime()
+        job.cancel(); job.join()
+        assertTrue("it waited for the command", System.nanoTime() - asked < 5_000_000_000L)
         assertEquals("", ProcessBuilder("pgrep", "-fx", "sleep 43").start().inputStream.bufferedReader().readText())
     }
 

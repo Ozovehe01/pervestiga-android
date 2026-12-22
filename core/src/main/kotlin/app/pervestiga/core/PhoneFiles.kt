@@ -25,7 +25,10 @@ data class PhoneEntry(val path: String, val folder: Boolean, val size: Long = 0,
 
 /** A change made to a file: the original kept for it (null when the file was new), and a mark of what was written, so Undo never overwrites a later version. */
 @Serializable
-data class PhoneChange(val path: String, val original: String? = null, val wrote: String = "")
+data class PhoneChange(val path: String, val original: String? = null, val wrote: String = "") {
+    /** It was deleted: there was an original, and nothing was written. */
+    val gone get() = original != null && wrote.isEmpty()
+}
 
 /** The connected folders, as the app reaches them. Paths are clean ([phonePath]). Each throws with words for the user. */
 interface AgentFiles {

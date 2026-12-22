@@ -1,0 +1,183 @@
+package app.pervestiga.engine
+
+import app.pervestiga.core.AgentCall
+import app.pervestiga.core.AgentUndo
+import app.pervestiga.core.FriendlyException
+import app.pervestiga.core.HomeFolder
+import app.pervestiga.core.PhoneChange
+import app.pervestiga.core.ShellOutput
+import app.pervestiga.core.Stamp
+import app.pervestiga.core.Workspace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+// The phone's machine for a note, with the real Linux (this computer's PRoot) and folders on disk standing in for the phone's.
+class PhoneMachineTest {
+    companion object {
+        private val dir = Files.createTempDirectory("machine").toFile()
+        private lateinit var box: LinuxBox
+        @BeforeClass @JvmStatic fun setUp() {
+            val image = File(System.getProperty("linux.image"))
+            val proot = File(System.getProperty("linux.proot"))
+            assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
+            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() })
+            box.prepare()
+        }
+        @AfterClass @JvmStatic fun tearDown() = dir.deleteRecursivelyNoFollow()
+    }
+
+    private val tmp = Files.createTempDirectory(dir.toPath(), "t").toFile()
+    private val thesis = File(tmp, "phone/Thesis").apply { mkdirs() }
+    private val photos = File(tmp, "phone/Photos").apply { mkdirs() }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var readOnly = false
+    private var photosSmall = true
+
+    private inner class Disk(val root: File, val name: String, val onChange: (PhoneChange) -> Unit) : HomeFolder {
+        override fun files(skip: (String, Boolean) -> Boolean): Map<String, Stamp> = root.walkTopDown().onEnter { it == root || !skip(it.relativeTo(root).path, true) }.filter { it.isFile && !skip(it.relativeTo(root).path, false) }.associate { it.relativeTo(root).path to Stamp(it.length(), it.lastModified()) }
+        override fun open(path: String) = File(root, path).inputStream()
+        override fun write(path: String, from: File): Stamp {
+            val f = File(root, path)
+            val had = f.isFile
+            f.parentFile!!.mkdirs()
+            from.copyTo(f, overwrite = true)
+            onChange(PhoneChange("$name/$path", if (had) "kept" else null, "mark"))
+            return Stamp(f.length(), f.lastModified())
+        }
+        override fun delete(path: String) { File(root, path).delete(); onChange(PhoneChange("$name/$path", "kept")) }
+    }
+    private val copies = mapOf("Thesis" to Workspace(File(tmp, "copies/Thesis")), "Photos" to Workspace(File(tmp, "copies/Photos")))
+    private fun machine(note: String = "n1") = PhoneMachine(box, File(tmp, "notes/$note"), scope, { on ->
+        listOf(
+            PhoneHome("Photos", true, copies.getValue("Photos"), Disk(photos, "Photos", on)) { photosSmall },
+            PhoneHome("Thesis", !readOnly, copies.getValue("Thesis"), Disk(thesis, "Thesis", on)) { true },
+        )
+    })
+    private val m = machine()
+    private fun sh(command: String, on: PhoneMachine = m, mark: String? = null): ShellOutput = runBlocking {
+        var o = on.run(command, 20.0, 60, mark)
+        var text = o.text
+        while (o.done == null) { o = on.poll(o.job, o.at, 20.0, mark); text += o.text }
+        o.copy(text = text)
+    }
+
+    @Test fun theShellKeepsItsFolderAndVariables() {
+        sh("mkdir -p src && cd src && export NAME='a b' && export TOKEN=\"it's \\\$5\"")
+        val o = sh("pwd; echo \"\$NAME|\$TOKEN\"")
+        assertEquals("/work/src\na b|it's \$5\n", o.text)
+        assertEquals("/work/src", o.cwd)
+        // And after the app was closed.
+        assertEquals("/work/src\na b\n", sh("pwd; echo \"\$NAME\"", machine()).text)
+        assertEquals("/work\n\n", sh("pwd; echo \"\$NAME\"", machine("other")).text) // another note's own
+    }
+
+    @Test fun aConnectedFolderIsThereAndChangesAreSavedToIt() {
+        File(thesis, "data.csv").writeText("a,b\n1,2\n")
+        File(thesis, "old.txt").writeText("x")
+        val o = sh("cat Thesis/data.csv && echo 3,4 >> Thesis/data.csv && mkdir -p Thesis/out && echo hi > Thesis/out/r.txt && rm Thesis/old.txt")
+        assertEquals("a,b\n1,2\n", o.text)
+        assertEquals(0, o.done?.exit)
+        assertEquals("a,b\n1,2\n3,4\n", File(thesis, "data.csv").readText())
+        assertEquals("hi\n", File(thesis, "out/r.txt").readText())
+        assertFalse(File(thesis, "old.txt").exists())
+        assertEquals(listOf("Thesis/data.csv" to false, "Thesis/old.txt" to true, "Thesis/out/r.txt" to false), m.changedOnPhone().map { it.path to it.gone }.sortedBy { it.first })
+        assertTrue(m.changedOnPhone().isEmpty()) // asking takes them
+        // Changed in the phone's own app: there for the next command.
+        File(thesis, "data.csv").writeText("new\n")
+        assertEquals("new\n", sh("cat Thesis/data.csv").text)
+    }
+
+    @Test fun removingTheFolderItselfNeverEmptiesThePhones() {
+        File(thesis, "keep.txt").writeText("k")
+        sh("ls Thesis")
+        copies.getValue("Thesis").files.deleteRecursively()
+        assertEquals("keep.txt\n", sh("ls Thesis").text)
+        assertTrue(File(thesis, "keep.txt").exists())
+    }
+
+    @Test fun aReadOnlyFolderIsSaid() {
+        readOnly = true
+        File(thesis, "a.txt").writeText("1")
+        val o = sh("echo 2 > Thesis/a.txt")
+        assertTrue(o.text, "reading only" in o.text && "Thesis/a.txt" in o.text)
+        assertEquals("1", File(thesis, "a.txt").readText())
+    }
+
+    @Test fun aLargeFolderOpensWhenItIsNamed() {
+        photosSmall = false
+        File(photos, "p.jpg").writeText("p")
+        assertEquals("./Photos\n./Thesis\n", sh("find . -mindepth 1 | sort").text)
+        assertEquals("p.jpg\n", sh("ls Photos").text)
+        assertEquals("./Photos/p.jpg\n", sh("find . -name '*.jpg'").text) // and it stays open
+    }
+
+    @Test fun whatACommandChangedInTheNoteIsKnownAndUndone() = runBlocking {
+        sh("echo one > a.txt; echo two > b.txt; echo mine > c.txt")
+        val mark = m.mark("before")
+        val o = sh("echo ONE > a.txt; rm b.txt; mkdir d; echo new > d/n.txt; echo later > c.txt", mark = mark)
+        assertEquals(listOf("a.txt" to "changed", "b.txt" to "deleted", "c.txt" to "changed", "d/n.txt" to "added"), o.files?.map { it.path to it.kind })
+        m.undo(mark, listOf("a.txt", "b.txt", "d/n.txt"))
+        assertEquals("one\ntwo\nlater\n", sh("cat a.txt b.txt c.txt; ls -d d/n.txt 2>/dev/null").text)
+    }
+
+    @Test fun jobsRunSideBySideAndStop() = runBlocking {
+        val a = m.run("echo started; sleep 60", 2.0)
+        assertNull(a.done)
+        assertEquals("started\n", a.text)
+        assertEquals("quick\n", sh("echo quick").text)
+        assertEquals(listOf(a.job), m.poll(a.job, a.at, 0.0).running)
+        val s = m.stop(a.job)
+        assertEquals("stopped", s.done?.why)
+        assertNull(s.done?.exit)
+        assertEquals("limit", m.run("sleep 30", 10.0, limit = 1).done?.why)
+        val now = m.jobs()
+        assertEquals(listOf("echo started; sleep 60", "echo quick", "sleep 30"), now.jobs.map { it.command })
+        assertEquals(3, machine().jobs().jobs.size) // the terminal reads the same when the app is opened again
+    }
+
+    @Test fun filesAreReadWrittenAndChanged() = runBlocking {
+        assertTrue(m.write("src/a.py", "x = 1\ny = 2\n").made)
+        assertEquals("1\tx = 1\n2\ty = 2", m.read("src/a.py").text)
+        val e = m.edit("/work/src/a.py", "y = 2", "y = 3")
+        assertEquals(2, e.line)
+        assertEquals("x = 1\ny = 3\n", sh("cat src/a.py").text)
+        val no = runCatching { m.edit("src/a.py", "nope", "") }.exceptionOrNull()
+        assertTrue(no is FriendlyException && "isn’t in" in no.message!!)
+        // Links are followed as in the machine, never out of it.
+        sh("ln -s /etc/alpine-release rel; ln -s ../../../../../../../../etc/passwd up")
+        assertTrue(m.read("rel").text.startsWith("1\t3."))
+        assertTrue("root:x:0:0" in m.read("up").text && "alpine" !in m.read("up").path)
+        assertEquals(File(box.root, "etc/passwd").readText().lines().first(), m.read("up").text.lines().first().substringAfter('\t'))
+    }
+
+    @Test fun pathsInAConnectedFolderAreThePhones() = runBlocking {
+        assertEquals("Thesis/a.csv", m.onPhone("Thesis/a.csv"))
+        assertEquals("Thesis/a.csv", m.onPhone("/work/Thesis/a.csv"))
+        assertNull(m.onPhone("notes.txt"))
+        assertNull(m.onPhone("/etc/hosts"))
+        assertNull(m.onPhone("Thesis/.git/config")) // only in the working copy
+        sh("cd Thesis")
+        assertEquals("Thesis/a.csv", m.onPhone("a.csv"))
+        assertEquals("Thesis/a.csv", m.onPhone("Thesis/a.csv"))
+    }
+
+    @Test fun longOutputComesWholeAndLettersStayWhole() {
+        val o = sh("i=0; while [ \$i -lt 9000 ]; do echo \"é日本 \$i\"; i=\$((i+1)); done")
+        assertEquals(9000, o.text.trimEnd().lines().size)
+        assertFalse('\uFFFD' in o.text)
+    }
+}

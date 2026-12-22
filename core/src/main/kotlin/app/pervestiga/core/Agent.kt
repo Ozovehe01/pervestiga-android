@@ -78,6 +78,13 @@ data class AgentCall(
     val since: Int? = null,
     /** write_cell_note: "before" (above the code) or "after" (below the output); its words are [text]. */
     val side: String? = null,
+    /** shell: the command, what it does in plain words, and whether it is left running; [where] is "phone" or "cloud". shell_more, shell_stop: the job. */
+    val command: String? = null,
+    val about: String? = null,
+    val background: Boolean? = null,
+    val job: String? = null,
+    /** edit_file on a machine: every place the text appears. */
+    val all: Boolean? = null,
 ) {
     companion object {
         fun add(language: String, code: String) = AgentCall("add_cell", language = language, code = code)
@@ -116,6 +123,9 @@ data class AgentRequest(
     val papers: Boolean? = null,
     /** This app can make write_cell_note (the web's agentRequest.cellNotes). */
     val cellNotes: Boolean? = null,
+    /** This app has the cloud's machine (the web's agentRequest.machine), and the phone's own (agentRequest.phoneMachine). */
+    val machine: Boolean? = null,
+    val phoneMachine: Boolean? = null,
 )
 
 /** One call's result in the live conversation, by Claude's id for the call. */
@@ -250,6 +260,7 @@ fun stepsSize(steps: List<AgentStep>): Int =
 private fun callChars(c: AgentCall): Int = when {
     c.code != null -> c.code.length
     c.text != null -> c.text.length + (c.after?.length ?: 0)
+    c.command != null -> c.command.length
     c.find != null -> c.find.length + (c.replace?.length ?: 0)
     else -> 0
 }
@@ -260,6 +271,7 @@ private fun sentCall(c: AgentCall): AgentCall {
     return when (c.tool) {
         "write_note" -> c.copy(after = headCut(c.after.orEmpty(), 400), text = cut(c.text.orEmpty()))
         "replace_note", "edit_file" -> c.copy(find = cut(c.find.orEmpty()), replace = cut(c.replace.orEmpty()))
+        "shell" -> c.copy(command = cut(c.command.orEmpty()))
         "write_file" -> c.copy(text = cut(c.text.orEmpty()))
         else -> c.code?.let { c.copy(code = cut(it)) } ?: c
     }
@@ -277,13 +289,19 @@ fun sentStep(message: String, calls: List<AgentCall>, results: List<String>, pla
 fun agentCells(cells: List<Cell>, mine: Set<String> = emptySet()): List<AssistantCell> =
     assistantCells(cells).mapIndexed { i, c -> c.copy(label = "[Cell ${i + 1}${if (cells[i].id in mine) " · you wrote this cell" else ""}]") }
 
+/** A file's changes as one: from what it was at first to what it is now. One made and deleted again is none. */
+internal fun shortest(changes: List<PhoneChange>): List<PhoneChange> =
+    changes.groupBy { it.path }.values.map { all -> all.last().copy(original = all.first().original) }.filterNot { it.original == null && it.wrote.isEmpty() }
+
 /** What Undo needs, as kept with the turn (the web's keptChanges). */
 fun keptChanges(undo: AgentUndo) = KeptChanges(
     added = undo.added.toList(),
     changed = undo.changed.map { KeptChanged(it.first, it.second) },
     note = undo.note.map { KeptNoteEdit(it.wrote, it.replaced) },
-    files = undo.files.toList(),
+    files = shortest(undo.files).take(600),
     cellNotes = undo.cellNotes.toList().ifEmpty { null },
+    machine = undo.machines[Machines.CLOUD],
+    phoneMachine = undo.machines[Machines.PHONE],
 )
 
 /** Undo from what was kept with the turn (the web's undoFromKept): text changes are taken back by what was written. */
@@ -293,6 +311,8 @@ fun undoFromKept(c: KeptChanges) = AgentUndo().apply {
     note += c.note.map { NoteEdit("\u0000", "\u0000", it.wrote, it.replaced) }
     files += c.files
     cellNotes += c.cellNotes.orEmpty()
+    c.machine?.let { machines[Machines.CLOUD] = it }
+    c.phoneMachine?.let { machines[Machines.PHONE] = it }
 }
 
 /** A thing done, as kept with the turn, and back. */
@@ -302,26 +322,61 @@ fun AgentAction.kept() = KeptAction(text, tone, cellId, detail?.let { d ->
         "diff" -> KeptDetail("diff", before = d.before, after = d.text)
         "proposal" -> KeptDetail("proposal", text = d.text, noteId = d.noteId, title = d.title, after = d.after)
         "delete_data" -> KeptDetail("delete_data", name = d.text, size = d.size)
+        "terminal" -> KeptDetail("terminal", command = d.command, output = d.text, exit = d.exit, cwd = d.cwd.ifEmpty { null })
         "connect_folder" -> null // a button for that moment only
         else -> KeptDetail(d.kind, text = d.text)
     }
-})
+}, after)
 fun KeptAction.shown() = AgentAction(text, tone, cellId, detail?.let { d ->
     when (d.kind) {
         "code" -> ActionDetail("code", d.code.orEmpty(), language = d.language.orEmpty())
         "diff" -> ActionDetail("diff", d.after.orEmpty(), before = d.before.orEmpty())
         "proposal" -> ActionDetail("proposal", d.text.orEmpty(), noteId = d.noteId.orEmpty(), title = d.title.orEmpty(), after = d.after.orEmpty())
+        "terminal" -> ActionDetail("terminal", d.output.orEmpty(), command = d.command.orEmpty(), exit = d.exit, cwd = d.cwd.orEmpty())
         "delete_data" -> ActionDetail("delete_data", d.name.orEmpty(), size = d.size ?: 0)
         else -> ActionDetail(d.kind, d.text.orEmpty())
     }
-})
+}, after)
+
+/** What it said along the way (its last words are the answer once it is done), and what it did, each knowing the words it came after (the web's toldInOrder). */
+fun toldInOrder(s: AgentState): Pair<List<String>, List<AgentAction>> {
+    val said = s.steps.mapIndexedNotNull { i, st -> st.message.trim().takeIf { it.isNotEmpty() }?.let { i to it } }
+    val kept = (if (s is AgentState.Done) said.dropLast(1) else said).takeLast(12)
+    val actions = s.steps.flatMapIndexed { i, st ->
+        val after = kept.indexOfLast { it.first <= i }
+        st.actions.map { if (after < 0) it else it.copy(after = after) }
+    }
+    return kept.map { it.second } to actions
+}
+
+/** A stretch of what the user reads: words, or the things done after them. */
+sealed interface ToldPart {
+    data class Words(val text: String) : ToldPart
+    data class Did(val actions: List<AgentAction>) : ToldPart
+}
+
+/** The same as one list, for reading (the web's inOrder). Turns kept before `after` have their words first. */
+fun toldParts(narration: List<String>, actions: List<AgentAction>): List<ToldPart> {
+    val out = mutableListOf<ToldPart>()
+    var said = 0
+    fun say(upTo: Int) { while (said < minOf(upTo, narration.size)) out += ToldPart.Words(narration[said++]) }
+    if (actions.none { it.after != null }) say(narration.size)
+    for (a in actions) {
+        a.after?.let { say(it + 1) }
+        val last = out.lastOrNull()
+        if (last is ToldPart.Did) out[out.lastIndex] = ToldPart.Did(last.actions + a) else out += ToldPart.Did(listOf(a))
+    }
+    say(narration.size)
+    return out
+}
 
 /** What a finished request keeps with its turn (the web's keptAnswer): the summary the history reads, its answer, how it went, and what Undo needs. */
 fun keptReply(final: AgentState, undo: AgentUndo, secs: Long, language: String): AssistantReply {
     val said = final.steps.map { it.message.trim() }.filter { it.isNotEmpty() }
     val answer = when (final) { is AgentState.Done -> said.lastOrNull().orEmpty(); is AgentState.Failed -> final.message; else -> "Stopped." }
-    val narration = (if (final is AgentState.Done) said.dropLast(1) else said).takeLast(12).map { headCut(it, 4_000) }
-    val actions = final.steps.flatMap { it.actions }.takeLast(60).map { it.kept().let { k -> k.copy(text = headCut(k.text, 300)) } }.toMutableList()
+    val (words, did) = toldInOrder(final)
+    val narration = words.map { headCut(it, 4_000) }
+    val actions = did.takeLast(60).map { it.kept().let { k -> k.copy(text = headCut(k.text, 300)) } }.toMutableList()
     val plan = final.plan?.let { KeptPlan(it.steps, it.done) }
     val changes = keptChanges(undo)
     var log = KeptLog(secs.coerceIn(0, 86_400).toInt(), narration, actions, plan)
@@ -442,10 +497,14 @@ data class ActionDetail(
     val after: String = "",
     /** "delete_data": the file's size in bytes (its name is [text]). */
     val size: Long = 0,
+    /** "terminal": what was typed (its output is [text]), how it ended (null: still going, or stopped), and the folder it left. */
+    val command: String = "",
+    val exit: Int? = null,
+    val cwd: String = "",
 )
 
 /** One thing done in the note: a line, whether it went well ("ok", "fail" or "plain"), the cell it's about, and what it looks like opened. */
-data class AgentAction(val text: String, val tone: String = "plain", val cellId: String? = null, val detail: ActionDetail? = null)
+data class AgentAction(val text: String, val tone: String = "plain", val cellId: String? = null, val detail: ActionDetail? = null, /** Which of the request's narration was said last before it, so what it said and what it did read in order. */ val after: Int? = null)
 
 private fun clip(t: String) = headCut(t, 6_000)
 
@@ -456,7 +515,7 @@ sealed interface AgentState {
     val steps: List<AgentDone>
     val plan: AgentPlan?
     /** [step]: the step it is on, from 1. */
-    data class Working(override val steps: List<AgentDone>, val doing: String, val step: Int = 1, override val plan: AgentPlan? = null) : AgentState
+    data class Working(override val steps: List<AgentDone>, val doing: String, val step: Int = 1, override val plan: AgentPlan? = null, val live: LiveCommand? = null) : AgentState
     data class Done(override val steps: List<AgentDone>, override val plan: AgentPlan? = null) : AgentState
     data class Stopped(override val steps: List<AgentDone>, override val plan: AgentPlan? = null) : AgentState
     data class Failed(override val steps: List<AgentDone>, val message: String, override val plan: AgentPlan? = null) : AgentState
@@ -477,7 +536,9 @@ class AgentUndo {
     val files = mutableListOf<PhoneChange>()
     /** What it wrote in cells' notes (write_cell_note): taken out again by what was written, the user's own words kept. */
     val cellNotes = mutableListOf<KeptCellNote>()
-    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty() && cellNotes.isEmpty()
+    /** What it changed on the cloud's and the phone's machine, by place (AgentMachine.kt). */
+    val machines = mutableMapOf<String, KeptMachine>()
+    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty() && cellNotes.isEmpty() && machines.values.all { it.files.isEmpty() }
 }
 
 /** The note as the agent changes it; the app owns the cells. */
@@ -517,6 +578,8 @@ interface AgentNote {
     val papers: (suspend (query: String, since: Int?) -> PaperFind)? get() = null
     /** The phone's files, in the folders the user connected (list_files … connect_folder); null where they can't be reached. */
     val files: AgentFiles? get() = null
+    /** The computers with a lasting shell (shell …); null where there is none, and try_code runs throwaway code instead. */
+    val machines: Machines? get() = null
     /** The user's models (find_models, list_models, get_model, try_model, download_model, push_model); null where they can't be reached. */
     val models: AgentModels? get() = null
     /**
@@ -876,6 +939,9 @@ private suspend fun notesCall(call: AgentCall, reach: Reach?): Pair<String, Agen
 }
 
 private fun doingText(call: AgentCall): String = when (call.tool) {
+    "shell" -> call.about.orEmpty().ifEmpty { "Running a command…" }
+    "shell_more" -> "Waiting for the command…"
+    "shell_stop" -> "Stopping the command…"
     "find_notes" -> "Looking through your notes…"
     "read_note" -> "Reading another note…"
     "ask_note" -> "Asking another note…"
@@ -995,7 +1061,8 @@ private suspend fun cellNoteCall(call: AgentCall, n: Int, cell: Cell, note: Agen
 }
 
 /** Makes one call on the note: what goes back to the agent, and the line the user reads. A failure is reported, not thrown. */
-suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: Reach? = null, gpuOk: Boolean = false): Pair<String, AgentAction> = try {
+suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: Reach? = null, gpuOk: Boolean = false, onLive: ((LiveCommand) -> Unit)? = null): Pair<String, AgentAction> = try {
+    callOnMachine(call, note, undo, onLive) ?: run {
     val smell = if (call.tool == "add_cell" || call.tool == "edit_cell") fakeSmell(call.code.orEmpty()) else null
     when {
         smell != null -> "Not put in the note: $smell. Write code that does the real work, or say plainly what can't be done." to AgentAction("Rejected code that would fake a result", "fail")
@@ -1050,6 +1117,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                         note.setCode(cell.id, limited)
                     }
                     note.run(cell.id, where, gpuOk)
+                    note.machines?.cloud?.cellRan() // what it saved in /lab is there for the shell
                     var after = note.read().third.firstOrNull { it.id == cell.id }
                     // A library the phone doesn't have: run again on the server by itself, without the model.
                     val failed = after?.lastRun?.takeIf { it.outcome == RunOutcome.Error }
@@ -1082,6 +1150,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                 }
             }
         }
+    }
     }
 } catch (e: CancellationException) {
     throw e
@@ -1255,6 +1324,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             if (note.papers != null) asking = asking.copy(papers = true)
             if (note.writesCellNotes) asking = asking.copy(cellNotes = true)
             note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
+            note.machines?.let { m -> asking = asking.copy(machine = true.takeIf { m.cloud != null }, phoneMachine = true.takeIf { m.phone != null }) }
             var reply: AgentReply? = null
             var attempt = 0
             var limitTries = 0
@@ -1344,7 +1414,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             r.calls.forEach { call ->
                 currentCoroutineContext().ensureActive() // Stop lands between calls, as on the web
                 report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1))
-                val (result, action) = makeCall(call, note, undo, reach, gpuOk)
+                val (result, action) = makeCall(call, note, undo, reach, gpuOk) { report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1, live = it)) }
                 results += result
                 shown[shown.lastIndex] = shown.last().let { it.copy(actions = it.actions + action) }
             }
@@ -1465,6 +1535,11 @@ suspend fun undoAgent(note: AgentNote, undo: AgentUndo) {
             }
         }
         undo.note.removeAt(undo.note.lastIndex)
+    }
+    for (place in undo.machines.keys.toList()) {
+        val u = undo.machines.getValue(place)
+        if (u.files.isNotEmpty()) (note.machines?.at(place) ?: throw FriendlyException(if (place == Machines.PHONE) "What it changed on the phone it worked on can only be undone there." else "The cloud machine can’t be reached here.")).undo(u.mark, u.files)
+        undo.machines.remove(place)
     }
     // The phone's files, newest change first, so each goes back through every version to the user's own.
     while (undo.files.isNotEmpty()) {

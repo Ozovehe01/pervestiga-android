@@ -13,7 +13,7 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /** How a command ended. [exit] is its exit code; null when it was stopped. [cwd]: the folder it left the shell in. */
-data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, val elapsedMs: Long)
+data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, val elapsedMs: Long, /** The variables it exported, for the next command ([LinuxBox.run]'s kept). */ val kept: String = "")
 
 /**
  * A Linux machine inside the app, without root: Alpine's files in a folder of the app's own, run by
@@ -74,7 +74,8 @@ class LinuxBox(
     /**
      * Runs [command] in [workspace] (seen as /work), from [cwd]. Output, stdout and stderr together as
      * a terminal shows them, comes as it's written. Cancelling, or the time limit, stops the
-     * command and everything it started. [input] is what it reads (the terminal's typed lines); null: nothing.
+     * command and everything it started. [kept]: what an earlier command left exported ([CommandEnd.kept]).
+     * [folders]: more of the app's folders, each seen at its place in the machine. [input] is what it reads (the terminal's typed lines); null: nothing.
      */
     suspend fun run(
         command: String,
@@ -82,19 +83,23 @@ class LinuxBox(
         cwd: String = WORK,
         timeoutMs: Long? = null,
         env: Map<String, String> = emptyMap(),
+        kept: String = "",
+        folders: Map<String, File> = emptyMap(),
         input: kotlinx.coroutines.channels.ReceiveChannel<String>? = null,
         onOutput: (String) -> Unit,
     ): CommandEnd = withContext(Dispatchers.IO) {
         prepare()
         val tmp = File(home, "tmp").apply { mkdirs() }
-        val after = File.createTempFile("cwd", null, tmp)
+        val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        File(after, "shell").writeText(SHELL.trimIndent())
+        if (kept.isNotEmpty()) File(after, "env").writeText(kept)
         val started = System.nanoTime()
         val stopping = java.util.concurrent.atomic.AtomicBoolean() // PRoot's own words about being stopped aren't the command's
         fun elapsed() = (System.nanoTime() - started) / 1_000_000
         val p = ProcessBuilder(
             listOf(proot.path) + prootArgs + listOf(
                 "-0", "-r", root.path,
-                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK", "-b", "${after.path}:$AFTER", "-w", "/",
+                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK") + folders.flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-b", "${after.path}:$AFTER", "-w", "/",
                 "/usr/bin/env", "-i",
             ) + (BASE_ENV + env).map { (k, v) -> "$k=$v" } + listOf("/bin/sh", "-c", WRAPPER, "pv", cwd, command),
         ).redirectErrorStream(true).apply {
@@ -109,18 +114,26 @@ class LinuxBox(
                 val writer = async {
                     runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) { w.write(line); w.flush() } } }
                 }
-                val inTime = if (timeoutMs == null) { ended.await(); true } else withTimeoutOrNull(timeoutMs) { ended.await() } != null
+                val inTime = try {
+                    if (timeoutMs == null) { ended.await(); true } else withTimeoutOrNull(timeoutMs) { ended.await() } != null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // Stopped here, while its output is still being read: that read ends only when the command does.
+                    stopping.set(true)
+                    withContext(NonCancellable) { stop(p) }
+                    throw e
+                }
                 if (!inTime) { stopping.set(true); stop(p) }
                 writer.cancel()
                 reader.await()
                 p.waitFor(5, TimeUnit.SECONDS)
-                val now = runCatching { after.readText().trim() }.getOrDefault("").ifEmpty { cwd }
-                CommandEnd(if (inTime) p.exitValue() else null, !inTime, now, elapsed())
+                fun left(name: String) = runCatching { File(after, name).readText().trimEnd('\n') }.getOrDefault("")
+                val now = left("cwd").ifEmpty { cwd }
+                CommandEnd(if (inTime) p.exitValue() else null, !inTime, now, elapsed(), left("env.new").ifEmpty { kept })
             }
         } finally {
             stopping.set(true)
             withContext(NonCancellable) { stop(p) }
-            after.delete()
+            after.deleteRecursivelyNoFollow()
         }
     }
 
@@ -164,7 +177,7 @@ class LinuxBox(
 
     companion object {
         const val WORK = "/work"
-        private const val AFTER = "/run/pv-cwd"
+        private const val AFTER = "/run/pv"
         private const val SIGABRT = 6
         private const val SIGKILL = 9
         /** Raise when what [prepare] writes changes, so phones set the machine up again. */
@@ -173,12 +186,17 @@ class LinuxBox(
             "HOME" to "/root", "USER" to "root", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat",
         )
-        // $1 the folder, $2 the command. Bash when it's installed. The folder it ends in is kept for the next command.
-        private val WRAPPER = """
+        // $1 the folder, $2 the command. Bash when it's installed. The folder it ends in and the variables it
+        // exported are kept for the next command, as in one shell.
+        private const val SHELL = """
+            . /etc/profile >/dev/null 2>&1
+            [ -f $AFTER/env ] && . $AFTER/env
             cd "${'$'}1" 2>/dev/null || cd $WORK
-            [ -x /bin/bash ] && s=/bin/bash || s=/bin/sh
-            exec "${'$'}s" -c '. /etc/profile >/dev/null 2>&1; trap "pwd > $AFTER" EXIT; eval "${'$'}1"' pv "${'$'}2"
-        """.trimIndent()
+            trap 'pwd > $AFTER/cwd; export -p | grep -vE "^(declare -x|export) (PWD|OLDPWD|SHLVL|_)(=|${'$'})" > $AFTER/env.new' EXIT
+            shift
+            eval "${'$'}1"
+        """
+        private const val WRAPPER = "[ -x /bin/bash ] && s=/bin/bash || s=/bin/sh; exec ${'$'}{s} $AFTER/shell \"${'$'}1\" \"${'$'}2\""
 
         /** Android's: the programs in the app's native library folder. */
         fun android(libDir: File, home: File, signal: (Int, Int) -> Unit) = LinuxBox(
