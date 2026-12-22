@@ -63,6 +63,7 @@ object InviteAlerts {
             Backend.session.first { it is SessionStatus.Authenticated || it is SessionStatus.NotAuthenticated || it is SessionStatus.RefreshFailure }
         }
         if (status !is SessionStatus.Authenticated && Backend.client.auth.currentSessionOrNull() == null) return
+        Backend.freshenSession()
         // Without permission to show notifications, nothing is marked told: they show once it's allowed.
         if (!allowed(context)) return
         val pending = Shares.sharedWithMe().filter { it.pending }
@@ -78,7 +79,7 @@ object InviteAlerts {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 val note = NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(app.pervestiga.R.mipmap.ic_launcher)
+                    .setSmallIcon(app.pervestiga.R.drawable.ic_notification)
                     .setContentTitle("${n.author?.let { "@$it" } ?: "Someone"} shared a note with you")
                     .setContentText(n.title.ifBlank { "Untitled" })
                     .setContentIntent(open)

@@ -98,7 +98,11 @@ private data class ServerRunRow(
     val notice: String? = null,
     val result: ServerRunResponse? = null,
     val error: String? = null,
+    val meta: ServerRunMeta? = null,
 )
+/** What the run was started with (the web's RunMeta), the part the phone reads: which code it is a run of. */
+@Serializable
+private data class ServerRunMeta(val codeHash: String? = null)
 
 object Backend {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -108,7 +112,7 @@ object Backend {
 
     val client = createSupabaseClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY) {
         defaultSerializer = KotlinXSerializer(json)
-        install(Auth)
+        install(Auth) { enableLifecycleCallbacks = false } // SessionKeeper does it: the Assistant's work needs the login in the background too
         install(Postgrest)
         install(Storage)
     }
@@ -126,6 +130,15 @@ object Backend {
 
     /** Renews the login now (it is renewed in the background too); false when it can't be (signed out for real). */
     suspend fun renewSession(): Boolean = runCatching { client.auth.refreshCurrentSession() }.isSuccess && accessToken() != null
+
+    /** The login ran out and couldn't be renewed for want of a connection; it is tried again by itself, so this passes. */
+    fun renewing(): Boolean = client.auth.sessionStatus.value is SessionStatus.RefreshFailure
+
+    /** Renews a login that ran out while the app rested in the background (SessionKeeper). */
+    suspend fun freshenSession() {
+        val s = client.auth.currentSessionOrNull() ?: return
+        if (s.expiresAt.toEpochMilliseconds() <= System.currentTimeMillis()) renewSession()
+    }
 
     private fun requireRows(rows: List<IdRow>) { if (rows.isEmpty()) throw DataError("Not found", status = 404) }
 
@@ -443,13 +456,13 @@ object Backend {
     // ------------------------------------------------------------------ background server runs
     /** A cell's latest background run that still needs the app: going, or done with a result not yet saved. */
     suspend fun pendingServerRun(cellId: String): BackgroundRun? {
-        val row = client.from("server_runs").select(Columns.list("id", "status", "started_at", "limit_sec", "notice", "result", "error")) {
+        val row = client.from("server_runs").select(Columns.list("id", "status", "started_at", "limit_sec", "notice", "result", "error", "meta")) {
             filter { eq("cell_id", cellId) }
             order("started_at", Order.DESCENDING)
             limit(1)
         }.decodeList<ServerRunRow>().firstOrNull() ?: return null
         if (!(row.status == "running" || (row.status == "done" && row.result != null))) return null
-        return BackgroundRun(row.id, row.status, row.startedAt, row.limitSec, row.notice, row.result, row.error)
+        return BackgroundRun(row.id, row.status, row.startedAt, row.limitSec, row.notice, row.result, row.error, codeHash = row.meta?.codeHash)
     }
 
     /** Drops a background run's stored result once the cell saved it as its last run. */

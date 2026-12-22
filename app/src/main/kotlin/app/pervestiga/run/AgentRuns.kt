@@ -21,6 +21,9 @@ object AgentRuns {
         }
     }
 
+    /** Whether the Assistant is running [cellId] now. */
+    fun running(cellId: String): Boolean = running.containsKey(cellId)
+
     /** Whether the user agreed to GPU use, when the Assistant is running [cellId]; null for a run of the user's own. */
     fun gpuOk(cellId: String?): Boolean? = cellId?.let { running[it] }
 }

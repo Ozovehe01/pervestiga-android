@@ -122,7 +122,8 @@ object WebApi {
         call(HttpMethod.Post, path, Backend.json.encodeToString(inSer, body), outSer)
 
     private suspend fun requireToken(): String =
-        Backend.accessToken() ?: if (Backend.renewSession()) Backend.accessToken() ?: throw DataError("Sign in first", status = 401) else throw DataError("Sign in first", status = 401)
+        Backend.accessToken() ?: if (Backend.renewing()) throw java.io.IOException("the login couldn't be renewed yet: no connection")
+        else if (Backend.renewSession()) Backend.accessToken() ?: throw DataError("Sign in first", status = 401) else throw DataError("Sign in first", status = 401)
 
     private suspend fun <T> call(method: HttpMethod, path: String, body: String?, outSer: KSerializer<T>): T {
         val res = send(method, path, body, requireToken())

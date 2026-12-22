@@ -1,0 +1,113 @@
+package app.pervestiga
+
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.pervestiga.core.AgentState
+import app.pervestiga.core.RunOutcome
+import app.pervestiga.data.Backend
+import app.pervestiga.data.OpenedNote
+import app.pervestiga.data.SessionKeeper
+import app.pervestiga.run.AgentRuns
+import app.pervestiga.run.AgentService
+import app.pervestiga.run.CellRun
+import app.pervestiga.run.CellRuns
+import app.pervestiga.ui.AgentSessions
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.user.UserSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+/** The Assistant going on with its note closed, on a real Android: no account and no AI, only the parts that keep it going. */
+@RunWith(AndroidJUnit4::class)
+class AwayTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private fun id() = UUID.randomUUID().toString()
+    private fun <T> onMain(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(180_000) { withContext(Dispatchers.Main) { block() } } }
+    private fun text(r: CellRun) = r.output.joinToString("") { it.text }
+
+    @Test fun aRunTheAssistantStartedOutlivesItsScreen() = onMain {
+        val cell = id()
+        val run = CellRun(context, cell, id(), null)
+        val ended = async { AgentRuns.asAgent(cell, false) { run.runNow("python", "import time\nprint('started')\ntime.sleep(3)\nprint('finished')", null) } }
+        while ("started" !in text(run)) delay(50)
+        run.leave() // the note is left
+        assertSame("the next screen finds the same run", run, CellRuns.of(cell))
+        // Asked for again with the same code: joined, not started twice.
+        assertEquals(RunOutcome.Ok, run.runNow("python", "import time\nprint('started')\ntime.sleep(3)\nprint('finished')", null))
+        assertEquals(RunOutcome.Ok, ended.await())
+        assertEquals("started\nfinished\n", text(run))
+        assertNull("saved, so let go", CellRuns.of(cell))
+    }
+
+    @Test fun aRunOfTheUsersOwnEndsWithItsScreen() = onMain {
+        val cell = id()
+        val run = CellRun(context, cell, id(), null)
+        val job = run.start("python", "import time\nprint('started')\ntime.sleep(30)", "browser")!!
+        while ("started" !in text(run)) delay(50)
+        run.leave()
+        withTimeout(10_000) { job.join() }
+        assertNull(CellRuns.of(cell))
+    }
+
+    /** Started and ended at once, over and over: Android ends an app whose service doesn't show itself in time. */
+    @Test fun theServiceComesAndGoes() = onMain {
+        repeat(5) { AgentService.start(context); delay(150) }
+        delay(8_000) // past Android's time limit for it to have shown itself
+        val left = context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.id == 71 }
+        assertTrue("nothing is being worked on, so nothing says so", left.isEmpty())
+    }
+
+    @Test fun aRequestIsKnownWhileItGoesAndLetGoWhenStopped() = onMain {
+        val note = id()
+        val session = AgentSessions.of(context, note)
+        session.start("What is here?", false, "python")
+        assertTrue(session.working)
+        assertEquals(listOf(note), AgentSessions.working.value.map { it.noteId })
+        AgentSessions.stop(note)
+        withTimeout(10_000) { while (session.working) delay(20) }
+        assertTrue(session.items.single().state is AgentState.Stopped)
+        assertTrue(AgentSessions.working.value.isEmpty())
+        assertSame("still there for whoever opens the note", session, AgentSessions.of(context, note))
+        AgentSessions.forget()
+    }
+
+    /** The login library drops the login as the app goes to the background; the Assistant needs it there. */
+    @Test fun theLoginStaysInTheBackground() = onMain {
+        val auth = Backend.client.auth
+        auth.importSession(UserSession(accessToken = "test", refreshToken = "", expiresIn = 3600, tokenType = "bearer"), autoRefresh = false)
+        try {
+            SessionKeeper.onStop(ProcessLifecycleOwner.get())
+            delay(500)
+            assertEquals("test", Backend.accessToken())
+        } finally {
+            auth.clearSession()
+        }
+    }
+
+    @Test fun aNotificationOpensOnlyANote() {
+        val note = id()
+        OpenedNote.accept(OpenedNote.intent(context, MainActivity::class.java, note))
+        assertEquals(note, OpenedNote.take())
+        assertNull("once", OpenedNote.take())
+        OpenedNote.accept(OpenedNote.intent(context, MainActivity::class.java, "../settings?x=1"))
+        assertNull(OpenedNote.take())
+        OpenedNote.accept(Intent(Intent.ACTION_MAIN).putExtra("note", note))
+        assertNull(OpenedNote.take())
+    }
+}

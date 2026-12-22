@@ -77,6 +77,7 @@ object Accounts {
 
     /** Sends what was changed offline and forgets this account's copy on the phone, then signs out. */
     suspend fun signOut() {
+        app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         runCatching { PhoneStore.forget() }
         client.auth.signOut()
@@ -90,6 +91,7 @@ object Accounts {
     suspend fun deleteAccount(confirm: String) {
         WebApi.deleteAccount(confirm)
         deletedNotice.value = true
+        app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         runCatching { PhoneStore.forget() }
         runCatching { client.auth.signOut() }

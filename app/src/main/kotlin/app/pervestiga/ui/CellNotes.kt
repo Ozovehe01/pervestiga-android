@@ -49,7 +49,7 @@ fun CodeCell(
     notes: List<NoteIndexItem>,
     onOpenNote: (String) -> Unit,
     onOpenOutput: (cellId: String, index: Int) -> Unit,
-    onControls: (String, CellControls?) -> Unit = { _, _ -> },
+    onControls: (String, app.pervestiga.run.CellControls?) -> Unit = { _, _ -> },
 ) {
     val before = remember(cell.id) { MarkdownBlockState(cell.noteBefore) }
     val after = remember(cell.id) { MarkdownBlockState(cell.noteAfter) }

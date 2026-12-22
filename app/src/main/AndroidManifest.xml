@@ -15,6 +15,10 @@
     </queries>
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The Assistant goes on with another app open or the phone locked (run/AgentService.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name=".PervestigaApp"
@@ -63,5 +67,11 @@
             android:name=".run.PythonService"
             android:exported="false"
             android:process=":python" />
+
+        <!-- Keeps the app awake while the Assistant works, with a notification that says so (run/AgentService.kt). -->
+        <service
+            android:name=".run.AgentService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

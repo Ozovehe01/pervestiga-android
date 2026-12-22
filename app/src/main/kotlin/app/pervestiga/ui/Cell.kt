@@ -19,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
-import kotlinx.coroutines.Job
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -60,7 +59,6 @@ import app.pervestiga.core.detectLanguage
 import app.pervestiga.core.diffHunks
 import app.pervestiga.core.downloadName
 import app.pervestiga.core.fixableCount
-import app.pervestiga.core.fromLastRun
 import app.pervestiga.core.isLanguageId
 import app.pervestiga.core.languageChosen
 import app.pervestiga.core.languageConfig
@@ -69,16 +67,16 @@ import app.pervestiga.core.outputText
 import app.pervestiga.core.runSummary
 import app.pervestiga.core.runsOnDevice
 import app.pervestiga.core.runsOnServer
-import app.pervestiga.core.toLastRun
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.Backend
-import app.pervestiga.data.LocalOutputs
 import app.pervestiga.data.OutputStore
 import app.pervestiga.data.WebApi
 import app.pervestiga.core.SavedOutputs
+import app.pervestiga.run.CellControls
+import app.pervestiga.run.CellRun
+import app.pervestiga.run.CellRuns
 import app.pervestiga.run.DeviceRunner
-import app.pervestiga.run.ServerRunner
-import app.pervestiga.core.OutputBuffer
+import app.pervestiga.run.formatSource
 import app.pervestiga.core.RunHandle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,27 +116,26 @@ fun CellBlock(
     // A language counts as chosen once the user picks it, or once the block was saved with code in it.
     var chosen by remember(cell.id) { mutableStateOf(languageChosen(initial, cell.content)) }
     var copied by remember { mutableStateOf(false) }
-    var running by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    /** A background run's live progress (logged numbers, progress bar, GPU use) while it goes. */
-    var liveRun by remember { mutableStateOf<app.pervestiga.core.RunLive?>(null) }
-    val saved = remember(cell.id) { cell.lastRun?.let(::fromLastRun) }
-    val output = remember(cell.id) { mutableStateListOf<Chunk>().apply { saved?.first?.let(::addAll) } }
-    var hasOutput by remember(cell.id) { mutableStateOf(saved != null) }
-    var result by remember(cell.id) { mutableStateOf(saved?.second) }
-    var ranHash by remember(cell.id) { mutableStateOf(cell.lastRun?.codeHash) }
-    var saveError by remember { mutableStateOf<String?>(null) }
-    // Figures, tables and charts: the live run's until it's saved, then the stored run's.
-    // A run made offline shows the figures kept on the phone until they are uploaded (PendingOutputs).
-    var live by remember(cell.id) { mutableStateOf(cell.lastRun?.takeIf { it.outputs == null }?.let { app.pervestiga.data.PendingOutputs.of(cell.id, it.ranAt) }) }
-    var savedOutputs by remember(cell.id) { mutableStateOf(cell.lastRun?.outputs) }
-    var hideSaved by remember(cell.id) { mutableStateOf(false) }
-    /** What the latest run logged with log() (experiment tracking), shown under its output. */
-    var loggedNow by remember(cell.id) { mutableStateOf(cell.lastRun?.logged) }
+    // The cell's run, shown here and kept elsewhere (run/CellRun.kt): one the Assistant started goes on
+    // when the note is left, and is picked up as it is when the note is opened again.
+    val cellRun = remember(cell.id) { CellRuns.of(cell.id) ?: CellRun(context.applicationContext, cell) }
+    val running by cellRun::running
+    val status by cellRun::status
+    val liveRun by cellRun::liveRun
+    val output = cellRun.output
+    var hasOutput by cellRun::hasOutput
+    var result by cellRun::result
+    var ranHash by cellRun::ranHash
+    var saveError by cellRun::saveError
+    var live by cellRun::live
+    var savedOutputs by cellRun::savedOutputs
+    val hideSaved by cellRun::hideSaved
+    val loggedNow by cellRun::loggedNow
+    val handle by cellRun::handle
+    DisposableEffect(cellRun) { onDispose { cellRun.leave() } }
     var fix by remember { mutableStateOf<Fix?>(null) }
     var fixError by remember { mutableStateOf<String?>(null) }
     var fixing by remember { mutableStateOf(false) }
-    var handle by remember { mutableStateOf<RunHandle?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var cellMenu by remember { mutableStateOf(false) }
@@ -176,58 +173,12 @@ fun CellBlock(
         saver.update(CodeValue(language, code.text))
     }
 
-    suspend fun formatSource(lang: String, src: String): String = when {
-        lang == "python" && ruff.available -> runCatching { ruff.format(src) }.getOrDefault(src)
-        lang == "json" -> runCatching {
-            val pretty = kotlinx.serialization.json.Json { prettyPrint = true }
-            pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), pretty.parseToJsonElement(src))
-        }.getOrDefault(src)
-        else -> src
-    }
-
     fun formatCode() {
         val before = code.text
         val lang = language
         scope.launch {
-            val formatted = formatSource(lang, before)
+            val formatted = formatSource(context, lang, before)
             if (formatted != before && code.text == before) { code.replaceAll(formatted); edited() }
-        }
-    }
-
-    /** Uploads the run's outputs, saves the run, then deletes the run it replaced (the web's persistRun). */
-    fun persistRun(chunks: List<Chunk>, r: RunResult, where: String, src: String, local: LocalOutputs?, logged: app.pervestiga.core.Logged? = null): Job {
-        saveError = null
-        val previous = savedOutputs
-        return Backend.scope.launch {
-            var uploaded: SavedOutputs? = null
-            // Offline, the figures stay on the phone and upload with the next sync (PendingOutputs).
-            var keepHere = false
-            if (local != null) {
-                try {
-                    uploaded = OutputStore.upload(cell.id, local)
-                } catch (e: Exception) {
-                    if (app.pervestiga.core.isTransient(Accounts.facts(e))) keepHere = true else saveError = Accounts.message(e, "save_figures")
-                }
-            }
-            try {
-                val run = toLastRun(chunks, r, where, src, outputs = uploaded, logged = logged)
-                Backend.saveLastRun(cell.id, run)
-                // Experiment tracking: a run that logged something joins the note's Runs table.
-                if (run.logged != null) app.pervestiga.data.Experiments.record(cell.noteId, cell.id, run)
-                if (keepHere && local != null) {
-                    app.pervestiga.data.PendingOutputs.keep(cell.id, run, local)
-                    savedOutputs = null; hideSaved = false // the live outputs stay on screen, from the kept copy next time
-                    return@launch
-                }
-                savedOutputs = uploaded; live = null; hideSaved = false
-                if (previous != null && previous.dir != uploaded?.dir) OutputStore.delete(previous)
-                if (uploaded != null) local?.dir?.deleteRecursively() // the cache holds a copy now
-                // A background run's stored result is no longer needed once the cell keeps it.
-                r.serverRunId?.let { id -> runCatching { Backend.clearServerRunResult(id) } }
-            } catch (e: Exception) {
-                saveError = Accounts.message(e, "save_output")
-                OutputStore.delete(uploaded) // the live outputs stay on screen from their folder
-            }
         }
     }
 
@@ -276,103 +227,25 @@ fun CellBlock(
         }
     }
 
-    /** Shows a finished run and saves it as the cell's last run. */
-    fun finish(buffer: OutputBuffer, r: RunResult, onDevice: Boolean, src: String, outDir: java.io.File, serverOutputs: LocalOutputs?): Job {
-        handle = null
-        status = ""
-        result = r
-        running = false
-        val local = if (onDevice) runCatching { LocalOutputs.read(outDir) }.getOrNull() else serverOutputs
-        live = local
-        loggedNow = LocalOutputs.readLogged(outDir)
-        val saves = if (onDevice) LocalOutputs.readSaved(outDir) else emptyList()
-        if (saves.isEmpty()) return persistRun(buffer.chunks, r, if (onDevice) "browser" else "server", src, local, loggedNow)
-        // Files the code saved with save_data(): into the Data library first, so the saved run says how each went.
-        return Backend.scope.launch {
-            for (f in saves) {
-                try {
-                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(f.path).readBytes() }
-                    app.pervestiga.data.DataLibrary.add(f.name, bytes)
-                    buffer.add(app.pervestiga.core.Stream.Stdout, "Saved ${f.name} to your Data library.\n")
-                } catch (e: Exception) {
-                    buffer.add(app.pervestiga.core.Stream.Stderr, "Couldn't save ${f.name} to your Data library: ${(e as? app.pervestiga.core.FriendlyException)?.message ?: Accounts.message(e, "save_output")}\n")
-                }
-            }
-            persistRun(buffer.chunks, r, "browser", src, local, loggedNow).join()
-        }
-    }
-
-    /** Server events for this cell: its status, output in order, and its figures, tables and charts unpacked into [outDir]. */
-    fun serverEvents(buffer: OutputBuffer, outDir: java.io.File, onOutputs: (LocalOutputs?) -> Unit) = ServerRunner.Events(
-        onStatus = { status = it },
-        onChunk = { buffer.add(it.stream, it.text) },
-        onOutputs = { o -> onOutputs(runCatching { LocalOutputs.fromServer(o, outDir) }.getOrElse { e -> saveError = Accounts.message(e, "load_figures"); null }) },
-        onLive = { liveRun = it },
-    )
-
-    /** Runs the cell; the returned job ends once the run is saved (null when it can't run there). */
-    fun run(asked: String): Job? {
-        val lang = language
-        val src = code.text
-        // A Python cell importing a library only the server has (PyTorch, XGBoost, transformers, …) runs
-        // there straight away, for Run, Run all and the Assistant alike (the web's cell-block run()).
-        val serverLibs = if (lang == "python" && asked == "browser" && runsOnServer(lang)) app.pervestiga.core.serverOnlyImports(src) else emptyList()
-        // The cell says where it runs (Where it runs…): the server, or a GPU, which only the server has.
-        val chosen = runsOnServer(lang) && app.pervestiga.core.readPlace(lang, src).kind != app.pervestiga.core.PlaceKind.Auto
-        val where = if (serverLibs.isNotEmpty() || chosen) "server" else asked
-        val onDevice = where == "browser" && runsOnDevice(lang)
-        if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
-        scope.launch { app.pervestiga.data.RunCode.keep(cell.id, src) }
-        output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; fix = null; fixError = null; running = true
-        live = null; hideSaved = true; loggedNow = null
-        val buffer = OutputBuffer { output += it }
-        if (serverLibs.isNotEmpty()) buffer.add(app.pervestiga.core.Stream.Stderr, "This code uses ${serverLibs.take(3).joinToString(", ")}, which ${if (serverLibs.size == 1) "runs" else "run"} on the server, so it's running there.\n")
-        if (!onDevice) app.pervestiga.core.phonePathsIn(src, app.pervestiga.data.PhoneStore.connected.value).firstOrNull()?.let { p ->
-            buffer.add(app.pervestiga.core.Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
-        }
-        // pv_capture writes figures, tables and charts here (device runs) / server runs' are unpacked here.
-        val outDir = java.io.File(context.cacheDir, "py-out/${java.util.UUID.randomUUID()}")
-        var serverOutputs: LocalOutputs? = null
-        val h = if (onDevice) {
-            DeviceRunner.run(context, scope, lang, src, onStatus = { status = it }, onOutput = { s, txt -> buffer.add(s, txt) }, outDir = outDir)
-        } else {
-            ServerRunner.run(scope, lang, src, cell.id, serverEvents(buffer, outDir) { serverOutputs = it })
-        }
-        handle = h
-        return scope.launch {
-            val r = h.done.await()
-            // A library the code needs only at run time (pandas' to_excel needs openpyxl): the phone
-            // didn't have it, the server does, so it goes on there by itself (the web's cell-block run()).
-            val lacking = if (onDevice && lang == "python" && r.outcome == app.pervestiga.core.RunOutcome.Error && runsOnServer(lang)) app.pervestiga.core.missingOnDevice(r.error?.text) else null
-            if (lacking == null) return@launch finish(buffer, r, onDevice, src, outDir, serverOutputs).join()
-            buffer.add(app.pervestiga.core.Stream.Stderr, "This code needs $lacking, which runs on the server, so it's running there.\n")
-            val s = ServerRunner.run(scope, lang, src, cell.id, serverEvents(buffer, outDir) { serverOutputs = it })
-            handle = s
-            finish(buffer, s.done.await(), false, src, outDir, serverOutputs).join()
-        }
+    /** Runs the cell where it was asked to. */
+    fun run(asked: String) {
+        fix = null; fixError = null
+        cellRun.start(language, code.text, asked)
     }
 
     // The agent's way in: the same edit and run the user's taps make, through the latest composition's functions.
-    val runLatest = rememberUpdatedState<(String) -> Job?> { w -> run(w) }
-    val resultLatest = rememberUpdatedState(result)
     val editLatest = rememberUpdatedState<(String) -> Unit> { c -> code.replaceAll(c); edited() }
-    val langLatest = rememberUpdatedState(language)
     DisposableEffect(cell.id) {
         onControls(cell.id, object : CellControls {
             override suspend fun setCode(code: String) {
-                val formatted = formatSource(langLatest.value, code)
-                editLatest.value(formatted)
+                editLatest.value(formatSource(context, language, code))
                 saver.flush()
             }
-            override suspend fun run(where: String?): app.pervestiga.core.RunOutcome {
-                check(handle == null) { "it is already running" }
-                val lang = language
-                check(runsOnDevice(lang) || runsOnServer(lang)) { if (lang == "text") "plain text doesn't run" else "this language doesn't run" }
-                val onServer = (where == "server" && runsOnServer(lang)) || !runsOnDevice(lang)
-                runLatest.value(if (onServer) "server" else "browser")?.join()
-                return resultLatest.value?.outcome ?: app.pervestiga.core.RunOutcome.Stopped
+            override suspend fun run(where: String?): RunOutcome {
+                fix = null; fixError = null
+                return cellRun.runNow(language, code.text, where)
             }
-            override fun stop() { handle?.stop?.invoke() }
+            override fun stop() = cellRun.stop()
             override fun putBack(code: String) = editLatest.value(code)
         })
         onDispose { onControls(cell.id, null) }
@@ -380,16 +253,9 @@ fun CellBlock(
 
     // A background run of this cell still going, or finished while the app was closed: follow it / show it.
     LaunchedEffect(cell.id) {
+        if (cellRun.handle != null) return@LaunchedEffect
         val pending = runCatching { Backend.pendingServerRun(cell.id) }.getOrNull() ?: return@LaunchedEffect
-        if (handle != null) return@LaunchedEffect
-        output.clear(); hasOutput = true; ranHash = codeHash(cell.content); result = null; running = true
-        live = null; hideSaved = true
-        val buffer = OutputBuffer { output += it }
-        val outDir = java.io.File(context.cacheDir, "py-out/${java.util.UUID.randomUUID()}")
-        var serverOutputs: LocalOutputs? = null
-        val h = ServerRunner.follow(scope, pending, serverEvents(buffer, outDir) { serverOutputs = it })
-        handle = h
-        finish(buffer, h.done.await(), false, cell.content, outDir, serverOutputs)
+        if (cellRun.handle == null) cellRun.follow(pending, cell.content)
     }
 
     // Ruff diagnostics, 700 ms after the last change (matching the web's lint delay).

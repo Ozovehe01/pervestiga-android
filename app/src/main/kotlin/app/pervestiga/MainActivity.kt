@@ -70,13 +70,17 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleConnectReturn(intent)
         app.pervestiga.data.SharedIn.accept(this, intent)
+        app.pervestiga.data.OpenedNote.accept(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleConnectReturn(intent)
-        if (savedInstanceState == null) app.pervestiga.data.SharedIn.accept(this, intent) // not again when the screen turns
+        if (savedInstanceState == null) { // not again when the screen turns
+            app.pervestiga.data.SharedIn.accept(this, intent)
+            app.pervestiga.data.OpenedNote.accept(intent)
+        }
         setContent {
             PervestigaTheme {
                 val dark = isDark()
@@ -170,6 +174,13 @@ private fun SignedIn() {
     }
     // Files shared from another app: the Data screen asks whether to add them.
     LaunchedEffect(nav) { app.pervestiga.data.SharedIn.files.collect { if (it.isNotEmpty() && nav.currentDestination?.route != "data") nav.tab("data") } }
+    // A tap on the Assistant's notification: its note, unless it's the one on the screen.
+    LaunchedEffect(nav) {
+        app.pervestiga.data.OpenedNote.note.collect {
+            val id = app.pervestiga.data.OpenedNote.take() ?: return@collect
+            if (nav.currentBackStackEntry?.arguments?.getString("id") != id) nav.navigate(noteRoute(id, null))
+        }
+    }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val tab = app.pervestiga.core.tabOf(route)
     androidx.compose.runtime.CompositionLocalProvider(app.pervestiga.ui.LocalUsername provides username, app.pervestiga.ui.LocalNav provides nav) {

@@ -154,6 +154,8 @@ data class BackgroundRun(
     val result: ServerRunResponse? = null,
     val error: String? = null,
     val live: RunLive? = null,
+    /** Which code it is a run of ([codeHash]), when read from the database: a run found going is joined, never started twice. */
+    val codeHash: String? = null,
 ) {
     val startedMs: Long get() = runCatching { java.time.Instant.parse(startedAt).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
 }

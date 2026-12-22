@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pervestiga.core.AgentFailure
-import app.pervestiga.core.AgentNote
 import app.pervestiga.core.AgentState
 import app.pervestiga.core.AgentUndo
 import app.pervestiga.core.AssistantLimits
@@ -43,26 +42,17 @@ import app.pervestiga.data.Accounts
 import app.pervestiga.data.Backend
 import app.pervestiga.data.OfferException
 import app.pervestiga.data.WebApi
+import app.pervestiga.run.LiveNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // The agent on the phone (the Assistant's Send or microphone, when the request is work to do): the request is carried out
-// in the note itself, step by step, through the same cell controls a tap uses (core Agent.kt). It
-// lives with the note screen, so it keeps going with the Assistant closed (a bar says what it's doing),
-// and stops when the note is left. Stop ends it and any run it started; Undo puts the code back.
-
-/** What the agent can do to a code cell, as the user could: change its code, run it, stop it. */
-interface CellControls {
-    /** Replaces the code (as typing would) and saves it. */
-    suspend fun setCode(code: String)
-    /** Runs it on the phone (moving to the server by itself when it must), or on the server when [where] is "server"; returns how it ended once the run is saved. Throws when it can't run. */
-    suspend fun run(where: String? = null): app.pervestiga.core.RunOutcome
-    fun stop()
-    /** Puts back code it ran before, exactly as it was (saved like typing). */
-    fun putBack(code: String)
-}
+// in the note itself, step by step, through the same cell controls a tap uses (core Agent.kt, run/LiveNote.kt).
+// It belongs to the app, not to the note screen: it goes on with the note closed, another app open or the
+// phone locked, with a notification saying what it's doing (run/AgentService.kt). A bar says it in the note.
+// Stop ends it and any run it started; Undo puts the code back.
 
 /** One request to the agent, as the Assistant shows it. */
 class AgentItem(val key: Long, val request: String, val voice: Boolean) {
@@ -79,14 +69,14 @@ class AgentItem(val key: Long, val request: String, val voice: Boolean) {
     val savedId get() = saved?.id
 }
 
-/** The note's agent requests while the note is open; one at a time. */
-class AgentSession(private val scope: CoroutineScope, private val noteId: String, val note: AgentNote, private val context: android.content.Context, private val stopCells: () -> Unit) {
+/** The note's agent requests; one at a time. [onChange] is told each time what it's doing changes. */
+class AgentSession(private val scope: CoroutineScope, val noteId: String, val note: LiveNote, private val context: android.content.Context, private val onChange: (AgentSession) -> Unit = {}) {
     /** The language new code is in, as of the last request (for Try again). */
     var language = "python"
         private set
     val items = mutableStateListOf<AgentItem>()
     private var job: Job? = null
-    /** Stop was tapped: the request ends here. Otherwise a cancelled request (the note was left) is kept to go on. */
+    /** Stop was tapped: the request ends here. Otherwise a cancelled request (signed out) is kept to go on. */
     private var stopping = false
     private var nextKey = 1L
     val working get() = items.any { it.state is AgentState.Working }
@@ -124,20 +114,22 @@ class AgentSession(private val scope: CoroutineScope, private val noteId: String
         val request = item.request
         val language = language
         stopping = false
+        onChange(this)
         job = scope.launch {
             val end = try {
-                runAgent(request, note, { WebApi.agentStep(it) }, { item.state = it }, item.undo, history, mine, resume = resume, onCheckpoint = { c ->
+                runAgent(request, note, { WebApi.agentStep(it) }, { item.state = it; onChange(this@AgentSession) }, item.undo, history, mine, resume = resume, onCheckpoint = { c ->
                     app.pervestiga.data.KeptRuns.keep(context, noteId, app.pervestiga.core.KeptRun(request, item.voice, language, app.pervestiga.core.keptChanges(item.undo), history, mine.toList(), c.kept(), System.currentTimeMillis()))
                 })
             } catch (e: CancellationException) {
-                // The note was left (not Stop): kept on the phone to go on when it is opened again.
+                // Not Stop (signed out): kept on the phone to go on when the note is opened again.
                 if (!stopping) throw e
                 app.pervestiga.data.KeptRuns.drop(context, noteId)
-                // Stopped (Stop, or the note was left): what it did is kept all the same, so its Undo isn't lost.
+                // Stopped: what it did is kept all the same, so its Undo isn't lost.
                 val stopped = item.state as? AgentState.Stopped ?: AgentState.Stopped((item.state as? AgentState.Working)?.steps ?: emptyList())
                 item.state = stopped
                 item.endedAt = System.currentTimeMillis()
                 keep(item, stopped, request, language)
+                onChange(this@AgentSession)
                 throw e
             } catch (e: AgentFailure) {
                 item.offer = (e.cause as? OfferException)?.offer
@@ -147,6 +139,7 @@ class AgentSession(private val scope: CoroutineScope, private val noteId: String
             item.state = end
             item.endedAt = System.currentTimeMillis()
             keep(item, end, request, language)
+            onChange(this@AgentSession)
         }
     }
 
@@ -170,10 +163,19 @@ class AgentSession(private val scope: CoroutineScope, private val noteId: String
     }
 
     fun stop() {
+        val running = note.runningCell
         stopping = true
         job?.cancel()
         job = null
-        stopCells()
+        note.stopCells(running)
+    }
+
+    /** Signed out: it stops here, and is kept on the phone as it is. */
+    fun leave() {
+        val running = note.runningCell
+        job?.cancel()
+        job = null
+        note.stopCells(running)
     }
 
     fun undo(item: AgentItem) {
@@ -266,6 +268,7 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
                 }
             }
             if (cards.isNotEmpty()) Activity(cards)
+            Text("You can leave the app. It keeps going.", style = Type.xs, color = t.faint)
         } else {
             Finished(
                 secs = secs, narration = narration, actions = actions, plan = s.plan, answer = answer,

@@ -79,27 +79,10 @@ import app.pervestiga.home
 import app.pervestiga.leaveDeletedNote
 import app.pervestiga.project
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.delay
-import app.pervestiga.data.OutputStore
-import app.pervestiga.core.Cell
-import app.pervestiga.core.AgentNote
-import app.pervestiga.core.SeeRequest
-import app.pervestiga.core.OtherNote
-import app.pervestiga.core.OtherNoteRow
-import app.pervestiga.core.OtherNotes
-import app.pervestiga.core.SavedNote
-import app.pervestiga.core.SearchFrom
+import app.pervestiga.run.CellControls
+import app.pervestiga.run.OpenNote
 import app.pervestiga.core.NoteWrite
 import app.pervestiga.core.placeNoteText
-import app.pervestiga.core.rankOtherNotes
-import app.pervestiga.core.OTHER_NOTES_MAX
-import app.pervestiga.core.toSee
-import app.pervestiga.core.withSeen
-import app.pervestiga.data.WebApi
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 
 /** Placeholder and accessible name of the note body (the user's wording). */
 private const val NOTE_LABEL = "Experiment note"
@@ -220,8 +203,6 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
         }
     }
     LaunchedEffect(title, body.text) { saver.update(NoteText(title, body.text)) }
-    // Save whatever is pending when the note closes.
-    DisposableEffect(note.id) { onDispose { Backend.scope.launch { registry.flushAll() } } }
     // A brand-new note starts with the cursor in the title.
     LaunchedEffect(note.id) { if (note.title.isEmpty() && note.notes.isEmpty()) runCatching { titleFocus.requestFocus() } }
 
@@ -279,113 +260,33 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     // Opened from a search result at a cell: go to it once the cells are shown.
     var openedAt by remember(note.id) { mutableStateOf(false) }
     val onControls: (String, CellControls?) -> Unit = remember(note.id) { { sid, c -> if (c == null) controls.remove(sid) else controls[sid] = c } }
-    fun control(sid: String) = controls[sid] ?: throw IllegalStateException("that cell isn't on the screen")
-    val agentContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val agentNote = remember(note.id) {
-        object : AgentNote {
-            // Python checked with Ruff before the agent runs it, and try_code's throwaway runs.
-            override suspend fun check(code: String) = app.pervestiga.run.DeviceRunner.ruff(agentContext).let { if (it.available) it.guard(code) else emptyList() }
-            override suspend fun scratch(language: String, code: String, where: String) = app.pervestiga.run.Scratch.run(agentContext, language, code, where)
-            override val id: String = note.id
-            override suspend fun outcome(): String? = outcome?.value
-            override suspend fun read(): Triple<String, String, List<Cell>> {
-                registry.flushAll()
-                return Triple(displayTitle(title), body.text, Backend.cells(note.id))
-            }
-            override suspend fun add(language: String, code: String): String {
-                val at = endPosition(Backend.cells(note.id))
-                val sid = Backend.createCells(note.id, at, listOf(CodeFile("", language, code))).firstOrNull() ?: throw IllegalStateException("the cell wasn't added")
-                withTimeoutOrNull(15_000) { while (controls[sid] == null) delay(100) } ?: throw IllegalStateException("the new cell didn't appear")
-                return sid
-            }
-            override suspend fun setCode(id: String, code: String) = control(id).setCode(code)
-            // The agent's runs carry whether the user agreed to GPU use (the server refuses a GPU run without it).
-            override suspend fun run(id: String, where: String?, gpuOk: Boolean) { app.pervestiga.run.AgentRuns.asAgent(id, gpuOk) { control(id).run(where) } }
-            override suspend fun setBody(text: String) { body.replace(text, text.length) }
-            override val models = object : app.pervestiga.core.AgentModels {
-                override suspend fun find(query: String, task: String?) = app.pervestiga.data.WebApi.labModels(query, task)
-                override suspend fun list() = app.pervestiga.data.WebApi.labList()
-                override suspend fun get(repo: String) = app.pervestiga.data.WebApi.labGet(repo).let { it.path to it.bytes }
-                override suspend fun tryModel(e: app.pervestiga.core.LabEntry, prompt: String) = app.pervestiga.data.WebApi.labTry(e.path, e.kind, e.base, prompt).let { it.reply to it.error }
-                override suspend fun download(e: app.pervestiga.core.LabEntry) = app.pervestiga.data.WebApi.labDownload(e.path, e.kind)
-                override suspend fun push(e: app.pervestiga.core.LabEntry, repo: String, private: Boolean) = app.pervestiga.data.WebApi.labPush(e, repo, private).let { it.repo to it.url }
-            }
-            override val files = app.pervestiga.data.PhoneStore
-            override val papers: suspend (String, Int?) -> app.pervestiga.core.PaperFind = { q, since -> app.pervestiga.data.WebApi.papers(q, since) }
-            override val data = object : app.pervestiga.core.AgentData {
-                override suspend fun list(): List<Pair<String, Long>> {
-                    app.pervestiga.data.DataLibrary.refresh()
-                    return app.pervestiga.data.DataLibrary.files.value.orEmpty().map { it.name to it.size }
-                }
-                override suspend fun save(url: String, name: String?): Pair<String, Long> {
-                    val got = app.pervestiga.data.WebApi.dataFetch(url, name)
-                    runCatching { app.pervestiga.data.DataLibrary.refresh() }
-                    return got.name to got.size
-                }
-                override suspend fun find(query: String): app.pervestiga.core.DatasetFind {
-                    val ref = Regex("^(hf|zenodo|openml|dataverse|figshare):(.+)$").find(query.trim())
-                    if (ref != null) {
-                        val files = app.pervestiga.data.WebApi.dataFiles(ref.groupValues[1], ref.groupValues[2].trim()).files
-                        return app.pervestiga.core.DatasetFind.Files(query.trim(), files.map { app.pervestiga.core.FoundData(it.name, it.url, it.size) })
-                    }
-                    val r = app.pervestiga.data.WebApi.dataSearch(query.trim())
-                    val names = app.pervestiga.data.DATA_SOURCES
-                    return app.pervestiga.core.DatasetFind.Datasets(
-                        r.results.map { app.pervestiga.core.FoundRef("${it.source}:${it.id}", it.title, names[it.source] ?: it.source, it.detail) },
-                        r.missed.map { names[it] ?: it },
-                    )
-                }
-            }
-            override val others = object : OtherNotes {
-                override suspend fun find(query: String, from: SearchFrom?): List<OtherNote> = coroutineScope {
-                    // Around the note asked (a question passed on), else this one.
-                    val at = from ?: SearchFrom(note.id, note.parentId, body.text)
-                    val matched = searchTerms(query).isNotEmpty()
-                    // Words from the phone's copy (works offline); meaning from the server, when it answers.
-                    val similar = async { WebApi.closeInMeaning(if (matched) query else "", at.id) }
-                    val all = Backend.notes("", Backend.Scope()).map { OtherNoteRow(it.id, it.title, it.outcome, it.updatedAt, it.parentId) }
-                    val close = similar.await()
-                    if (!matched) return@coroutineScope rankOtherNotes(at.id, at.parentId, at.body, all, false, similar = close)
-                    val words = Backend.notes(query, Backend.Scope()).take(OTHER_NOTES_MAX + 1).map { OtherNoteRow(it.id, it.title, it.outcome, it.updatedAt, it.parentId) }
-                    val extra = all.filter { r -> r.id in close && words.none { it.id == r.id } }.map { it.copy(matched = false) }
-                    rankOtherNotes(at.id, at.parentId, at.body, words + extra, true, similar = close)
-                }
-                override suspend fun open(id: String): SavedNote? {
-                    val other = Backend.note(id)?.takeIf { it.deletedAt == null } ?: return null
-                    return SavedNote(other.title, other.notes, Backend.cells(id), other.outcome, other.parentId)
-                }
-            }
-            override val sees = true
-            override suspend fun see(id: String) {
-                val cell = Backend.cells(note.id).firstOrNull { it.id == id } ?: return
-                val run = cell.lastRun ?: return
-                val outputs = run.outputs ?: return
-                val items = toSee(outputs)
-                if (items.isEmpty()) return
-                val reply = try {
-                    WebApi.see(SeeRequest(outputs.dir, items, displayTitle(title).take(300), cell.content.take(3000), run.stdout.takeLast(1500)))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    return
-                }
-                if (reply.seen.isEmpty()) return
-                // Kept with that run only: a run made meanwhile has pictures the seer didn't look at.
-                val now = Backend.cells(note.id).firstOrNull { it.id == id }?.lastRun ?: return
-                val nowOutputs = now.outputs ?: return
-                if (now.ranAt != run.ranAt) return
-                try { Backend.saveLastRun(id, now.copy(outputs = withSeen(nowOutputs, reply.seen))) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-            }
-            override suspend fun remove(id: String) {
-                val cell = Backend.cells(note.id).firstOrNull { it.id == id } ?: return
-                controls[id]?.stop()
-                Backend.deleteCell(id)
-                OutputStore.delete(cell.lastRun?.outputs)
-            }
-        }
-    }
+    // The Assistant works through this screen while it's open, and goes on without it once it's left (run/LiveNote.kt).
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val agent = remember(note.id) { AgentSession(scope, note.id, agentNote, appContext) { controls.values.forEach { it.stop() } } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val agent = remember(note.id) { AgentSessions.of(appContext, note.id) }
+    DisposableEffect(note.id) {
+        val open = object : OpenNote {
+            override val showing get() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            override fun title() = title
+            override fun body() = body.text
+            override fun outcome() = outcome?.value
+            override fun parentId() = parentId
+            // Saved here too: with the app in the background nothing is drawn, so typing's own save doesn't start.
+            override suspend fun setBody(text: String) {
+                body.replace(text, text.length)
+                saver.update(NoteText(title, body.text))
+                saver.flush()
+            }
+            override suspend fun flush() = registry.flushAll()
+            override fun control(cellId: String) = controls[cellId]
+            override fun stopCells() = controls.values.forEach { it.stop() }
+        }
+        agent.note.open(open)
+        // Whatever is pending is saved when the note closes.
+        onDispose { AgentSessions.left(note.id, open, Backend.scope.launch { registry.flushAll() }) }
+    }
+    // Back on this note: what a notification said about it is on the screen now.
+    androidx.lifecycle.compose.LifecycleStartEffect(note.id) { app.pervestiga.run.AgentService.clearDone(appContext, note.id); onStopOrDispose { } }
     // A request left mid-way on this note goes on once its cells are on the screen (they register as they appear).
     val cellsReady = cells.value != null
     androidx.compose.runtime.LaunchedEffect(note.id, cellsReady) {
@@ -598,6 +499,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                         scope.launch {
                             registry.flushAll()
                             val id = note.id
+                            agent.stop()
                             try {
                                 Backend.deleteNote(id)
                                 UndoOffers.offer("Note moved to Recently deleted.") {

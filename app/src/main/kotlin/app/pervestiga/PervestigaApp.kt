@@ -20,6 +20,7 @@ class PervestigaApp : Application() {
         app.pervestiga.data.PhoneStore.init(this)
         app.pervestiga.data.AiModel.load(this)
         Backend.client // create the client early so the saved session loads while the first frame draws
+        app.pervestiga.data.SessionKeeper.init()
         app.pervestiga.data.InviteAlerts.schedule(this) // notes shared with you: checked about every 15 minutes
         Thread { forgetOldFiles() }.start()
     }

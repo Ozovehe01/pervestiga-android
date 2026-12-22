@@ -1,0 +1,271 @@
+package app.pervestiga.run
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.pervestiga.core.BackgroundRun
+import app.pervestiga.core.Cell
+import app.pervestiga.core.Chunk
+import app.pervestiga.core.LastRun
+import app.pervestiga.core.Logged
+import app.pervestiga.core.OutputBuffer
+import app.pervestiga.core.PlaceKind
+import app.pervestiga.core.RunHandle
+import app.pervestiga.core.RunLive
+import app.pervestiga.core.RunOutcome
+import app.pervestiga.core.RunResult
+import app.pervestiga.core.SavedOutputs
+import app.pervestiga.core.Stream
+import app.pervestiga.core.codeHash
+import app.pervestiga.core.fromLastRun
+import app.pervestiga.core.isTransient
+import app.pervestiga.core.missingOnDevice
+import app.pervestiga.core.phonePathsIn
+import app.pervestiga.core.readPlace
+import app.pervestiga.core.runsOnDevice
+import app.pervestiga.core.runsOnServer
+import app.pervestiga.core.serverOnlyImports
+import app.pervestiga.core.toLastRun
+import app.pervestiga.data.Accounts
+import app.pervestiga.data.Backend
+import app.pervestiga.data.DataLibrary
+import app.pervestiga.data.Experiments
+import app.pervestiga.data.LocalOutputs
+import app.pervestiga.data.OutputStore
+import app.pervestiga.data.PendingOutputs
+import app.pervestiga.data.PhoneStore
+import app.pervestiga.data.RunCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * One cell's run: what it shows while it goes (status, output, figures, how it ended) and everything
+ * a run does, from choosing where to saving it as the cell's last run. The cell on the screen shows
+ * this (ui/Cell.kt); the Assistant runs cells through it too, on the screen or not, so a run it
+ * started goes on when the note is left and is found again, still going, when the note is opened.
+ * Main thread only.
+ */
+class CellRun(private val context: Context, private val cellId: String, private val noteId: String, last: LastRun?) {
+    constructor(context: Context, cell: Cell) : this(context, cell.id, cell.noteId, cell.lastRun)
+
+    // Its own scope, not the screen's: [leave] ends a run of the user's own with the screen, as ever.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val saved = last?.let(::fromLastRun)
+
+    var running by mutableStateOf(false)
+    var status by mutableStateOf("")
+    /** A background run's live progress (logged numbers, progress bar, GPU use) while it goes. */
+    var liveRun by mutableStateOf<RunLive?>(null)
+    val output = mutableStateListOf<Chunk>().apply { saved?.first?.let(::addAll) }
+    var hasOutput by mutableStateOf(saved != null)
+    var result by mutableStateOf(saved?.second)
+    var ranHash by mutableStateOf(last?.codeHash)
+    var saveError by mutableStateOf<String?>(null)
+    // Figures, tables and charts: the live run's until it's saved, then the stored run's.
+    // A run made offline shows the figures kept on the phone until they are uploaded (PendingOutputs).
+    var live by mutableStateOf(last?.takeIf { it.outputs == null }?.let { PendingOutputs.of(cellId, it.ranAt) })
+    var savedOutputs by mutableStateOf(last?.outputs)
+    var hideSaved by mutableStateOf(false)
+    /** What the latest run logged with log() (experiment tracking), shown under its output. */
+    var loggedNow by mutableStateOf(last?.logged)
+    var handle by mutableStateOf<RunHandle?>(null)
+        private set
+    /** The run going now, until it is saved. */
+    private var going: Job? = null
+
+    fun stop() { handle?.stop?.invoke() }
+
+    /** The cell left the screen: the Assistant's run goes on; one of the user's own ends here (a server run is found again when the note is opened). */
+    fun leave() { if (!AgentRuns.running(cellId)) scope.coroutineContext.cancelChildren() }
+
+    /** Kept where the next screen (or the Assistant) finds it, until it is saved. */
+    private fun track(job: Job): Job {
+        going = job
+        CellRuns.going[cellId] = this
+        job.invokeOnCompletion { CellRuns.going.remove(cellId, this) }
+        return job
+    }
+
+    /** Uploads the run's outputs, saves the run, then deletes the run it replaced (the web's persistRun). */
+    private fun persistRun(chunks: List<Chunk>, r: RunResult, where: String, src: String, local: LocalOutputs?, logged: Logged? = null): Job {
+        saveError = null
+        val previous = savedOutputs
+        return Backend.scope.launch {
+            var uploaded: SavedOutputs? = null
+            // Offline, the figures stay on the phone and upload with the next sync (PendingOutputs).
+            var keepHere = false
+            if (local != null) {
+                try {
+                    uploaded = OutputStore.upload(cellId, local)
+                } catch (e: Exception) {
+                    if (isTransient(Accounts.facts(e))) keepHere = true else saveError = Accounts.message(e, "save_figures")
+                }
+            }
+            try {
+                val run = toLastRun(chunks, r, where, src, outputs = uploaded, logged = logged)
+                Backend.saveLastRun(cellId, run)
+                // Experiment tracking: a run that logged something joins the note's Runs table.
+                if (run.logged != null) Experiments.record(noteId, cellId, run)
+                if (keepHere && local != null) {
+                    PendingOutputs.keep(cellId, run, local)
+                    savedOutputs = null; hideSaved = false // the live outputs stay on screen, from the kept copy next time
+                    return@launch
+                }
+                savedOutputs = uploaded; live = null; hideSaved = false
+                if (previous != null && previous.dir != uploaded?.dir) OutputStore.delete(previous)
+                if (uploaded != null) local?.dir?.deleteRecursively() // the cache holds a copy now
+                // A background run's stored result is no longer needed once the cell keeps it.
+                r.serverRunId?.let { id -> runCatching { Backend.clearServerRunResult(id) } }
+            } catch (e: Exception) {
+                saveError = Accounts.message(e, "save_output")
+                OutputStore.delete(uploaded) // the live outputs stay on screen from their folder
+            }
+        }
+    }
+
+    /** Shows a finished run and saves it as the cell's last run. */
+    private fun finish(buffer: OutputBuffer, r: RunResult, onDevice: Boolean, src: String, outDir: File, serverOutputs: LocalOutputs?): Job {
+        handle = null
+        status = ""
+        result = r
+        running = false
+        val local = if (onDevice) runCatching { LocalOutputs.read(outDir) }.getOrNull() else serverOutputs
+        live = local
+        loggedNow = LocalOutputs.readLogged(outDir)
+        val saves = if (onDevice) LocalOutputs.readSaved(outDir) else emptyList()
+        if (saves.isEmpty()) return persistRun(buffer.chunks, r, if (onDevice) "browser" else "server", src, local, loggedNow)
+        // Files the code saved with save_data(): into the Data library first, so the saved run says how each went.
+        return Backend.scope.launch {
+            for (f in saves) {
+                try {
+                    val bytes = withContext(Dispatchers.IO) { File(f.path).readBytes() }
+                    DataLibrary.add(f.name, bytes)
+                    buffer.add(Stream.Stdout, "Saved ${f.name} to your Data library.\n")
+                } catch (e: Exception) {
+                    buffer.add(Stream.Stderr, "Couldn't save ${f.name} to your Data library: ${(e as? app.pervestiga.core.FriendlyException)?.message ?: Accounts.message(e, "save_output")}\n")
+                }
+            }
+            persistRun(buffer.chunks, r, "browser", src, local, loggedNow).join()
+        }
+    }
+
+    /** Server events for this cell: its status, output in order, and its figures, tables and charts unpacked into [outDir]. */
+    private fun serverEvents(buffer: OutputBuffer, outDir: File, onOutputs: (LocalOutputs?) -> Unit) = ServerRunner.Events(
+        onStatus = { status = it },
+        onChunk = { buffer.add(it.stream, it.text) },
+        onOutputs = { o -> onOutputs(runCatching { LocalOutputs.fromServer(o, outDir) }.getOrElse { e -> saveError = Accounts.message(e, "load_figures"); null }) },
+        onLive = { liveRun = it },
+    )
+
+    private fun newOutDir() = File(context.cacheDir, "py-out/${UUID.randomUUID()}")
+
+    /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). */
+    fun start(lang: String, src: String, asked: String): Job? {
+        // A Python cell importing a library only the server has (PyTorch, XGBoost, transformers, …) runs
+        // there straight away, for Run, Run all and the Assistant alike (the web's cell-block run()).
+        val serverLibs = serverLibs(lang, src, asked)
+        val where = whereFor(lang, src, asked)
+        val onDevice = where == "browser" && runsOnDevice(lang)
+        if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
+        scope.launch { RunCode.keep(cellId, src) }
+        output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; running = true
+        live = null; hideSaved = true; loggedNow = null
+        val buffer = OutputBuffer { output += it }
+        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "This code uses ${serverLibs.take(3).joinToString(", ")}, which ${if (serverLibs.size == 1) "runs" else "run"} on the server, so it's running there.\n")
+        if (!onDevice) phonePathsIn(src, PhoneStore.connected.value).firstOrNull()?.let { p ->
+            buffer.add(Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
+        }
+        // pv_capture writes figures, tables and charts here (device runs) / server runs' are unpacked here.
+        val outDir = newOutDir()
+        var serverOutputs: LocalOutputs? = null
+        val h = if (onDevice) {
+            DeviceRunner.run(context, scope, lang, src, onStatus = { status = it }, onOutput = { s, txt -> buffer.add(s, txt) }, outDir = outDir)
+        } else {
+            ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
+        }
+        handle = h
+        return track(scope.launch {
+            val r = h.done.await()
+            // A library the code needs only at run time (pandas' to_excel needs openpyxl): the phone
+            // didn't have it, the server does, so it goes on there by itself (the web's cell-block run()).
+            val lacking = if (onDevice && lang == "python" && r.outcome == RunOutcome.Error && runsOnServer(lang)) missingOnDevice(r.error?.text) else null
+            if (lacking == null) return@launch finish(buffer, r, onDevice, src, outDir, serverOutputs).join()
+            buffer.add(Stream.Stderr, "This code needs $lacking, which runs on the server, so it's running there.\n")
+            val s = ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
+            handle = s
+            finish(buffer, s.done.await(), false, src, outDir, serverOutputs).join()
+        })
+    }
+
+    /** Follows a background run of this cell that was already going (or ended while nobody watched), and shows and saves it. */
+    fun follow(run: BackgroundRun, src: String): Job {
+        output.clear(); hasOutput = true; ranHash = run.codeHash ?: codeHash(src); result = null; running = true
+        live = null; hideSaved = true
+        val buffer = OutputBuffer { output += it }
+        val outDir = newOutDir()
+        var serverOutputs: LocalOutputs? = null
+        val h = ServerRunner.follow(scope, run, serverEvents(buffer, outDir) { serverOutputs = it })
+        handle = h
+        return track(scope.launch { finish(buffer, h.done.await(), false, src, outDir, serverOutputs).join() })
+    }
+
+    /**
+     * Runs the cell and says how it ended, once the run is saved (the Assistant, Run all). The same
+     * code already on its way (found again after the app was closed) is waited for, never started twice.
+     * Throws when it can't run.
+     */
+    suspend fun runNow(lang: String, src: String, where: String?): RunOutcome {
+        check(runsOnDevice(lang) || runsOnServer(lang)) { if (lang == "text") "plain text doesn't run" else "this language doesn't run" }
+        val asked = if ((where == "server" && runsOnServer(lang)) || !runsOnDevice(lang)) "server" else "browser"
+        val hash = codeHash(src)
+        if (handle == null && AgentRuns.running(cellId) && whereFor(lang, src, asked) == "server") {
+            val left = runCatching { Backend.pendingServerRun(cellId) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            if (left?.codeHash == hash && handle == null) {
+                follow(left, src).join()
+                return result?.outcome ?: RunOutcome.Stopped
+            }
+        }
+        if (handle != null) {
+            check(ranHash == hash) { "it is already running" }
+            going?.join()
+        } else start(lang, src, asked)?.join()
+        return result?.outcome ?: RunOutcome.Stopped
+    }
+
+    companion object {
+        private fun serverLibs(lang: String, src: String, asked: String) =
+            if (lang == "python" && asked == "browser" && runsOnServer(lang)) serverOnlyImports(src) else emptyList()
+
+        /** Where a run asked for on [asked] really goes: the server for its libraries, or because the cell says so (Where it runs…). */
+        private fun whereFor(lang: String, src: String, asked: String): String {
+            val chosen = runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Auto
+            return if (chosen || serverLibs(lang, src, asked).isNotEmpty()) "server" else asked
+        }
+    }
+}
+
+/** The cells' runs going now, by cell, so whoever shows or runs a cell next joins the run instead of starting over. */
+object CellRuns {
+    internal val going = ConcurrentHashMap<String, CellRun>()
+    fun of(cellId: String): CellRun? = going[cellId]
+}
+
+/** Code as Format would leave it (Ruff for Python, indented JSON); as it is when it can't be formatted. */
+suspend fun formatSource(context: Context, lang: String, src: String): String = when (lang) {
+    "python" -> DeviceRunner.ruff(context).let { if (it.available) runCatching { it.format(src) }.getOrDefault(src) else src }
+    "json" -> runCatching {
+        val pretty = kotlinx.serialization.json.Json { prettyPrint = true }
+        pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), pretty.parseToJsonElement(src))
+    }.getOrDefault(src)
+    else -> src
+}
