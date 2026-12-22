@@ -19,7 +19,9 @@ A note holds what you planned, your code, what it printed and drew, and whether 
 - Python cells can run on your own Hugging Face account, paid to Hugging Face, once you allow it. You agree to the most a run can cost before it starts, and the Assistant can't start one.
 - A server run is watched: one whose loss stays NaN or infinite is stopped, and the cell warns about a climbing loss, an idle GPU or no output.
 - What a run prints is laid out: tables as tables, each value beside its name, long logs and library messages folded. "As printed" shows the exact text.
-- Phone files: choose a folder and the Assistant can read, create and change the files in it, and cells can open them. It can't see any other folder and never deletes a file, and Undo puts changed files back. You can also share a file to Pervestiga from any app.
+- Phone files: choose a folder and the Assistant can read, create and change the files in it, and cells can open them. It can't see any other folder, and Undo puts back what it changed. You can also share a file to Pervestiga from any app.
+- A Linux computer inside the phone, without root: Alpine, with a shell, git, Python and anything `apk add` installs. The Assistant works in it on the folders you connect, and **Terminal** shows the same shell to you. What it changes in a folder is saved to that folder, and Undo puts it back. Heavy work goes to a second machine in the cloud; Settings has **Where the Assistant works** for both or the cloud only.
+- GitHub: save a connected folder or a note's files to your GitHub, or open a repository and work on it. Your key never goes inside the Linux, and a push passes only to repositories you said yes to.
 - Figures, tables and charts each open on their own screen. Charts are interactive, and everything can be downloaded as PNG, JPG, WebP, SVG, PDF, CSV or JSON.
 - Export a whole note as a Jupyter notebook, a web page or Markdown.
 - Experiment tracking: a cell that ends with `log(accuracy=acc, lr=lr)` adds its run to the note's Runs table and chart.
@@ -43,6 +45,7 @@ Fix and the Assistant run on Claude (Sonnet by default, or Haiku, chosen under t
 
 - Python is CPython 3.13 through Chaquopy, run in its own process so Stop always works. Chaquopy only ships 3.13 for 64-bit phones, so `scripts/build-python-armv7.sh` builds it for 32-bit ones. NumPy, SciPy, pandas, matplotlib and scikit-learn are cross-compiled from source for both (`scripts/build-python-sci.sh`).
 - Ruff (Autofix) is built from source for Android and run as a native binary.
+- The phone's Linux is Alpine, run by PRoot from the app's own files (`engine/`: `LinuxBox.kt`, `PhoneMachine.kt`). Android lets an app start programs only from its native library folder, so PRoot and its loader ship there and load the rest. git reaches GitHub through a gate in the app (`GitGate.kt`), which adds the key outside the Linux.
 - Charts and the Research Map are drawn natively with Compose Canvas, and math with JLaTeXMath.
 - Data goes to Supabase directly. Server runs, Fix, the Assistant and the seer go through the web app's API; search by meaning calls the `note-search` Edge Function.
 - The rules both apps share (links, search, dates, the map, error messages and more) are copied from the web repo as test fixtures. CI regenerates them from the web's main branch and fails if the two apps disagree.
@@ -62,7 +65,7 @@ scripts/build-ruff-android.sh            # Ruff
 
 The pure Kotlin modules build and test without the Android SDK: `./gradlew :core:test -PcoreOnly`.
 
-The code is in three modules: `core/` (the rules shared with the web, plain Kotlin), `engine/` (Ruff, tested on the build machine) and `app/` (the Compose app). The Supabase URL and anon key in `app/pervestiga.properties` are public client values; data is protected by Row Level Security.
+The code is in three modules: `core/` (the rules shared with the web, plain Kotlin), `engine/` (Ruff and the phone's Linux, tested on the build machine) and `app/` (the Compose app). The Supabase URL and anon key in `app/pervestiga.properties` are public client values; data is protected by Row Level Security.
 
 On every push to main, CI runs the tests, builds both APKs, checks them on emulators and publishes a release. APKs are signed with a key committed to the repo on purpose, so updates install over each other.
 
@@ -72,12 +75,13 @@ Built with AI coding assistance from Claude Code, Anthropic's coding agent. The 
 
 In the app: Claude (Anthropic), through the web's API, for Fix and the Assistant, and the phone's own speech recognition for dictation.
 
-Fonts: Archivo and JetBrains Mono, under the SIL Open Font License. Libraries are listed in `gradle/libs.versions.toml`: Jetpack Compose, Kotlin coroutines and serialization, supabase-kt, Ktor, Chaquopy, AndroidX Credentials, JLaTeXMath, AndroidSVG and multiplatform-markdown-renderer. Built into the APK from source: CPython, Ruff, OpenBLAS, numpy, pandas, matplotlib, scipy, scikit-learn and Pillow; Plotly, Bokeh, seaborn and Altair come from PyPI. The map layout is a port of d3-force. Each is under its own license.
+Fonts: Archivo and JetBrains Mono, under the SIL Open Font License. Libraries are listed in `gradle/libs.versions.toml`: Jetpack Compose, Kotlin coroutines and serialization, supabase-kt, Ktor, Chaquopy, AndroidX Credentials, JLaTeXMath, AndroidSVG and multiplatform-markdown-renderer. Built into the APK from source: CPython, Ruff, OpenBLAS, numpy, pandas, matplotlib, scipy, scikit-learn and Pillow; Plotly, Bokeh, seaborn and Altair come from PyPI. PRoot (GPL-2.0, from Termux's packages) and Alpine Linux's base files are included unmodified; `scripts/linux.lock` has their versions and sources. The map layout is a port of d3-force. Each is under its own license.
 
 ## Limits
 
 - Not on the Play Store; you install the APK yourself.
 - The download is large because Python and its science packages are built in, so everything works offline.
+- Android ends a command on the phone that needs too much memory or starts many programs at once (32 across all apps, from Android 12). The terminal says so, and the cloud machine has no such limit.
 - AI is limited per account to 100 requests a day (each Assistant step, Fix or look at a figure is one) and 1,000 credits a month (a credit is one US cent of what Claude charged).
 
 ## License
