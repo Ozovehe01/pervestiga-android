@@ -182,6 +182,9 @@ jobs:
           name: ruff-android
           path: app/src/main/jniLibs
 
+      - name: The workspace's Linux (PRoot, Alpine; pinned) for the app and for the tests here
+        run: bash scripts/fetch-linux.sh && bash scripts/fetch-linux.sh host
+
       - name: Unit tests (core rules, JS engine, Ruff vs the web's WASM)
         run: ./gradlew --no-daemon :core:test :engine:test :app:testDebugUnitTest
 
@@ -288,9 +291,40 @@ jobs:
           name: armv7-logs
           path: smoke/
 
+  android15:
+    # The workspace's Linux on Android 15, which is stricter about what an app's programs may ask the system for.
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pervestiga-apk
+          path: apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Linux tests on Android 15
+        env:
+          ONLY: app.pervestiga.LinuxTest
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: bash scripts/instrumented.sh apks/app-debug-x86_64.apk apks/app-debug-androidTest.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android15-logs
+          path: smoke/
+
   release:
     # Only an APK that passed the emulator checks is published.
-    needs: [build, smoke, armv7]
+    needs: [build, smoke, armv7, android15]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

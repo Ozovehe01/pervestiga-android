@@ -9,6 +9,11 @@ captures/
 !debug-ci.keystore
 # Ruff binaries: built by scripts/build-ruff-android.sh (CI caches them)
 app/src/main/jniLibs/*/libruff.so
+# The workspace's Linux: fetched by scripts/fetch-linux.sh (pinned in scripts/linux.lock)
+app/src/main/jniLibs/*/libproot*.so
+app/src/main/jniLibs/*/libtalloc.so
+app/src/main/jniLibs/*/libandroid-shmem.so
+app/src/main/jniLibs/*/libalpine.so
 node_modules/
 # Python bytecode (a host python compiling the app's sources leaves it; Chaquopy compiles its own)
 __pycache__/

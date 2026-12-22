@@ -5,7 +5,7 @@
 # apps so the smoke test starts from a clean release install.
 #   scripts/instrumented.sh <app-debug.apk> <app-debug-androidTest.apk> [expected ABI]
 # With an ABI (armeabi-v7a under the emulator's ARM translation), fails unless the app
-# was installed as that ABI, so the tests really ran its native code.
+# was installed as that ABI, so the tests really ran its native code. ONLY=<class> runs just that one.
 set -uo pipefail
 mkdir -p smoke
 adb root >/dev/null 2>&1 || true # google_apis images allow root: lets us read the kernel log
@@ -24,11 +24,11 @@ if [ -n "${3:-}" ]; then
   [ "$got" = "$3" ] || { echo "::error::app installed as '$got', expected $3"; exit 1; }
 fi
 adb logcat -c
-adb shell am instrument -w -r app.pervestiga.test/androidx.test.runner.AndroidJUnitRunner > smoke/instrumented.txt 2>&1
+adb shell am instrument -w -r ${ONLY:+-e class $ONLY} app.pervestiga.test/androidx.test.runner.AndroidJUnitRunner > smoke/instrumented.txt 2>&1
 grep -vE '^INSTRUMENTATION_STATUS(_CODE)?: (class|current|id|numtests|stream=$)' smoke/instrumented.txt | grep -vE '^INSTRUMENTATION_STATUS_CODE' | head -150
 adb logcat -d > smoke/logcat-instrumented.txt
 echo "--- logcat: crashes, Python, Ruff ---"
-grep -E "FATAL|AndroidRuntime|PythonService|chaquopy|python|SIGSYS|seccomp|libruff" smoke/logcat-instrumented.txt | grep -v "^--" | head -80
+grep -E "FATAL|AndroidRuntime|PythonService|chaquopy|python|SIGSYS|seccomp|libruff|LinuxTest|avc: *denied.*app.pervestiga" smoke/logcat-instrumented.txt | grep -v "^--" | head -80
 echo "--- the app's crashes (python_nativeCrashSaysWhatHappened aborts once on purpose) ---"
 bash scripts/app-crashes.sh smoke/logcat-instrumented.txt | head -120 || true
 # Native crashes' full tombstones (abort message, every thread, memory map), for the artifact.

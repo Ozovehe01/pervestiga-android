@@ -1,0 +1,210 @@
+package app.pervestiga.engine
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
+
+/** How a command ended. [exit] is its exit code; null when it was stopped. [cwd]: the folder it left the shell in. */
+data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, val elapsedMs: Long)
+
+/**
+ * A Linux machine inside the app, without root: Alpine's files in a folder of the app's own, run by
+ * PRoot, which answers every path a program asks for from that folder. The workspace is /work in it;
+ * the rest of the phone, and of the app, isn't there.
+ *
+ * Android lets an app run programs only from its native library folder. PRoot and its loader are there
+ * (scripts/fetch-linux.sh), and the loader maps the Linux programs in, so they never need to be
+ * "run" by Android itself.
+ *
+ * This keeps a command to its own files; it is not a wall against a program written to break out
+ * (it runs as the app's user). So nothing secret is ever put inside: the GitHub sign-in stays outside.
+ */
+class LinuxBox(
+    private val proot: File,
+    /** PRoot's own settings: where its loader and libraries are (Android); empty for the build machine's PRoot. */
+    private val prootEnv: Map<String, String>,
+    private val prootArgs: List<String>,
+    /** Alpine's minirootfs, .tar.gz. */
+    private val image: File,
+    /** The machine's own folder: its files (root/), PRoot's temporary ones (tmp/). */
+    private val home: File,
+    /** Sends a signal to a process of the app. */
+    private val signal: (pid: Int, signal: Int) -> Unit,
+) {
+    val root = File(home, "root")
+    private val made = File(home, "made")
+    private val version get() = "${image.length()}-$LAYOUT"
+
+    /** Whether this phone can have it (the programs were shipped for its chip). */
+    val available: Boolean get() = proot.canExecute() && image.isFile
+    val ready: Boolean get() = made.isFile && made.readText() == version
+
+    /** Unpacks the machine the first time (a few seconds, nothing downloaded). Installed programs stay until [reset]. */
+    @Synchronized
+    fun prepare() {
+        if (ready) return
+        check(available) { "Linux isn't available on this phone" }
+        val fresh = File(home, "root.new")
+        fresh.deleteRecursivelyNoFollow()
+        image.inputStream().use { untar(it, fresh) }
+        // Android has no /etc/resolv.conf to copy; these answer everywhere.
+        File(fresh, "etc/resolv.conf").writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        File(fresh, "etc/profile.d/pervestiga.sh").writeText("export PS1='\\w \$ '\nexport PIP_BREAK_SYSTEM_PACKAGES=1\n")
+        File(fresh, "work").mkdirs()
+        root.deleteRecursivelyNoFollow()
+        check(fresh.renameTo(root)) { "Couldn't set up Linux on this phone" }
+        made.writeText(version)
+    }
+
+    /** A new machine: everything installed in it goes; workspaces aren't in it. */
+    @Synchronized
+    fun reset() {
+        made.delete()
+        root.deleteRecursivelyNoFollow()
+    }
+
+    /**
+     * Runs [command] in [workspace] (seen as /work), from [cwd]. Output, stdout and stderr together as
+     * a terminal shows them, comes as it's written. Cancelling, or the time limit, stops the
+     * command and everything it started. [input] is what it reads (the terminal's typed lines); null: nothing.
+     */
+    suspend fun run(
+        command: String,
+        workspace: File,
+        cwd: String = WORK,
+        timeoutMs: Long? = null,
+        env: Map<String, String> = emptyMap(),
+        input: kotlinx.coroutines.channels.ReceiveChannel<String>? = null,
+        onOutput: (String) -> Unit,
+    ): CommandEnd = withContext(Dispatchers.IO) {
+        prepare()
+        val tmp = File(home, "tmp").apply { mkdirs() }
+        val after = File.createTempFile("cwd", null, tmp)
+        val started = System.nanoTime()
+        val stopping = java.util.concurrent.atomic.AtomicBoolean() // PRoot's own words about being stopped aren't the command's
+        fun elapsed() = (System.nanoTime() - started) / 1_000_000
+        val p = ProcessBuilder(
+            listOf(proot.path) + prootArgs + listOf(
+                "-0", "-r", root.path,
+                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK", "-b", "${after.path}:$AFTER", "-w", "/",
+                "/usr/bin/env", "-i",
+            ) + (BASE_ENV + env).map { (k, v) -> "$k=$v" } + listOf("/bin/sh", "-c", WRAPPER, "pv", cwd, command),
+        ).redirectErrorStream(true).apply {
+            environment().clear()
+            environment()["PROOT_TMP_DIR"] = tmp.path
+            environment().putAll(prootEnv)
+        }.start()
+        try {
+            coroutineScope {
+                val ended = CompletableDeferred<Unit>()
+                val reader = async { p.inputStream.use { read(it) { text -> if (!stopping.get()) onOutput(text) } }; ended.complete(Unit) }
+                val writer = async {
+                    runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) { w.write(line); w.flush() } } }
+                }
+                val inTime = if (timeoutMs == null) { ended.await(); true } else withTimeoutOrNull(timeoutMs) { ended.await() } != null
+                if (!inTime) { stopping.set(true); stop(p) }
+                writer.cancel()
+                reader.await()
+                p.waitFor(5, TimeUnit.SECONDS)
+                val now = runCatching { after.readText().trim() }.getOrDefault("").ifEmpty { cwd }
+                CommandEnd(if (inTime) p.exitValue() else null, !inTime, now, elapsed())
+            }
+        } finally {
+            stopping.set(true)
+            withContext(NonCancellable) { stop(p) }
+            after.delete()
+        }
+    }
+
+    /**
+     * Ends the command and everything it started. PRoot does that itself on SIGABRT (not SIGQUIT: Java and
+     * Android block it in every program they start; SIGTERM it ignores). Killing PRoot outright would
+     * leave its programs running, so any still there afterwards are ended one by one.
+     */
+    private suspend fun stop(p: Process) {
+        if (!p.isAlive) return
+        val pid = Regex("""pid=(\d+)""").find(p.toString())?.groupValues?.get(1)?.toIntOrNull()
+        val started = pid?.let(::tracedBy).orEmpty()
+        if (pid != null) runCatching { signal(pid, SIGABRT) }
+        var waited = 0
+        while (p.isAlive && waited < 1_500) { delay(30); waited += 30 }
+        val late = pid?.let(::tracedBy).orEmpty()
+        if (p.isAlive) p.destroyForcibly()
+        for (one in started + late) if (inBox(one)) runCatching { signal(one, SIGKILL) }
+        runCatching { p.inputStream.close() }
+    }
+
+    /** The programs PRoot (process [pid]) is running: it traces each of them. */
+    private fun tracedBy(pid: Int): Set<Int> = File("/proc").list().orEmpty().mapNotNull(String::toIntOrNull).filterTo(HashSet()) { one ->
+        runCatching { File("/proc/$one/status").useLines { l -> l.any { it.startsWith("TracerPid:") && it.substringAfter(':').trim() == "$pid" } } }.getOrDefault(false)
+    }
+
+    /** Whether a process still runs one of this machine's programs (its number could belong to another by now). */
+    private fun inBox(pid: Int) = runCatching { File("/proc/$pid/maps").useLines { l -> l.any { root.path in it } } }.getOrDefault(false)
+
+    private fun read(from: InputStream, onOutput: (String) -> Unit) {
+        val r = from.reader() // UTF-8, whole characters even when a read ends inside one
+        val buf = CharArray(8 * 1024)
+        try {
+            while (true) {
+                val n = r.read(buf)
+                if (n < 0) return
+                if (n > 0) onOutput(String(buf, 0, n))
+            }
+        } catch (_: java.io.IOException) { /* stopped: its output ends here */ }
+    }
+
+    companion object {
+        const val WORK = "/work"
+        private const val AFTER = "/run/pv-cwd"
+        private const val SIGABRT = 6
+        private const val SIGKILL = 9
+        /** Raise when what [prepare] writes changes, so phones set the machine up again. */
+        private const val LAYOUT = 1
+        private val BASE_ENV = linkedMapOf(
+            "HOME" to "/root", "USER" to "root", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat",
+        )
+        // $1 the folder, $2 the command. Bash when it's installed. The folder it ends in is kept for the next command.
+        private val WRAPPER = """
+            cd "${'$'}1" 2>/dev/null || cd $WORK
+            [ -x /bin/bash ] && s=/bin/bash || s=/bin/sh
+            exec "${'$'}s" -c '. /etc/profile >/dev/null 2>&1; trap "pwd > $AFTER" EXIT; eval "${'$'}1"' pv "${'$'}2"
+        """.trimIndent()
+
+        /** Android's: the programs in the app's native library folder. */
+        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit) = LinuxBox(
+            proot = File(libDir, "libproot.so"),
+            prootEnv = buildMap {
+                put("LD_LIBRARY_PATH", libDir.path)
+                put("PROOT_LOADER", File(libDir, "libproot-loader.so").path)
+                File(libDir, "libproot-loader32.so").takeIf { it.isFile }?.let { put("PROOT_LOADER_32", it.path) }
+            },
+            // Android doesn't let an app make hard links (git and apk do): made as links instead.
+            prootArgs = listOf("--link2symlink", "--kill-on-exit"),
+            image = File(libDir, "libalpine.so"), home = home, signal = signal,
+        )
+    }
+}
+
+/** Deletes a folder without following links in it (deleteRecursively would go through one to a folder elsewhere). */
+fun File.deleteRecursivelyNoFollow() {
+    val p = toPath()
+    if (!java.nio.file.Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+    java.nio.file.Files.walkFileTree(p, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+        override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+            dir.toFile().setWritable(true, true); dir.toFile().setExecutable(true, true); dir.toFile().setReadable(true, true)
+            return java.nio.file.FileVisitResult.CONTINUE
+        }
+        override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes) = java.nio.file.FileVisitResult.CONTINUE.also { java.nio.file.Files.delete(file) }
+        override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?) = java.nio.file.FileVisitResult.CONTINUE.also { java.nio.file.Files.delete(dir) }
+    })
+}
