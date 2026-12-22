@@ -193,6 +193,14 @@ internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, und
         AgentAction("Changed ${fileName(e.path)} · line ${e.line}", "plain", detail = ActionDetail("diff", headCut(e.after, SHOWN_CHARS), before = headCut(e.before, SHOWN_CHARS)))
 }
 
+/** save_to_github: the button, for the user to tap. */
+internal fun askToSave(call: AgentCall): Pair<String, AgentAction> {
+    val folder = call.folder.orEmpty().trim()
+    val repo = repoName(call.repo.orEmpty()) ?: repoSlug(call.repo.orEmpty())
+    return "Asked the user to save ${folder.ifEmpty { "the note's folder" }} to GitHub as $repo. Nothing is sent until they tap Save to GitHub: finish now, and don't say it was saved." to
+        AgentAction("Asked to save to GitHub as $repo", "plain", detail = ActionDetail("github", folder, repo = repo, title = call.message.orEmpty().trim().ifEmpty { "Saved from Pervestiga" }, where = call.where.orEmpty()))
+}
+
 /** A job's number says where it runs: the phone's start with a p. */
 fun placeOfJob(job: String) = if (job.startsWith("p")) Machines.PHONE else Machines.CLOUD
 
@@ -202,6 +210,7 @@ fun placeOfJob(job: String) = if (job.startsWith("p")) Machines.PHONE else Machi
  */
 internal suspend fun callOnMachine(call: AgentCall, note: AgentNote, undo: AgentUndo, onLive: ((LiveCommand) -> Unit)?): Pair<String, AgentAction>? {
     val all = note.machines ?: return null
+    if (call.tool == "save_to_github") return askToSave(call)
     if (call.tool in SHELL_TOOLS) {
         val place = if (call.tool != "shell") placeOfJob(call.job.orEmpty()) else if (all.cloud == null || (all.phone != null && call.where != Machines.CLOUD)) Machines.PHONE else Machines.CLOUD
         val m = all.at(place) ?: throw FriendlyException(if (place == Machines.PHONE) "This phone’s own machine isn’t used in this note." else "The cloud machine isn’t used in this note.")

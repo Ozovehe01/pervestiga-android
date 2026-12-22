@@ -70,6 +70,18 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
             }
         }
         Section("AI") { ModelRow() }
+        Section("Connections") {
+            GitHubRow { status, action, details ->
+                ConnectionRow("GitHub", status, "Save a folder to your GitHub, or open a repository and work on it.", action) {
+                    details()
+                    Steps(
+                        "Connect once. The key is kept encrypted on our server and never goes into the terminal.",
+                        "Pervestiga saves only to the repositories you say yes to. Others can be opened, not changed.",
+                        "A save adds to what is on GitHub and never writes over it. Passwords and key files are left out.",
+                    )
+                }
+            }
+        }
         Section("Usage") { UsageBlock() }
         Section("Where the Assistant works") { WorkPlaceRow() }
         Section("On this phone") {

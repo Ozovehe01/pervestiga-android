@@ -383,7 +383,7 @@ class PhoneMachine(
         private const val KEPT_JOBS = 100
         private const val TAIL = 12_000L
         private val json = Json { ignoreUnknownKeys = true }
-        private val ENV = mapOf("PYTHONUNBUFFERED" to "1", "PYTHONDONTWRITEBYTECODE" to "1", "CI" to "1")
+        private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1", "PYTHONDONTWRITEBYTECODE" to "1", "CI" to "1")
 
         private fun put(f: File, text: String) {
             f.parentFile?.mkdirs()

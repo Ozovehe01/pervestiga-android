@@ -40,6 +40,8 @@ class LinuxBox(
     private val signal: (pid: Int, signal: Int) -> Unit,
     /** The network's own name servers now, asked before the two that answer everywhere. */
     private val names: () -> List<String> = { emptyList() },
+    /** git's settings in it now ([GitGate]); null leaves them. */
+    private val git: () -> String? = { null },
 ) {
     val root = File(home, "root")
     private val made = File(home, "made")
@@ -89,11 +91,10 @@ class LinuxBox(
         onOutput: (String) -> Unit,
     ): CommandEnd = withContext(Dispatchers.IO) {
         prepare()
+        fun setting(path: String, now: String) = File(root, path).let { f -> if (runCatching { f.readText() }.getOrNull() != now) runCatching { f.writeText(now) } }
         // Android has no /etc/resolv.conf to copy. Three are read, so the last always answers anywhere.
-        File(root, "etc/resolv.conf").let { f ->
-            val now = (names().take(2) + "1.1.1.1" + "8.8.8.8").distinct().take(3).joinToString("") { "nameserver $it\n" }
-            if (runCatching { f.readText() }.getOrNull() != now) runCatching { f.writeText(now) }
-        }
+        setting("etc/resolv.conf", (names().take(2) + "1.1.1.1" + "8.8.8.8").distinct().take(3).joinToString("") { "nameserver $it\n" })
+        git()?.let { setting("etc/gitconfig", it) }
         val tmp = File(home, "tmp").apply { mkdirs() }
         val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
         File(after, "shell").writeText(SHELL.trimIndent())
@@ -205,7 +206,7 @@ class LinuxBox(
         private const val WRAPPER = "[ -x /bin/bash ] && s=/bin/bash || s=/bin/sh; exec ${'$'}{s} $AFTER/shell \"${'$'}1\" \"${'$'}2\""
 
         /** Android's: the programs in the app's native library folder. */
-        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }) = LinuxBox(
+        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, git: () -> String? = { null }) = LinuxBox(
             proot = File(libDir, "libproot.so"),
             prootEnv = buildMap {
                 put("LD_LIBRARY_PATH", libDir.path)
@@ -214,7 +215,7 @@ class LinuxBox(
             },
             // Android doesn't let an app make hard links (git and apk do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),
-            image = File(libDir, "libalpine.so"), home = home, signal = signal, names = names,
+            image = File(libDir, "libalpine.so"), home = home, signal = signal, names = names, git = git,
         )
     }
 }

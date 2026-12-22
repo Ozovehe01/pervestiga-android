@@ -106,6 +106,10 @@ data class Usage(
 @Serializable
 private data class HfTokenBody(@kotlinx.serialization.SerialName("hf_token") val hfToken: String)
 
+/** Empty when GitHub isn't connected. */
+@Serializable
+class GitHubKeyAnswer(val token: String? = null, val login: String? = null, val id: Long? = null, val repos: List<String> = emptyList())
+
 @Serializable
 private data class OkAnswer(val ok: Boolean = true)
 
@@ -266,6 +270,20 @@ object WebApi {
     } catch (e: java.io.IOException) {
         throw FriendlyException(Accounts.message(e, "run_server"))
     }
+
+    private fun words(vararg fields: Pair<String, Any>) = kotlinx.serialization.json.buildJsonObject {
+        fields.forEach { (k, v) -> put(k, if (v is Boolean) kotlinx.serialization.json.JsonPrimitive(v) else kotlinx.serialization.json.JsonPrimitive("$v")) }
+    }.toString()
+
+    /** The GitHub connection as the web keeps it, read or changed (never the key). */
+    suspend fun github(method: String, vararg fields: Pair<String, Any>): app.pervestiga.core.GitHubStatus =
+        call(HttpMethod.parse(method), "/api/github", if (method == "POST") words(*fields) else null, app.pervestiga.core.GitHubStatus.serializer())
+    suspend fun githubSave(repo: String, private: Boolean): app.pervestiga.core.GitHubRepo =
+        call(HttpMethod.Post, "/api/github", words("op" to "save", "repo" to repo, "private" to private), app.pervestiga.core.GitHubRepo.serializer())
+    @Serializable private data class Repos(val repos: List<String> = emptyList())
+    suspend fun githubRepos(): List<String> = call(HttpMethod.Post, "/api/github", words("op" to "repos"), Repos.serializer()).repos
+    /** The user's own key, for the phone's gate (data/GitHub.kt): held in memory only. */
+    suspend fun githubKey(): GitHubKeyAnswer = call(HttpMethod.Get, "/api/github/token", null, GitHubKeyAnswer.serializer())
 
     /**
      * The user's notes closest in meaning (the note-search Edge Function, as the web calls it), closest

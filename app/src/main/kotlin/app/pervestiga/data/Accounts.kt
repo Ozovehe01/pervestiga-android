@@ -80,6 +80,7 @@ object Accounts {
         app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context) }
+        GitHub.forget()
         runCatching { PhoneStore.forget() }
         client.auth.signOut()
     }
@@ -95,6 +96,7 @@ object Accounts {
         app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context) }
+        GitHub.forget()
         runCatching { PhoneStore.forget() }
         runCatching { client.auth.signOut() }
     }

@@ -482,6 +482,25 @@ write("lab.json", {
   write("printed.json", JSON.stringify(Object.entries(samples).map(([name, s]) => ({ name, ...s, blocks: layoutPrinted(s.out), messages: sortMessages(s.err) }))) + "\n");
 }
 
+// GitHub: names, what git asks the gate, git's settings, and the commands that save and open a repository.
+{
+  const g = await load("src/lib/ai/github.ts");
+  const { askToSave } = await load("src/lib/ai/agent-machine.ts");
+  const names = ["ada/notes", "https://github.com/ada/notes.git", "git@github.com:ada/notes.git", " github.com/ada/notes/ ", "notes", "ada/..", "ada/no tes", "ada/$(id)", "https://evil.com/ada/notes", "My Thesis (final)", "Étude nº 2", "数据", "..x.git", "a".repeat(120)];
+  const asks = [["GET", "/ada/notes.git/info/refs", "git-upload-pack"], ["GET", "ada/notes/info/refs", "git-receive-pack"], ["POST", "ada/notes.git/git-receive-pack", null], ["POST", "ada/notes.git/git-upload-pack", null], ["GET", "ada/notes/info/refs", null], ["GET", "ada/notes/git-receive-pack", null], ["POST", "../../git-receive-pack", null], ["GET", "ada/notes/settings", null]];
+  const saves = [{ folder: "", repo: "ada/notes", message: "First" }, { folder: "/work/Ada's \"x\"", repo: "ada/n.o-t_es", message: "It's $HOME `id` \\ done", install: true, skip: ["Thesis", "a b*[c]!#\\d"] }];
+  const calls = [{ tool: "save_to_github", folder: "", repo: "Sleep study", message: "" }, { tool: "save_to_github", where: "phone", folder: "/work/Thesis", repo: "ada/thesis", message: "Chapter two" }];
+  write("github.json", {
+    names: names.map((n) => ({ n, repo: g.repoName(n), slug: g.repoSlug(n) })),
+    asks: asks.map(([method, path, service]) => ({ method, path, service, is: g.gitAsk(method, path, service) })),
+    notAllowed: g.notAllowed("ada/notes"),
+    config: g.gitConfig({ base: "http://127.0.0.1:1/s/", user: { login: "Ada", id: 7 } }),
+    saves: saves.map((s) => ({ ...s, command: g.saveCommand(s), shown: g.commandShown(g.saveCommand(s)) })),
+    opened: g.openCommand("ada/notes", true),
+    calls: calls.map((call) => { const r = askToSave(call); return { call, result: r.result, text: r.action.text, detail: r.action.detail }; }),
+  });
+}
+
 // The storm's shaders, the very same source the web compiles (WebGL 2 and OpenGL ES 3 take the same GLSL).
 const shaders = await load("src/lib/ui/storm/shaders.ts");
 const storm = resolve(import.meta.dirname, "../core/src/main/resources/storm");

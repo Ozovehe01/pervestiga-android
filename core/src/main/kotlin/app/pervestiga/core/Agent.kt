@@ -83,6 +83,9 @@ data class AgentCall(
     val about: String? = null,
     val background: Boolean? = null,
     val job: String? = null,
+    /** save_to_github: the folder, and what this save holds; [repo] is where it goes. */
+    val folder: String? = null,
+    val message: String? = null,
     /** edit_file on a machine: every place the text appears. */
     val all: Boolean? = null,
 ) {
@@ -323,6 +326,7 @@ fun AgentAction.kept() = KeptAction(text, tone, cellId, detail?.let { d ->
         "proposal" -> KeptDetail("proposal", text = d.text, noteId = d.noteId, title = d.title, after = d.after)
         "delete_data" -> KeptDetail("delete_data", name = d.text, size = d.size)
         "terminal" -> KeptDetail("terminal", command = d.command, output = d.text, exit = d.exit, cwd = d.cwd.ifEmpty { null })
+        "github" -> KeptDetail("github", folder = d.text, repo = d.repo, message = d.title, where = d.where.ifEmpty { null })
         "connect_folder" -> null // a button for that moment only
         else -> KeptDetail(d.kind, text = d.text)
     }
@@ -333,6 +337,7 @@ fun KeptAction.shown() = AgentAction(text, tone, cellId, detail?.let { d ->
         "diff" -> ActionDetail("diff", d.after.orEmpty(), before = d.before.orEmpty())
         "proposal" -> ActionDetail("proposal", d.text.orEmpty(), noteId = d.noteId.orEmpty(), title = d.title.orEmpty(), after = d.after.orEmpty())
         "terminal" -> ActionDetail("terminal", d.output.orEmpty(), command = d.command.orEmpty(), exit = d.exit, cwd = d.cwd.orEmpty())
+        "github" -> ActionDetail("github", d.folder.orEmpty(), repo = d.repo.orEmpty(), title = d.message.orEmpty(), where = d.where.orEmpty())
         "delete_data" -> ActionDetail("delete_data", d.name.orEmpty(), size = d.size ?: 0)
         else -> ActionDetail(d.kind, d.text.orEmpty())
     }
@@ -501,6 +506,9 @@ data class ActionDetail(
     val command: String = "",
     val exit: Int? = null,
     val cwd: String = "",
+    /** "github": the repository it is asked to go to, and the computer the folder ([text]) is on; [title] says what the save holds. */
+    val repo: String = "",
+    val where: String = "",
 )
 
 /** One thing done in the note: a line, whether it went well ("ok", "fail" or "plain"), the cell it's about, and what it looks like opened. */
@@ -942,6 +950,7 @@ private fun doingText(call: AgentCall): String = when (call.tool) {
     "shell" -> call.about.orEmpty().ifEmpty { "Running a command…" }
     "shell_more" -> "Waiting for the command…"
     "shell_stop" -> "Stopping the command…"
+    "save_to_github" -> "Asking to save to GitHub…"
     "find_notes" -> "Looking through your notes…"
     "read_note" -> "Reading another note…"
     "ask_note" -> "Asking another note…"

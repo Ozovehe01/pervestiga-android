@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
 /**
- * Connect Hugging Face from the phone, through the web's app hand-off
+ * Connect Hugging Face or GitHub from the phone, through the web's app hand-off
  * (pervestiga lib/server/app-connect.ts): the app asks for a link bound to this user and a nonce of its
  * own, opens it in the browser to sign in and Allow, and comes back on pervestiga://connected with a
  * sealed result, which it hands to the web to save. A result whose nonce isn't the one this app started
@@ -20,7 +20,9 @@ object Connections {
     enum class Provider(val id: String, val label: String) {
         Hf("hf", "Hugging Face"),
         /** Apart from the connection: letting Pervestiga start runs on their own account there, which they pay for. */
-        HfJobs("hf-jobs", "Runs on your Hugging Face account");
+        HfJobs("hf-jobs", "Runs on your Hugging Face account"),
+        /** Saving folders to their GitHub, and opening repositories (data/GitHub.kt). */
+        GitHub("github", "GitHub");
 
         companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
     }
@@ -68,14 +70,15 @@ object Connections {
         val error = uri.getQueryParameter("error")
         val r = uri.getQueryParameter("r")
         if (error != null || r == null) {
-            _message.value = if (error == "cancelled") (if (provider == Provider.Hf) "Nothing was connected." else "Nothing was allowed.") else "Couldn’t finish connecting. Try again."
+            _message.value = if (error == "cancelled") (if (provider == Provider.HfJobs) "Nothing was allowed." else "Nothing was connected.") else "Couldn’t finish connecting. Try again."
             return
         }
         Backend.scope.launch {
             _message.value = try {
                 WebApi.connectFinish(r)
                 _version.value++
-                if (provider == Provider.HfJobs) "Allowed. You see what a run costs, and are asked, before it starts."
+                if (provider == Provider.GitHub) "GitHub connected."
+                else if (provider == Provider.HfJobs) "Allowed. You see what a run costs, and are asked, before it starts."
                 else "Hugging Face connected. Server runs can now download the gated and private models and datasets your account can open."
             } catch (e: Exception) {
                 Accounts.message(e, "load")
@@ -84,7 +87,7 @@ object Connections {
     }
 
     suspend fun disconnect(provider: Provider) {
-        when (provider) { Provider.Hf -> Backend.disconnectHf(); Provider.HfJobs -> WebApi.disallowOwnRuns() }
+        when (provider) { Provider.Hf -> Backend.disconnectHf(); Provider.HfJobs -> WebApi.disallowOwnRuns(); Provider.GitHub -> GitHub.disconnect() }
         _version.value++
     }
 }

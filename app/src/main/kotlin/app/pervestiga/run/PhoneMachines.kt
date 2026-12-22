@@ -3,6 +3,7 @@ package app.pervestiga.run
 import android.content.Context
 import android.net.ConnectivityManager
 import app.pervestiga.data.Backend
+import app.pervestiga.data.GitHub
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.engine.LinuxBox
 import app.pervestiga.engine.PhoneMachine
@@ -29,7 +30,7 @@ object PhoneMachines {
     @Synchronized
     private fun box(app: Context): LinuxBox = box ?: LinuxBox.android(
         File(app.applicationInfo.nativeLibraryDir), home(app), android.os.Process::sendSignal,
-        names = { nameservers(app) },
+        names = { nameservers(app) }, git = { runCatching { GitHub.settings() }.getOrNull() },
     ).also { box = it }
 
     /** Whether this phone can have it. */

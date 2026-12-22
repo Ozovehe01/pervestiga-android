@@ -1,0 +1,140 @@
+package app.pervestiga.engine
+
+import app.pervestiga.core.GitUser
+import app.pervestiga.core.gitConfig
+import app.pervestiga.core.openCommand
+import app.pervestiga.core.saveScript
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.URL
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+
+/** Saving a folder from the phone to GitHub: the real git, through the real gate, to a git server standing in for github.com. */
+class GitGateTest {
+    private val dir = Files.createTempDirectory("gate").toFile()
+    private val work = File(dir, "work").apply { mkdirs() }
+    private val seen = CopyOnWriteArrayList<String?>()
+    private val hub = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        executor = Executors.newCachedThreadPool()
+        createContext("/") { x ->
+            seen += x.requestHeaders.getFirst("authorization")
+            val body = x.requestBody.readBytes()
+            val p = ProcessBuilder("${run("git --exec-path").first.trim()}/git-http-backend").apply {
+                environment().putAll(mapOf(
+                    "GIT_PROJECT_ROOT" to File(dir, "hub").path, "GIT_HTTP_EXPORT_ALL" to "1", "PATH_INFO" to x.requestURI.path, "QUERY_STRING" to x.requestURI.query.orEmpty(),
+                    "REQUEST_METHOD" to x.requestMethod, "CONTENT_TYPE" to x.requestHeaders.getFirst("content-type").orEmpty(), "REMOTE_USER" to "ada", "CONTENT_LENGTH" to "${body.size}",
+                    "HTTP_CONTENT_ENCODING" to x.requestHeaders.getFirst("content-encoding").orEmpty(), "GIT_PROTOCOL" to x.requestHeaders.getFirst("git-protocol").orEmpty(),
+                ))
+            }.start()
+            Thread { runCatching { p.outputStream.use { it.write(body) } } }.start()
+            val all = p.inputStream.readBytes()
+            val cut = String(all, Charsets.ISO_8859_1).indexOf("\r\n\r\n")
+            var status = 200
+            String(all, 0, cut, Charsets.ISO_8859_1).split("\r\n").forEach { l -> val (k, v) = l.split(": ", limit = 2); if (k == "Status") status = v.take(3).toInt() else x.responseHeaders.add(k, v) }
+            x.sendResponseHeaders(status, 0)
+            x.responseBody.use { it.write(all, cut + 4, all.size - cut - 4) }
+        }
+        start()
+    }
+    private var key: GitKey? = GitKey(TOKEN, setOf("ada/notes"))
+    private val gate = GitGate({ key }) { URL(it.replace("https://github.com", "http://127.0.0.1:${hub.address.port}")).openConnection() as HttpURLConnection }
+
+    @After fun end() { gate.close(); hub.stop(0); dir.deleteRecursivelyNoFollow() }
+
+    private fun run(command: String, env: Map<String, String> = emptyMap()): Pair<String, Int> {
+        val p = ProcessBuilder("bash", "-c", command).directory(dir).redirectErrorStream(true).apply {
+            environment().putAll(mapOf("HOME" to dir.path, "GIT_CONFIG_GLOBAL" to "/dev/null", "GIT_TERMINAL_PROMPT" to "0", "no_proxy" to "*", "PV_WORKDIR" to work.path) + env)
+        }.start()
+        val out = p.inputStream.bufferedReader().readText()
+        return out to p.waitFor()
+    }
+    private fun git(command: String): Pair<String, Int> {
+        File(dir, "gitconfig").writeText(gitConfig(gate.base, GitUser("Ada", 7)))
+        return run(command, mapOf("GIT_CONFIG_SYSTEM" to File(dir, "gitconfig").path))
+    }
+    private fun there(path: String) = run("git -C hub/ada/notes.git show main:$path").let { (out, code) -> out.takeIf { code == 0 } }
+    private fun save() = git(saveScript(work.path, "ada/notes", "First save", skip = listOf("Thesis")))
+    private fun hub() { assumeTrue("needs git", run("git --version").second == 0); run("git init -q --bare -b main hub/ada/notes.git") }
+
+    @Test fun savesTheFolderAndAddsToWhatIsThere() {
+        hub()
+        File(work, "a.txt").writeText("one\n")
+        File(work, "Thesis").mkdirs(); File(work, "Thesis/private.txt").writeText("mine\n")
+        File(work, "large.bin").writeBytes(java.util.Random(1).let { r -> ByteArray(3_000_000).also(r::nextBytes) }) // sent in pieces, its size not said first
+        val (out, code) = save()
+        assertEquals(out, 0, code)
+        assertEquals("one\n", there("a.txt"))
+        assertEquals(3_000_000, run("git -C hub/ada/notes.git cat-file -s main:large.bin").first.trim().toInt())
+        assertEquals("a connected folder isn't part of the note's", null, there("Thesis/private.txt"))
+        run("git clone -q hub/ada/notes.git other && cd other && git config user.name B && git config user.email b@b && echo r > README.md && git add -A && git commit -qm r && git push -q")
+        File(work, "a.txt").writeText("two\n")
+        assertEquals(0, save().second)
+        assertEquals("two\n" to "r\n", there("a.txt") to there("README.md"))
+        assertTrue(File(work, "README.md").exists())
+        // The key went to GitHub, and is nowhere git can read.
+        assertTrue(seen.all { it == "Basic " + java.util.Base64.getEncoder().encodeToString("x-access-token:$TOKEN".toByteArray()) })
+        assertEquals(1, run("grep -r '$TOKEN' work gitconfig").second)
+    }
+
+    @Test fun pushesOnlyWhereTheUserSaidYes() {
+        hub()
+        File(work, "a.txt").writeText("one\n")
+        key = GitKey(TOKEN, setOf("ada/other"))
+        save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "hasn't said Pervestiga may save to ada/notes" in out) }
+        key = null
+        save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "GitHub isn't connected" in out) }
+        assertEquals(null, there("a.txt"))
+        key = GitKey(TOKEN, setOf("ada/notes"))
+        assertEquals(0, save().second)
+        // Without a key, what everyone can read can still be opened.
+        key = null
+        assertEquals(0, git("${openCommand("ada/notes")}").second)
+        assertEquals("one\n", File(work, "notes/a.txt").readText())
+        assertEquals(null, seen.last())
+    }
+
+    @Test fun nobodyElseGetsThrough() {
+        fun ask(url: String) = (URL(url).openConnection() as HttpURLConnection).responseCode
+        val out = gate.base.substringBeforeLast('/')
+        assertEquals(403, ask("$out/ada/notes.git/info/refs?service=git-upload-pack"))
+        assertEquals(403, ask("$out/wrong/ada/notes.git/info/refs?service=git-upload-pack"))
+        assertEquals(404, ask("${gate.base}/ada/notes/settings"))
+        assertTrue(seen.isEmpty())
+        assertFalse(gate.base == GitGate({ null }).base)
+    }
+
+    /** The same in the phone's own Alpine, whose git and tools are smaller ones. Needs the network, for git itself. */
+    @Test fun worksInAlpine() {
+        val image = File(System.getProperty("linux.image")); val proot = File(System.getProperty("linux.proot"))
+        assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
+        hub()
+        val box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { gitConfig(gate.base, GitUser("Ada", 7)) })
+        fun sh(command: String): Pair<String, CommandEnd> = runBlocking { val o = StringBuilder(); val e = box.run(command, work, timeoutMs = 120_000, env = mapOf("PV_WORKDIR" to "/work", "no_proxy" to "*")) { o.append(it) }; o.toString() to e }
+        box.prepare()
+        // A build machine behind a proxy: what it trusts, the box trusts.
+        File("/etc/ssl/certs/ca-certificates.crt").takeIf { it.isFile }?.copyTo(File(box.root, "etc/ssl/certs/ca-certificates.crt"), overwrite = true)
+        sh("command -v git >/dev/null || apk add --no-progress git").let { (out, e) -> assumeTrue("no network for apk: $out", e.exit == 0) }
+        File(work, "it's (1).txt").writeText("one\n")
+        sh(saveScript("", "ada/notes", "It's saved", install = true)).let { (out, e) -> assertEquals(out, 0, e.exit); assertTrue(out, out.trimEnd().endsWith("Saved to github.com/ada/notes")) }
+        assertEquals("one\n", there("\"it's (1).txt\""))
+        // A folder begun again, as after it was disconnected: what is on GitHub comes back, and what is new is added.
+        File(work, ".git").deleteRecursivelyNoFollow(); File(work, "it's (1).txt").delete(); File(work, "b.txt").writeText("two\n")
+        sh(saveScript("", "ada/notes", "Again", install = true)).let { (out, e) -> assertEquals(out, 0, e.exit) }
+        assertEquals("two\n", there("b.txt"))
+        assertEquals("one\n", File(work, "it's (1).txt").readText())
+        sh(openCommand("ada/notes", install = true)).let { (out, e) -> assertEquals(out, 0, e.exit); assertEquals("/work/notes", e.cwd) }
+    }
+
+    private companion object { const val TOKEN = "gho_theUsersOwnKey" }
+}

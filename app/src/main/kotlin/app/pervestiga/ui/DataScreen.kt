@@ -229,7 +229,7 @@ private fun PhoneFolders() {
         Muted("Android doesn’t let apps have the whole phone storage or the whole Download folder. Choose a folder inside, or share a file to Pervestiga from any app.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
     }
     letGo?.let { name ->
-        ConfirmDialog("The files stay on your phone. The Assistant and cells won’t reach them until you choose the folder again.", title = "Disconnect $name?", confirmLabel = "Disconnect") { ok ->
+        ConfirmDialog("The files stay on your phone. The Assistant and cells won’t reach them until you choose the folder again. What you saved to GitHub stays there.", title = "Disconnect $name?", confirmLabel = "Disconnect") { ok ->
             letGo = null
             if (ok) app.pervestiga.data.PhoneStore.disconnect(name)
         }

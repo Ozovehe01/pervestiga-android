@@ -1,0 +1,268 @@
+package app.pervestiga.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.pervestiga.core.GitHubRepo
+import app.pervestiga.core.GitHubStatus
+import app.pervestiga.core.Machine
+import app.pervestiga.core.Machines
+import app.pervestiga.core.commandShown
+import app.pervestiga.core.openCommand
+import app.pervestiga.core.plainOutput
+import app.pervestiga.core.repoName
+import app.pervestiga.core.repoSlug
+import app.pervestiga.core.saveCommand
+import app.pervestiga.data.Accounts
+import app.pervestiga.data.Connections
+import app.pervestiga.data.GitHub
+import app.pervestiga.data.PhoneStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+// GitHub in the workspace, without git's words (the web's components/notes/github.tsx): connect, save this
+// folder, open a repository. The work is a command in the note's terminal, so it is seen there and the
+// Assistant can go on from it.
+
+/** The note's machines, for a save the Assistant asked for in its answer. */
+val LocalMachines = staticCompositionLocalOf<Machines?> { null }
+
+/** Connecting: one tap where it is set up, or a token pasted. */
+@Composable
+internal fun ConnectGitHub(status: GitHubStatus, onChange: (GitHubStatus) -> Unit) {
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var pasting by remember { mutableStateOf(!status.signIn) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun act(work: suspend () -> Unit) {
+        busy = true; problem = null
+        scope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load") } finally { busy = false } }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (status.signIn) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            FilledBtn("Connect GitHub", { act { Connections.start(context, Connections.Provider.GitHub) } }, enabled = !busy, small = true)
+            if (!pasting) TextBtn("Use a token instead", { pasting = true })
+        }
+        if (pasting) {
+            Muted("Make a token on GitHub with “repo” ticked, and paste it here. It is kept encrypted and never shown again.")
+            TextBtn("Make a token on GitHub", { uri.openUri("https://github.com/settings/tokens/new?scopes=repo&description=Pervestiga") }, underline = true)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UnderlineField(token, { token = it }, "ghp_…", Modifier.weight(1f), password = true)
+                FilledBtn("Connect", { act { onChange(GitHub.token(token)); token = "" } }, enabled = !busy && token.isNotBlank(), variant = ButtonVariant.Neutral, small = true)
+            }
+        }
+        problem?.let { Notice(it, onDismiss = { problem = null }) }
+    }
+}
+
+/** Runs a command to its end: whether it worked, and the last thing it printed. */
+private suspend fun toEnd(m: Machine, command: String, onLine: (String) -> Unit): Pair<Boolean, String> {
+    var r = m.run(command, 5.0)
+    val out = StringBuilder(r.text)
+    fun last() = plainOutput(out.toString()).trim().substringAfterLast('\n').trim()
+    while (r.done == null) {
+        onLine(last())
+        r = m.poll(r.job, r.at, 5.0)
+        out.append(r.text)
+    }
+    return (r.done?.exit == 0) to last()
+}
+
+/** The connection, read once and again when it changes. */
+@Composable
+private fun rememberGitHub(): Hub {
+    val version by Connections.version.collectAsState()
+    val hub = remember { Hub() }
+    LaunchedEffect(version) { try { hub.status = GitHub.status() } catch (e: CancellationException) { throw e } catch (e: Exception) { hub.problem = Accounts.message(e, "load") } }
+    return hub
+}
+
+internal class Hub {
+    var status by mutableStateOf<GitHubStatus?>(null)
+    var problem by mutableStateOf<String?>(null)
+}
+
+/** One folder to one repository. [folder] "" is the note's own; [phone]: on this phone's Linux. */
+@Composable
+internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: String, asked: String, message: String, onDone: () -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    val status = hub.status
+    var problem by hub::problem
+    var repo by remember(asked) { mutableStateOf(asked) }
+    var private by remember { mutableStateOf(true) }
+    var doing by remember { mutableStateOf<String?>(null) }
+    var saved by remember(folder) { mutableStateOf<GitHubRepo?>(null) }
+    saved?.let { r ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Ended(true)
+            Text("Saved to", style = Type.sm, color = t.muted)
+            TextBtn(r.repo, { uri.openUri(r.url) }, underline = true)
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (status == null) { if (problem == null) Arc() }
+        else if (!status.connected) ConnectGitHub(status) { hub.status = it }
+        else {
+            val name = repoName(repo) ?: repoName("${status.login}/${repoSlug(repo)}")
+            val known = name != null && name.lowercase() in status.repos
+            Text("Repository", style = Type.sm, color = t.muted)
+            UnderlineField(repo, { repo = it }, "my-project", Modifier.fillMaxWidth())
+            if (!known) Row(Modifier.plainClick { if (doing == null) private = !private }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(private, { private = it }, enabled = doing == null, colors = CheckboxDefaults.colors(checkedColor = t.fg, uncheckedColor = t.faint, checkmarkColor = t.bg))
+                Muted("If it’s new, only I can see it")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledBtn("Save to GitHub", {
+                    if (name != null) {
+                        problem = null; doing = "Asking GitHub…"
+                        scope.launch {
+                            try {
+                                val r = GitHub.save(name, private)
+                                doing = "Saving…"
+                                // The connected folders are seen inside the note's own, and aren't part of it.
+                                val skip = if (phone && folder.isEmpty()) PhoneStore.folders().map { it.name } else emptyList()
+                                val (ok, last) = toEnd(machine, saveCommand(folder, r.repo, message, install = phone, skip = skip)) { doing = it.ifEmpty { "Saving…" } }
+                                if (ok) saved = r else problem = last.ifEmpty { "It wasn’t saved. The terminal says why." }
+                                onDone()
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } finally { doing = null }
+                        }
+                    }
+                }, enabled = doing == null && repo.isNotBlank(), small = true, loading = doing != null)
+                Text(doing ?: name.orEmpty(), Modifier.weight(1f), style = Type.sm, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!known && doing == null) Text("The Assistant can save there from then on.", style = Type.xs, color = t.faint)
+        }
+        problem?.let { Notice(it, onDismiss = { problem = null }) }
+    }
+}
+
+/** The user's repositories, to work on one here. */
+@Composable
+private fun OpenRepository(machine: Machine, phone: Boolean, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var repos by remember { mutableStateOf<List<String>?>(null) }
+    var q by remember { mutableStateOf("") }
+    var doing by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { repos = try { GitHub.repos() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load"); emptyList() } }
+    fun open(repo: String) {
+        doing = repo; problem = null
+        scope.launch {
+            try {
+                val (ok, last) = toEnd(machine, openCommand(repo, install = phone)) {}
+                if (ok) onDone() else problem = last.ifEmpty { "It wasn’t opened. The terminal says why." }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } finally { doing = null }
+        }
+    }
+    Column {
+        UnderlineField(q, { q = it }, "Find one, or paste a link", Modifier.fillMaxWidth())
+        if (repos == null) Arc(modifier = Modifier.padding(top = 12.dp))
+        val shown = repos.orEmpty().filter { q.trim().lowercase() in it.lowercase() }.take(5)
+        (listOfNotNull(repoName(q)?.takeIf { it !in shown }) + shown).forEach { r ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).bottomLine(t.line).plainClick { if (doing == null) open(r) }, verticalAlignment = Alignment.CenterVertically) {
+                Text(r, Modifier.weight(1f), style = Type.code, color = if (doing == null || doing == r) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (doing == r) Arc(t.run, 14.dp)
+            }
+        }
+        problem?.let { Notice(it, Modifier.padding(top = 8.dp), onDismiss = { problem = null }) }
+    }
+}
+
+/** The terminal's GitHub part, above where commands are typed. [cwd]: the folder the shell is in; [title]: the note's. */
+@Composable
+internal fun GitHubPart(machine: Machine, phone: Boolean, cwd: String, title: String, onDone: () -> Unit, onClose: () -> Unit) {
+    var opening by remember { mutableStateOf(false) }
+    val hub = rememberGitHub()
+    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
+    val home = if (phone) "/work" else Regex("^/lab/work/[^/]+").find(cwd)?.value ?: cwd
+    val here = cwd.trimEnd('/').removePrefix(home).trim('/')
+    var folder by remember { mutableStateOf(if (here.isEmpty()) "" else cwd.trimEnd('/')) }
+    LaunchedEffect(phone) {
+        if (phone) folders = PhoneStore.folders().map { it.name }
+        // The user's own folder is what they most likely mean; the note's holds only what was made in the terminal.
+        if (here.isEmpty()) folders.firstOrNull()?.let { folder = "$home/$it" }
+    }
+    val choices = (listOf("" to "This note’s files") + folders.map { "$home/$it" to it } + listOfNotNull((cwd.trimEnd('/') to here.substringAfterLast('/')).takeIf { here.isNotEmpty() && here !in folders })).distinct()
+    Column(Modifier.fillMaxWidth().topLine(t.line).padding(top = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (opening) "Open a repository here" else "Save to GitHub", Modifier.weight(1f), style = Type.sm, color = t.fg)
+            if (hub.status?.connected == true) TextBtn(if (opening) "Save instead" else "Open a repository", { opening = !opening })
+            TextBtn("Close", onClose)
+        }
+        if (opening) OpenRepository(machine, phone) { onDone(); onClose() }
+        else {
+            if (choices.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) { Segmented(choices, folder, { folder = it }, name = { "Save $it" }) }
+            key(folder) { SaveToGitHub(hub, machine, phone, folder, repoSlug(if (folder.isEmpty()) title else folder.substringAfterLast('/')), "Saved from Pervestiga", onDone) }
+        }
+    }
+}
+
+/** What the Assistant asked to save (save_to_github), in its answer. */
+@Composable
+internal fun AskedToSave(folder: String, repo: String, message: String, where: String) {
+    val all = LocalMachines.current
+    val place = where.ifEmpty { if (all?.cloud != null) Machines.CLOUD else Machines.PHONE }
+    val machine = all?.at(place)
+    if (machine == null) Muted("That computer isn’t used in this note now. Choose where the Assistant works in its menu.")
+    else SaveToGitHub(rememberGitHub(), machine, place == Machines.PHONE, folder, repo, message)
+}
+
+/** Settings → Connections: the connection, and the repositories Pervestiga may save to. */
+@Composable
+internal fun GitHubRow(row: @Composable (status: String, action: @Composable () -> Unit, details: @Composable () -> Unit) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var said by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val message by Connections.message.collectAsState()
+    LaunchedEffect(message) { message?.let { said = it; Connections.consumeMessage() } }
+    val hub = rememberGitHub()
+    val status = hub.status
+    LaunchedEffect(hub.problem) { hub.problem?.let { said = it; hub.problem = null } }
+    fun act(done: String, work: suspend () -> GitHubStatus) {
+        busy = true
+        scope.launch { try { hub.status = work(); said = done } catch (e: CancellationException) { throw e } catch (e: Exception) { said = Accounts.message(e, "load") } finally { busy = false } }
+    }
+    row(
+        if (status == null) (if (said == null) "…" else "Not reachable") else if (status.connected) "Connected as @${status.login}" else "Not connected",
+        { if (status?.connected == true) TextBtn("Disconnect", { act("GitHub disconnected. What you saved there stays.") { GitHub.disconnect() } }, enabled = !busy) },
+        {
+            if (status != null && !status.connected) ConnectGitHub(status) { hub.status = it; said = "GitHub connected." }
+            status?.repos?.forEach { r ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(r, Modifier.weight(1f), style = Type.code, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextBtn("Stop saving here", { act("Pervestiga can’t save to $r any more.") { GitHub.disallow(r) } }, enabled = !busy)
+                }
+            }
+        },
+    )
+    said?.let { Text(it, Modifier.padding(vertical = 10.dp), style = Type.sm, color = t.fg) }
+}

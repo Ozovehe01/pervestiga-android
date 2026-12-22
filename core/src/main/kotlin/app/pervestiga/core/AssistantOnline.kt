@@ -298,6 +298,11 @@ data class KeptDetail(
     val output: String? = null,
     val exit: Int? = null,
     val cwd: String? = null,
+    /** "github": the folder asked to be saved, to which repository, what the save holds, and the computer it is on. */
+    val folder: String? = null,
+    val repo: String? = null,
+    val message: String? = null,
+    val where: String? = null,
 )
 
 @Serializable

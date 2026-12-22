@@ -276,7 +276,7 @@ fun AssistantSheet(
                     }
                 }
             }
-            if (terminal) Terminal(remember(place) { agent.note.machines }, agent.working)
+            if (terminal) Terminal(remember(place) { agent.note.machines }, agent.working) { agent.note.read().first }
             else Ask(history, language, onInsertCode, agent)
             Gap(8.dp)
         }
@@ -365,7 +365,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     val thread = rememberScrollState()
     val latest = agent.items.lastOrNull()?.state
     LaunchedEffect(history.turns.size, agent.items.size, latest?.steps?.size, latest is AgentState.Working) { thread.animateScrollTo(thread.maxValue) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }, LocalMachines provides agent.note.machines) {
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(thread), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (emptyThread) {
             Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,0 +1,200 @@
+{
+  "names": [
+    {
+      "n": "ada/notes",
+      "repo": "ada/notes",
+      "slug": "ada-notes"
+    },
+    {
+      "n": "https://github.com/ada/notes.git",
+      "repo": "ada/notes",
+      "slug": "https-github.com-ada-notes"
+    },
+    {
+      "n": "git@github.com:ada/notes.git",
+      "repo": "ada/notes",
+      "slug": "git-github.com-ada-notes"
+    },
+    {
+      "n": " github.com/ada/notes/ ",
+      "repo": "ada/notes",
+      "slug": "github.com-ada-notes"
+    },
+    {
+      "n": "notes",
+      "repo": null,
+      "slug": "notes"
+    },
+    {
+      "n": "ada/..",
+      "repo": null,
+      "slug": "ada"
+    },
+    {
+      "n": "ada/no tes",
+      "repo": null,
+      "slug": "ada-no-tes"
+    },
+    {
+      "n": "ada/$(id)",
+      "repo": null,
+      "slug": "ada-id"
+    },
+    {
+      "n": "https://evil.com/ada/notes",
+      "repo": null,
+      "slug": "https-evil.com-ada-notes"
+    },
+    {
+      "n": "My Thesis (final)",
+      "repo": null,
+      "slug": "My-Thesis-final"
+    },
+    {
+      "n": "Étude nº 2",
+      "repo": null,
+      "slug": "Etude-no-2"
+    },
+    {
+      "n": "数据",
+      "repo": null,
+      "slug": "my-project"
+    },
+    {
+      "n": "..x.git",
+      "repo": null,
+      "slug": "x"
+    },
+    {
+      "n": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": null,
+      "slug": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "asks": [
+    {
+      "method": "GET",
+      "path": "/ada/notes.git/info/refs",
+      "service": "git-upload-pack",
+      "is": {
+        "repo": "ada/notes",
+        "to": "https://github.com/ada/notes.git/info/refs?service=git-upload-pack",
+        "writes": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "ada/notes/info/refs",
+      "service": "git-receive-pack",
+      "is": {
+        "repo": "ada/notes",
+        "to": "https://github.com/ada/notes.git/info/refs?service=git-receive-pack",
+        "writes": true
+      }
+    },
+    {
+      "method": "POST",
+      "path": "ada/notes.git/git-receive-pack",
+      "service": null,
+      "is": {
+        "repo": "ada/notes",
+        "to": "https://github.com/ada/notes.git/git-receive-pack",
+        "writes": true
+      }
+    },
+    {
+      "method": "POST",
+      "path": "ada/notes.git/git-upload-pack",
+      "service": null,
+      "is": {
+        "repo": "ada/notes",
+        "to": "https://github.com/ada/notes.git/git-upload-pack",
+        "writes": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "ada/notes/info/refs",
+      "service": null,
+      "is": null
+    },
+    {
+      "method": "GET",
+      "path": "ada/notes/git-receive-pack",
+      "service": null,
+      "is": null
+    },
+    {
+      "method": "POST",
+      "path": "../../git-receive-pack",
+      "service": null,
+      "is": null
+    },
+    {
+      "method": "GET",
+      "path": "ada/notes/settings",
+      "service": null,
+      "is": null
+    }
+  ],
+  "notAllowed": "The user hasn't said Pervestiga may save to ada/notes. Ask them with save_to_github, or Save to GitHub in the terminal.",
+  "config": "# Kept by Pervestiga.\n[init]\n\tdefaultBranch = main\n[safe]\n\tdirectory = *\n[advice]\n\tdetachedHead = false\n[url \"http://127.0.0.1:1/s/\"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = git@github.com:\n\tinsteadOf = ssh://git@github.com/\n[user]\n\tname = Ada\n\temail = 7+Ada@users.noreply.github.com\n",
+  "saves": [
+    {
+      "folder": "",
+      "repo": "ada/notes",
+      "message": "First",
+      "command": "# Save to GitHub: ada/notes\ncd \"$PV_WORKDIR\" || exit 1\n[ -e .git ] || git init -q || exit 1\ngit remote set-url origin https://github.com/ada/notes.git 2>/dev/null || git remote add origin https://github.com/ada/notes.git || exit 1\nmkdir -p .git/info\nprintf '%s\\n' 'node_modules/' '.venv/' 'venv/' '__pycache__/' '.cache/' '.next/' '.gradle/' '.ipynb_checkpoints/' '.DS_Store' 'Thumbs.db' '.env' '.env.*' '!.env.example' '*.pem' '*.key' '*.p12' '*.keystore' 'id_rsa*' 'id_ed25519*' > .git/info/exclude\nfind . -path ./.git -prune -o -type f -size +99999k -print | sed 's|^\\.||' | tee -a .git/info/exclude | sed 's|^/|Too large for GitHub, left out: |'\nbranch=$(git ls-remote --symref origin HEAD | sed -n 's|^ref: refs/heads/\\(.*\\)[[:space:]]HEAD$|\\1|p')\nhere=$(git symbolic-ref -q --short HEAD || echo main)\nif [ -n \"$branch\" ]; then\n  git fetch -q origin \"$branch\" || exit 1\n  if ! git rev-parse -q --verify HEAD >/dev/null; then\n    git symbolic-ref HEAD \"refs/heads/$branch\" && git update-ref \"refs/heads/$branch\" FETCH_HEAD && git reset -q && git ls-files -d -z | xargs -0 -r git checkout -q --\n    here=$branch\n  fi\nfi\nwas=$(git rev-parse -q --verify HEAD)\ngit add -A || exit 1\ngit diff --cached --quiet && git rev-parse -q --verify HEAD >/dev/null || git commit -q -m 'First' || exit 1\nif [ -n \"$branch\" ] && [ \"$here\" = \"$branch\" ] && ! git merge-base --is-ancestor FETCH_HEAD HEAD; then\n  git merge -q --no-edit FETCH_HEAD || { git merge --abort 2>/dev/null; echo \"The same lines were changed on GitHub and here, so nothing was sent. Ask the Assistant to bring them together.\"; exit 1; }\nfi\nif ! said=$(git push -q -u origin \"HEAD:refs/heads/$here\" 2>&1); then\n  echo \"$said\"\n  case \"$said\" in *\"HTTP 413\"*) if [ -n \"$was\" ]; then git reset -q --soft \"$was\"; else git update-ref -d HEAD; fi; echo \"There is more than 4 MB to send, too much for the cloud at once, so nothing was saved. Take large files out of the folder, or save it from the phone.\";; esac\n  exit 1\nfi\ngit log --oneline -1\necho \"Saved to github.com/ada/notes\"",
+      "shown": "Save to GitHub: ada/notes"
+    },
+    {
+      "folder": "/work/Ada's \"x\"",
+      "repo": "ada/n.o-t_es",
+      "message": "It's $HOME `id` \\ done",
+      "install": true,
+      "skip": [
+        "Thesis",
+        "a b*[c]!#\\d"
+      ],
+      "command": "# Save to GitHub: ada/n.o-t_es\ncd '/work/Ada'\\''s \"x\"' || exit 1\ncommand -v git >/dev/null || apk add --no-progress git || exit 1\n[ -e .git ] || git init -q || exit 1\ngit remote set-url origin https://github.com/ada/n.o-t_es.git 2>/dev/null || git remote add origin https://github.com/ada/n.o-t_es.git || exit 1\nmkdir -p .git/info\nprintf '%s\\n' 'node_modules/' '.venv/' 'venv/' '__pycache__/' '.cache/' '.next/' '.gradle/' '.ipynb_checkpoints/' '.DS_Store' 'Thumbs.db' '.env' '.env.*' '!.env.example' '*.pem' '*.key' '*.p12' '*.keystore' 'id_rsa*' 'id_ed25519*' '/Thesis/' '/a\\ b\\*\\[c\\]\\!\\#\\\\d/' > .git/info/exclude\nfind . -path ./.git -prune -o -type f -size +99999k -print | sed 's|^\\.||' | tee -a .git/info/exclude | sed 's|^/|Too large for GitHub, left out: |'\nbranch=$(git ls-remote --symref origin HEAD | sed -n 's|^ref: refs/heads/\\(.*\\)[[:space:]]HEAD$|\\1|p')\nhere=$(git symbolic-ref -q --short HEAD || echo main)\nif [ -n \"$branch\" ]; then\n  git fetch -q origin \"$branch\" || exit 1\n  if ! git rev-parse -q --verify HEAD >/dev/null; then\n    git symbolic-ref HEAD \"refs/heads/$branch\" && git update-ref \"refs/heads/$branch\" FETCH_HEAD && git reset -q && git ls-files -d -z | xargs -0 -r git checkout -q --\n    here=$branch\n  fi\nfi\nwas=$(git rev-parse -q --verify HEAD)\ngit add -A || exit 1\ngit diff --cached --quiet && git rev-parse -q --verify HEAD >/dev/null || git commit -q -m 'It'\\''s $HOME `id` \\ done' || exit 1\nif [ -n \"$branch\" ] && [ \"$here\" = \"$branch\" ] && ! git merge-base --is-ancestor FETCH_HEAD HEAD; then\n  git merge -q --no-edit FETCH_HEAD || { git merge --abort 2>/dev/null; echo \"The same lines were changed on GitHub and here, so nothing was sent. Ask the Assistant to bring them together.\"; exit 1; }\nfi\nif ! said=$(git push -q -u origin \"HEAD:refs/heads/$here\" 2>&1); then\n  echo \"$said\"\n  case \"$said\" in *\"HTTP 413\"*) if [ -n \"$was\" ]; then git reset -q --soft \"$was\"; else git update-ref -d HEAD; fi; echo \"There is more than 4 MB to send, too much for the cloud at once, so nothing was saved. Take large files out of the folder, or save it from the phone.\";; esac\n  exit 1\nfi\ngit log --oneline -1\necho \"Saved to github.com/ada/n.o-t_es\"",
+      "shown": "Save to GitHub: ada/n.o-t_es"
+    }
+  ],
+  "opened": "# Open from GitHub: ada/notes\ncommand -v git >/dev/null || apk add --no-progress git || exit 1\ncd \"$PV_WORKDIR\" && git clone https://github.com/ada/notes.git && cd 'notes' && ls",
+  "calls": [
+    {
+      "call": {
+        "tool": "save_to_github",
+        "folder": "",
+        "repo": "Sleep study",
+        "message": ""
+      },
+      "result": "Asked the user to save the note's folder to GitHub as Sleep-study. Nothing is sent until they tap Save to GitHub: finish now, and don't say it was saved.",
+      "text": "Asked to save to GitHub as Sleep-study",
+      "detail": {
+        "kind": "github",
+        "folder": "",
+        "repo": "Sleep-study",
+        "message": "Saved from Pervestiga"
+      }
+    },
+    {
+      "call": {
+        "tool": "save_to_github",
+        "where": "phone",
+        "folder": "/work/Thesis",
+        "repo": "ada/thesis",
+        "message": "Chapter two"
+      },
+      "result": "Asked the user to save /work/Thesis to GitHub as ada/thesis. Nothing is sent until they tap Save to GitHub: finish now, and don't say it was saved.",
+      "text": "Asked to save to GitHub as ada/thesis",
+      "detail": {
+        "kind": "github",
+        "folder": "/work/Thesis",
+        "repo": "ada/thesis",
+        "message": "Chapter two",
+        "where": "phone"
+      }
+    }
+  ]
+}

@@ -322,6 +322,7 @@ fun Finished(
         if (answer.isNotEmpty()) AnswerWithReferee(answer)
         // A folder it needs: the button is with the answer that asks for it, not folded away with the steps.
         if (!open) actions.lastOrNull { it.detail?.kind == "connect_folder" }?.let { ConnectFolderCard(it.detail!!.text) }
+        if (!open) actions.lastOrNull { it.detail?.kind == "github" }?.let { SaveCard(it.detail!!) }
         extra()
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (answer.isNotEmpty()) IconTap(Icons.Copy, "Copy") { onCopy(answer) }
@@ -382,6 +383,7 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
         if (d?.kind == "proposal") ProposalCard(app.pervestiga.core.NoteProposal(d.noteId, d.title, d.after, d.text))
         else if (d?.kind == "delete_data") DeleteDataCard(d.text, d.size)
         else if (d?.kind == "connect_folder") ConnectFolderCard(d.text)
+        else if (d?.kind == "github") SaveCard(d)
         else if (open && d?.kind == "terminal") Box(Modifier.padding(top = 4.dp, bottom = 8.dp)) {
             TerminalBlock(d.command.orEmpty(), d.text, d.exit?.takeIf { it != 0 }?.let { "failed ($it)" }.orEmpty())
         }
@@ -414,7 +416,7 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
 }
 
 /** Details shown as a card with a button, not opened from the row. */
-private val CARDS = setOf("proposal", "delete_data", "connect_folder")
+private val CARDS = setOf("proposal", "delete_data", "connect_folder", "github")
 
 /** What the Assistant's asks share (the web's AskCard): a line down the side, what it asks, and the buttons. */
 @Composable
@@ -528,6 +530,13 @@ private fun ConnectFolderCard(why: String) {
         },
     )
 }
+
+/** A folder the Assistant asks to save to GitHub: only the user's tap saves it. */
+@Composable
+private fun SaveCard(d: app.pervestiga.core.ActionDetail) = AskCard(
+    label = "Save to GitHub", icon = Icons.Send, title = "The Assistant asks to save to GitHub",
+    body = { AskedToSave(d.text, d.repo, d.title, d.where) }, actions = {},
+)
 
 /** How a change proposed to another note is applied on the user's tap: "applied", or "already" when that note holds it. Provided by the note screen. */
 val LocalApplyProposal = androidx.compose.runtime.staticCompositionLocalOf<(suspend (app.pervestiga.core.NoteProposal) -> String)?> { null }

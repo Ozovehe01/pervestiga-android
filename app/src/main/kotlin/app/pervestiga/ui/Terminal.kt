@@ -58,6 +58,7 @@ import app.pervestiga.core.JobEnd
 import app.pervestiga.core.Machine
 import app.pervestiga.core.Machines
 import app.pervestiga.core.TerminalJob
+import app.pervestiga.core.commandShown
 import app.pervestiga.core.plainOutput
 import app.pervestiga.core.shortFolder
 import app.pervestiga.data.Accounts
@@ -84,7 +85,7 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
     Column(Modifier.fillMaxWidth().leftLine(t.line).padding(start = 12.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                buildAnnotatedString { withStyle(SpanStyle(color = faint)) { append("$ ") }; append(command) },
+                buildAnnotatedString { withStyle(SpanStyle(color = faint)) { append("$ ") }; append(commandShown(command)) },
                 Modifier.weight(1f), style = Type.code, color = t.fg,
             )
             if (live) Arc(t.run, 14.dp, Modifier.padding(top = 2.dp))
@@ -113,7 +114,7 @@ private val KEYS = listOf("/", "-", "|", ">", "*", "~", "\"", "$", "&&")
 
 /** The user's own terminal, on the note's machine. [busy]: the Assistant is working, so it may be typing here too. */
 @Composable
-fun ColumnScope.Terminal(machines: Machines, busy: Boolean) {
+fun ColumnScope.Terminal(machines: Machines, busy: Boolean, title: suspend () -> String = { "" }) {
     val both = machines.phone != null && machines.cloud != null
     var place by remember { mutableStateOf(if (machines.phone != null) Machines.PHONE else Machines.CLOUD) }
     if (machines.at(place) == null) place = if (machines.phone != null) Machines.PHONE else Machines.CLOUD
@@ -121,11 +122,13 @@ fun ColumnScope.Terminal(machines: Machines, busy: Boolean) {
     if (both) Row(Modifier.fillMaxWidth()) {
         Segmented(listOf(Machines.PHONE to "This phone", Machines.CLOUD to "Cloud"), place, { place = it }, name = { "Terminal: $it" })
     }
-    key(place) { Shell(machine, place, busy) }
+    key(place) { Shell(machine, place, busy, title) }
 }
 
 @Composable
-private fun ColumnScope.Shell(machine: Machine, place: String, busy: Boolean) {
+private fun ColumnScope.Shell(machine: Machine, place: String, busy: Boolean, title: suspend () -> String) {
+    /** The GitHub part is open, with the note's title. */
+    var github by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var jobs by remember { mutableStateOf<List<TerminalJob>?>(null) }
@@ -213,6 +216,8 @@ private fun ColumnScope.Shell(machine: Machine, place: String, busy: Boolean) {
         }
     } }
     problem?.let { Notice(it, onDismiss = { problem = null }) }
+    github?.let { GitHubPart(machine, place == Machines.PHONE, cwd, it, { scope.launch { look() } }, { github = null }) }
+        ?: TextBtn("GitHub", { scope.launch { github = runCatching { title() }.getOrDefault("") } })
     if (input.text.isNotEmpty() || typed.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         if (typed.isNotEmpty()) TermKey("↑", "The command before") { recall(1) }
         if (at >= 0) TermKey("↓", "The command after") { recall(-1) }
