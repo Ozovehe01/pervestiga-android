@@ -99,7 +99,8 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         Text(label, style = Type.sm.copy(fontWeight = FontWeight.Medium), color = t.fg)
-                        Text(text, style = Type.xs, color = t.muted)
+                        // Only the chosen one is explained, so what it costs shows without scrolling.
+                        if (on) Text(text, style = Type.xs, color = t.muted)
                     }
                 }
                 if (place.kind == PlaceKind.Gpu) {
@@ -124,18 +125,17 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
                     }
                 }
                 came?.let { Text(it, style = Type.xs, color = t.fg) }
-                if (plan?.offer == "hf-jobs") Notice(
-                    "Hugging Face opens so you can let Pervestiga start runs there. Your code never gets this permission, and the Assistant can’t start these runs.",
-                    actions = listOf(NoticeAction("Allow on Hugging Face") {
-                        came = null; asked = true
-                        if (next != code) onChange(next)
-                        scope.launch { Connections.start(context, Connections.Provider.HfJobs) }
-                    }),
-                    error = false,
-                )
+                if (plan?.offer == "hf-jobs") Text("Allowing it opens Hugging Face, then brings you back. Your code never gets this permission, and the Assistant can’t start these runs.", style = Type.xs, color = t.muted)
             }
         },
-        confirmButton = { TextBtn("Done", { if (next != code) onChange(next); onClose() }, strong = true) },
+        confirmButton = {
+            if (plan?.offer == "hf-jobs") TextBtn("Allow on Hugging Face", {
+                came = null; asked = true
+                if (next != code) onChange(next)
+                scope.launch { Connections.start(context, Connections.Provider.HfJobs) }
+            }, strong = true)
+            else TextBtn("Done", { if (next != code) onChange(next); onClose() }, strong = true)
+        },
         dismissButton = { TextBtn("Cancel", onClose) },
     )
 }
