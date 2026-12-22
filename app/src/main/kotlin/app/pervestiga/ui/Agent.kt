@@ -522,7 +522,7 @@ private fun ConnectFolderCard(why: String) {
         label = "Choose a folder on this phone", icon = Icons.Folder, title = "The Assistant asks for a folder on this phone",
         body = {
             if (why.isNotEmpty()) Text(why, style = Type.sm, color = t.fg)
-            Text("It can read, create and change files in the folder you choose, and nowhere else. It never deletes files. Undo puts changes back.", style = Type.xs, color = t.muted)
+            Text("It can read, create and change files in the folder you choose, and nowhere else. Undo puts back what it changed.", style = Type.xs, color = t.muted)
         },
         actions = {
             AskButton("Choose a folder", filled = true, icon = Icons.Folder) { problem = null; folder() }

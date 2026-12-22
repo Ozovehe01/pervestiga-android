@@ -210,7 +210,7 @@ private fun PhoneFolders() {
     val connect = rememberFolderConnector({ problem = it }) { problem = null }
     Column(Modifier.padding(top = 40.dp)) {
         Eyebrow("Phone files")
-        Muted("Choose a folder on this phone and the Assistant can read, create and change the files in it, and cells can open them. It can’t see any other folder, and it never deletes files.", Modifier.padding(top = 4.dp))
+        Muted("Choose a folder on this phone and the Assistant can read, create and change the files in it, and cells can open them. It can’t see any other folder, and Undo puts back what it changed.", Modifier.padding(top = 4.dp))
         if (folders.isNotEmpty()) Column(Modifier.padding(top = 10.dp).fillMaxWidth().card()) {
             folders.forEachIndexed { i, f ->
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

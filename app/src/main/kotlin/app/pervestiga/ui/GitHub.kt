@@ -41,6 +41,7 @@ import app.pervestiga.data.Accounts
 import app.pervestiga.data.Connections
 import app.pervestiga.data.GitHub
 import app.pervestiga.data.PhoneStore
+import app.pervestiga.data.WorkPlace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -49,7 +50,7 @@ import kotlinx.coroutines.launch
 // Assistant can go on from it.
 
 /** The note's machines, for a save the Assistant asked for in its answer. */
-val LocalMachines = staticCompositionLocalOf<Machines?> { null }
+val LocalMachines = staticCompositionLocalOf<() -> Machines?> { { null } }
 
 /** Connecting: one tap where it is set up, or a token pasted. */
 @Composable
@@ -229,7 +230,9 @@ internal fun GitHubPart(machine: Machine, phone: Boolean, cwd: String, title: St
 /** What the Assistant asked to save (save_to_github), in its answer. */
 @Composable
 internal fun AskedToSave(folder: String, repo: String, message: String, where: String) {
-    val all = LocalMachines.current
+    val machines = LocalMachines.current
+    val chosen by WorkPlace.current.collectAsState()
+    val all = remember(chosen) { machines() }
     val place = where.ifEmpty { if (all?.cloud != null) Machines.CLOUD else Machines.PHONE }
     val machine = all?.at(place)
     if (machine == null) Muted("That computer isn’t used in this note now. Choose where the Assistant works in its menu.")
