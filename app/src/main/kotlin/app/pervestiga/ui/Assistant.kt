@@ -449,7 +449,7 @@ private fun joinSpoken(before: String, heard: String) = listOf(before.trimEnd(),
 internal fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit, working: Boolean, mic: MicState, start: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().background(t.raise, Cut2xl).border(1.dp, t.line, Cut2xl).padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
         val seconds = mic.seconds
-        PromptField(value, onChange, if (seconds != null) "Listening…" else if (working) "Add something, or change its course" else "Ask about this note, or say what to do", readOnly = seconds != null, onSend = onSend)
+        PromptField(value, onChange, if (seconds != null) (if (mic.on) "Listening…" else "Starting the microphone…") else if (working) "Add something, or change its course" else "Ask about this note, or say what to do", readOnly = seconds != null, onSend = onSend)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (seconds != null) {
                 RoundBtn(Icons.X, "Cancel", ButtonVariant.Neutral, onClick = mic.cancel)
@@ -507,6 +507,8 @@ private fun VoiceBars(mic: MicState, modifier: Modifier) {
 internal class MicState {
     /** How long it has listened; null when it isn't. */
     var seconds by mutableStateOf<Int?>(null)
+    /** The phone is really listening: until it says so, it is only starting. */
+    var on by mutableStateOf(false)
     /** The words so far, while it listens. */
     var heard by mutableStateOf<String?>(null)
     var problem by mutableStateOf<String?>(null)
@@ -528,7 +530,7 @@ private fun rememberMic(onHeard: (String) -> Unit): MicState {
     val deliver by androidx.compose.runtime.rememberUpdatedState(onHeard)
     val mic = remember { MicState() }
     val speech = remember {
-        app.pervestiga.voice.Speech(context, onHeard = { mic.heard = it }, onLevel = { mic.level = maxOf(mic.level, it) }) { text, why ->
+        app.pervestiga.voice.Speech(context, onHeard = { mic.heard = it }, onLevel = { mic.level = maxOf(mic.level, it) }, onReady = { mic.on = true }) { text, why ->
             mic.seconds = null
             mic.heard = null
             if (why != null) mic.problem = why else deliver(text)
@@ -540,11 +542,12 @@ private fun rememberMic(onHeard: (String) -> Unit): MicState {
             kotlinx.coroutines.delay(1000)
             val s = mic.seconds ?: break
             if (s + 1 >= VoiceLimits.MAX_SECONDS) { speech.finish(); break }
-            mic.seconds = s + 1
+            if (mic.on) mic.seconds = s + 1
         }
     }
     fun begin() {
         mic.level = 0f
+        mic.on = false
         mic.problem = speech.start()
         if (mic.problem == null) { mic.seconds = 0; mic.heard = "" }
     }

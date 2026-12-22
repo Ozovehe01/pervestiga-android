@@ -15,11 +15,19 @@ import java.util.Locale
  * [finish] stops listening and hands them over ([onDone]), [cancel] throws them away. It also ends by
  * itself when the phone stops hearing speech. The microphone is on only while listening. The phone's
  * speech service does the work (Google's on most phones; on the phone itself when the service can).
+ * It always ends: a service that doesn't start, or doesn't answer when it is stopped, is given up on.
  * Use from the main thread.
  */
-class Speech(private val context: Context, private val onHeard: (String) -> Unit, private val onLevel: (Float) -> Unit = {}, private val onDone: (text: String, problem: String?) -> Unit) {
+class Speech(private val context: Context, private val onHeard: (String) -> Unit, private val onLevel: (Float) -> Unit = {}, private val onReady: () -> Unit = {}, private val onDone: (text: String, problem: String?) -> Unit) {
     private var recognizer: SpeechRecognizer? = null
     private var heard = ""
+    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Given up on, said as [why], unless it answers within [ms]. */
+    private fun giveUp(ms: Long, why: String?) {
+        clock.removeCallbacksAndMessages(null)
+        clock.postDelayed({ recognizer?.cancel(); end(heard, why) }, ms)
+    }
 
     val listening get() = recognizer != null
 
@@ -32,7 +40,7 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
             override fun onPartialResults(partial: Bundle) { words(partial)?.let { heard = it; onHeard(it) } }
             override fun onResults(results: Bundle) = end(words(results) ?: heard, null)
             override fun onError(error: Int) = end(heard, problem(error))
-            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onReadyForSpeech(params: Bundle?) { clock.removeCallbacksAndMessages(null); onReady() }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = onLevel(level(rmsdB))
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -40,6 +48,7 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         recognizer = r
+        giveUp(START_MS, NOT_STARTED)
         return try {
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -57,7 +66,10 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
     }
 
     /** Stops listening; what was heard is handed over. */
-    fun finish() { recognizer?.stopListening() }
+    fun finish() {
+        recognizer?.stopListening() ?: return
+        giveUp(END_MS, null)
+    }
 
     /** Stops listening and throws the words away. */
     fun cancel() {
@@ -73,6 +85,7 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
     }
 
     private fun release() {
+        clock.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
     }
@@ -85,6 +98,10 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
 
     companion object {
         const val MIC_DENIED = "Pervestiga can’t use the microphone. Allow it in Settings → Apps → Pervestiga → Permissions, then try again."
+        /** How long the service may take to start, and to answer once it is stopped. */
+        const val START_MS = 8_000L
+        const val END_MS = 5_000L
+        const val NOT_STARTED = "The microphone didn’t start. Try again, or use the microphone on your keyboard."
         const val NO_SPEECH = "Nothing was heard. Tap the microphone and try again."
         const val NEEDS_CONNECTION = "Speech to text needs a connection on this phone. Type your request instead."
         const val NO_LANGUAGE = "Speech to text doesn’t have your phone’s language yet. Type your request instead."
