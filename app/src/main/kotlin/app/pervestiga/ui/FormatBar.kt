@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
@@ -109,7 +108,7 @@ private val SCROLLING = MarkdownFormat.entries.filter { it !in FIXED && it !in S
 @Composable
 private fun BarButton(label: String, checked: Boolean?, enabled: Boolean, onClick: () -> Unit, state: String? = null, content: @Composable () -> Unit) {
     val c = editorColors()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = CutXl
     // 40dp chip, 48dp touch target (Material's minimum interactive size).
     val m = Modifier.padding(horizontal = 4.dp).size(40.dp).semantics {
         contentDescription = label
@@ -147,7 +146,7 @@ private fun FormatButton(f: MarkdownFormat, s: FormatState, onFormat: (MarkdownF
     BarButton(formatLabel(f), checked = lit, enabled = enabled, onClick = { onFormat(f) }, state = state) {
         val g = glyph(f, s)
         if (g != null) Icon(g, contentDescription = null, modifier = Modifier.size(22.dp))
-        else Text(if (s.heading > 0) "H${s.heading}" else "H", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+        else Text(if (s.heading > 0) "H${s.heading}" else "H", style = TextStyle(fontFamily = Type.sans, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
     }
 }
 

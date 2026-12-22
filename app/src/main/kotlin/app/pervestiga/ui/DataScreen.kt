@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -153,7 +152,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
             TextBtn("Add", { act("Downloading…") { WebApi.dataFetch(url.trim()); url = ""; DataLibrary.refresh() } }, enabled = url.isNotBlank() && busy == null)
         }
         busy?.let { Working(it, Modifier.padding(top = 12.dp)) }
-        problem?.let { Notice(it, onDismiss = { problem = null }) }
+        problem?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { problem = null }) }
 
         // Files
         val list = files
@@ -162,9 +161,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
             Eyebrow("Files", Modifier.weight(1f))
             if (list != null) Text("${mb(used)} of ${mb(DATA_QUOTA)} · up to ${mb(DATA_FILE_MAX)} a file", style = Type.xs, color = t.faint)
         }
-        if (list != null) Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).background(t.tint, RoundedCornerShape(2.dp))) {
-            Box(Modifier.fillMaxWidth((used.toFloat() / DATA_QUOTA).coerceIn(0f, 1f)).height(4.dp).background(t.muted, RoundedCornerShape(2.dp)))
-        }
+        if (list != null) Channel((used.toFloat() / DATA_QUOTA), Modifier.padding(top = 8.dp).fillMaxWidth(), color = if (used >= DATA_QUOTA) t.fail else t.fg)
         when {
             list == null -> Working("Loading…", Modifier.padding(top = 12.dp))
             list.isEmpty() -> Muted("No datasets yet. Upload a CSV, Excel, Parquet or any file, paste an address, or search the platforms below. The Assistant saves what it downloads here too.", Modifier.padding(top = 12.dp).fillMaxWidth().card().padding(16.dp))
@@ -228,7 +225,7 @@ private fun PhoneFolders() {
             }
         }
         FilledBtn(if (folders.isEmpty()) "Choose a folder" else "Add another folder", { problem = null; connect() }, Modifier.padding(top = 12.dp), variant = ButtonVariant.Soft, icon = Icons.Folder, small = true)
-        problem?.let { Notice(it, onDismiss = { problem = null }) }
+        problem?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { problem = null }) }
         Muted("Android doesn’t let apps have the whole phone storage or the whole Download folder. Choose a folder inside, or share a file to Pervestiga from any app.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
     }
     letGo?.let { name ->
@@ -290,7 +287,7 @@ private fun DatasetSearch(onAdded: () -> Unit) {
             TextBtn("Search", { search() }, enabled = query.isNotBlank() && !searching)
         }
         if (searching) Working("Searching ${names.size} platforms…", Modifier.padding(top = 12.dp))
-        error?.let { Notice(it, onDismiss = { error = null }) }
+        error?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { error = null }) }
         val all = results
         if (all != null && !searching) {
             if (missed.isNotEmpty()) Muted("${missed.joinToString(", ") { DATA_SOURCES[it] ?: it }} didn’t answer this time; showing the others.", Modifier.padding(top = 10.dp), style = Type.xs, color = t.faint)
@@ -329,7 +326,7 @@ private fun DatasetSearch(onAdded: () -> Unit) {
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label, style = Type.xs, color = if (on) t.bg else t.muted,
-        modifier = Modifier.background(if (on) t.fg else t.tint, RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        modifier = Modifier.background(if (on) t.fg else t.tint, Stud).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }
 

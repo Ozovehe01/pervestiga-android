@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.clickable
@@ -53,6 +51,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.pervestiga.core.ASSIST_SUGGESTIONS
 import app.pervestiga.core.AssistantHistoryLimits
 import app.pervestiga.core.AssistantLimits
@@ -210,7 +209,7 @@ fun AssistantSheet(
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
-    val top = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val top = CutSheet
     Column(
         modifier.fillMaxWidth().height((screenDp * size).dp)
             .shadow(24.dp, top).clip(top).background(t.bg).topLine(t.line)
@@ -231,7 +230,7 @@ fun AssistantSheet(
         ) {
             // Header: Close at top left, title, and ⋮ overflow menu (Assistant memory, Clear conversation).
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(44.dp).clip(CircleShape).plainClick(onClick = onDismiss).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onDismiss).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                     BjIcon(Icons.X, tint = t.muted)
                 }
                 Column(Modifier.weight(1f)) {
@@ -245,7 +244,7 @@ fun AssistantSheet(
                 if (onOpenMemory != null || hasHistory) {
                     Box {
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).plainClick { menuOpen = true }
+                            Modifier.size(44.dp).clip(CutLg).chargeClick { menuOpen = true }
                                 .semantics { contentDescription = "Assistant options" },
                             contentAlignment = Alignment.Center,
                         ) { BjIcon(Icons.More, tint = t.muted) }
@@ -322,7 +321,7 @@ private fun ResizeHandle(onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onTap: 
             .semantics { contentDescription = "Resize the Assistant: drag, or tap for half or full height" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.faint))
+        Box(Modifier.width(36.dp).height(3.dp).background(t.faint))
     }
 }
 
@@ -357,17 +356,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }) {
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(thread), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (emptyThread) {
-            Column(
-                Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("What should we do with this note?", style = Type.xl, color = t.fg)
+            Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("What should we do with this note?", style = Type.xl.copy(fontSize = 28.sp, lineHeight = 31.sp), color = t.fg)
                 Muted("Ask a question, or say what to do. Undo puts everything back.")
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ASSIST_SUGGESTIONS.forEach { label -> Chip(label) { input = label; send(label) } }
-            }
+            Column(Modifier.fillMaxWidth()) { ASSIST_SUGGESTIONS.forEach { label -> Hairline(); Starter(label) { input = label; send(label) } }; Hairline() }
         } else {
             HistoryList(history, language, onInsertCode, onCopy = { clipboard.setText(AnnotatedString(it)) }, hide = agentTurns, agent = agent)
             agent.items.forEach { androidx.compose.runtime.key(it.key) { AgentItemView(it, agent) } }
@@ -380,8 +373,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     val ask = remember(lastAnswer) { lastAnswer?.let { app.pervestiga.core.askIn(it) } }
     var hiddenAsk by remember { mutableStateOf<String?>(null) }
     if (ask != null && !agent.working && hiddenAsk != lastAnswer) AskCard(ask, onPick = { send(app.pervestiga.core.pickText(it)) }, onHide = { hiddenAsk = lastAnswer })
-    // The composer: what to ask on a raised card, with the mic and the actions under it.
-    Column(Modifier.fillMaxWidth().card(radius = 22.dp).padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
+    // The composer: what to ask, with the mic and the actions under it.
+    Column(Modifier.fillMaxWidth().background(t.raise, Cut2xl).border(1.dp, t.line, Cut2xl).padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
         val hearing = heardLive
         if (hearing != null) PromptField(hearing, {}, "Listening… ask, or say what you want done", readOnly = true) {}
         else PromptField(input, { input = it.take(AssistantLimits.MAX_REQUEST_CHARS) }, "Ask about this note, or say what to do") { send(input) }
@@ -492,7 +485,7 @@ private fun HistoryList(history: HistoryState, language: String, onInsertCode: (
                 ) { BjIcon(Icons.Copy, tint = t.faint, size = 14.dp) }
                 Text(
                     turn.request,
-                    Modifier.background(t.tint, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.background(t.tint, CutXl).padding(horizontal = 12.dp, vertical = 8.dp),
                     style = Type.sm, color = t.fg,
                 )
             }
@@ -553,15 +546,17 @@ private fun PromptField(value: String, onChange: (String) -> Unit, placeholder: 
 
 @Composable
 private fun AskCard(ask: app.pervestiga.core.UserAsk, onPick: (app.pervestiga.core.AskOption) -> Unit, onHide: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).card(radius = 16.dp).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Text(ask.question, Modifier.weight(1f), style = Type.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = t.fg)
-            Box(Modifier.size(32.dp).plainClick(onClick = onHide).semantics { contentDescription = "Hide the question" }, contentAlignment = Alignment.Center) { Text("×", style = Type.body, color = t.faint) }
+            Box(Modifier.size(32.dp).plainClick(onClick = onHide).semantics { contentDescription = "Hide the question" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.faint, size = 14.dp) }
         }
         ask.options.forEachIndexed { i, o ->
+            if (i == 0) Gap(8.dp)
+            Hairline()
             Row(
-                Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp).border(1.dp, t.line, RoundedCornerShape(12.dp)).plainClick { onPick(o) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).chargeClick { onPick(o) }.padding(vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("${i + 1}", style = Type.xs.copy(fontFamily = Type.mono), color = t.faint)
                 Column(Modifier.weight(1f)) {
@@ -570,17 +565,16 @@ private fun AskCard(ask: app.pervestiga.core.UserAsk, onPick: (app.pervestiga.co
                 }
             }
         }
+        Hairline()
         Text("Or type your own answer below.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
     }
 }
 
+/** Something to begin with: a row, sent when it is tapped. */
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.heightIn(min = 44.dp).background(t.bg, RoundedCornerShape(22.dp)).border(1.dp, t.line, RoundedCornerShape(22.dp)).plainClick(onClick = onClick).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(label, style = Type.sm, color = t.fg)
+private fun Starter(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).chargeClick(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), style = Type.sm, color = t.fg)
         BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp)
     }
 }
@@ -596,7 +590,7 @@ private fun AnswerText(text: String, mono: Boolean) {
 
 @Composable
 private fun CodeCard(code: String, language: String) {
-    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).border(1.dp, t.line, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).border(1.dp, t.line, CutLg).padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
         StaticCode(code, language, "Code the Assistant wrote")
     }
 }
@@ -610,7 +604,7 @@ private fun ModelMenu() {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.clip(CutLg).clickable { open = true }.padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(model.label, style = Type.sm, color = t.muted)
@@ -621,7 +615,7 @@ private fun ModelMenu() {
             expanded = open,
             onDismissRequest = { open = false },
             containerColor = t.bg,
-            modifier = Modifier.border(1.dp, t.line, RoundedCornerShape(10.dp)),
+            modifier = Modifier.border(1.dp, t.line, CutXl),
         ) {
             for (c in app.pervestiga.data.AiModel.Choice.entries) {
                 androidx.compose.material3.DropdownMenuItem(

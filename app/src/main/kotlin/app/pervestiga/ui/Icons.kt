@@ -27,7 +27,7 @@ object Icons {
         ImageVector.Builder(name, 20.dp, 20.dp, 20f, 20f).apply {
             for (d in paths) addPath(
                 addPathNodes(d), stroke = SolidColor(Color.Black), strokeLineWidth = 1.6f,
-                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+                strokeLineCap = StrokeCap.Square, strokeLineJoin = StrokeJoin.Miter,
             )
         }.build()
 

@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -25,7 +24,7 @@ import app.pervestiga.core.Palette
 
 // The web's design tokens (globals.css, via core's Palette) as Compose colours,
 // and its type scale (Tailwind sizes the web uses: text-xs 12, text-sm 14, body 15,
-// text-xl 20, headings 28). System sans and monospace, like the web on Android.
+// text-xl 20, headings 28).
 
 @Immutable
 data class Tokens(
@@ -35,7 +34,7 @@ data class Tokens(
     val dark: Boolean,
     /** A raised surface (cards, sheets). */
     val raise: Color = bg,
-    /** Running (amber). */
+    /** Running, and light on its way. */
     val run: Color = fg,
     /** App chrome a step below the work. */
     val shell: Color = bg,
@@ -53,35 +52,49 @@ val LightTokens = LIGHT.tokens(false)
 
 val LocalTokens = staticCompositionLocalOf { DarkTokens }
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun archivo(weight: Int, wide: Float = 100f) = Font(
+    R.font.archivo, FontWeight(weight),
+    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(weight), androidx.compose.ui.text.font.FontVariation.width(wide)),
+)
+
 /**
- * The type, as the web's: Newsreader (a reading serif) for titles, Inter for the interface,
- * JetBrains Mono for code. Bundled in res/font (SIL Open Font License), so every phone shows the same.
+ * The type, as the web's: Archivo, one family from a hairline to a slab: at ease for reading, wide and
+ * heavy for titles (`mighty`). JetBrains Mono for code. Bundled in res/font (SIL Open Font License), so
+ * every phone shows the same.
  */
 object Type {
-    val display = FontFamily(
-        Font(R.font.newsreader_regular, FontWeight.Normal),
-        Font(R.font.newsreader_medium, FontWeight.Medium),
-        Font(R.font.newsreader_italic, FontWeight.Normal, FontStyle.Italic),
-    )
-    val sans = FontFamily(
-        Font(R.font.inter_regular, FontWeight.Normal),
-        Font(R.font.inter_medium, FontWeight.Medium),
-        Font(R.font.inter_semibold, FontWeight.SemiBold),
-    )
+    /** Titles: the interface's own letters at their widest and heaviest. */
+    val display = FontFamily(archivo(780, 125f))
+    val sans = FontFamily(archivo(400), archivo(500), archivo(600))
     val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium))
     val body = TextStyle(fontFamily = sans, fontSize = 15.sp, lineHeight = 1.5.em)
     val sm = TextStyle(fontFamily = sans, fontSize = 14.sp, lineHeight = 20.sp)
     val xs = TextStyle(fontFamily = sans, fontSize = 12.sp, lineHeight = 16.sp)
+    private val mighty = TextStyle(fontFamily = display, fontWeight = FontWeight(780), letterSpacing = (-0.035).em)
     /** Section and sheet titles. */
-    val xl = TextStyle(fontFamily = display, fontSize = 24.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Medium, letterSpacing = (-0.01).em)
-    /** A note's title (the web's 28px serif). */
-    val title = TextStyle(fontFamily = display, fontSize = 28.sp, lineHeight = 1.15.em, fontWeight = FontWeight.Medium, letterSpacing = (-0.012).em)
+    val xl = mighty.copy(fontSize = 22.sp, lineHeight = 1.18.em)
+    /** A note's title. */
+    val title = mighty.copy(fontSize = 28.sp, lineHeight = 1.1.em)
     /** A screen's title. */
-    val h1 = TextStyle(fontFamily = display, fontSize = 32.sp, lineHeight = 1.1.em, fontWeight = FontWeight.Normal, letterSpacing = (-0.02).em)
-    /** Small spaced capitals above a section ("eyebrow"). */
+    val h1 = mighty.copy(fontSize = 38.sp, lineHeight = 0.98.em, letterSpacing = (-0.045).em)
+    /** A number that is the point: a score. */
+    val figure = mighty.copy(fontSize = 26.sp, lineHeight = 24.sp, fontFeatureSettings = "tnum")
+    /** A small label above a section or a value ("eyebrow"). */
     val eyebrow = TextStyle(fontFamily = sans, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
     val code = TextStyle(fontFamily = mono, fontSize = 13.5.sp, lineHeight = 1.65.em)
     val output = TextStyle(fontFamily = mono, fontSize = 13.sp, lineHeight = 1.625.em)
+}
+
+/** The app's own letters for what is drawn straight on a canvas (charts, the map). */
+object Letters {
+    private var face: android.graphics.Typeface? = null
+    fun load(context: Context) { face = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.archivo) }.getOrNull() }
+
+    fun on(paint: android.graphics.Paint, strong: Boolean = false) {
+        paint.typeface = face ?: if (strong) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+        if (face != null) paint.fontVariationSettings = "'wght' ${if (strong) 600 else 400}, 'wdth' 100"
+    }
 }
 
 /** System / Light / Dark, as the web's Settings > Theme. Stored on the device. */
@@ -119,7 +132,7 @@ fun PervestigaTheme(content: @Composable () -> Unit) {
             surfaceVariant = t.tint, onSurfaceVariant = t.muted, outline = t.line, secondary = t.muted, error = t.fail)
     }
     CompositionLocalProvider(LocalTokens provides t) {
-        // Material's own text (dialogs, menus, the Markdown renderer) in Inter too, titles in Newsreader.
+        // Material's own text (dialogs, menus, the Markdown renderer) in Archivo too, titles wide.
         val base = androidx.compose.material3.Typography()
         val typography = androidx.compose.material3.Typography(
             displayLarge = base.displayLarge.copy(fontFamily = Type.display), displayMedium = base.displayMedium.copy(fontFamily = Type.display), displaySmall = base.displaySmall.copy(fontFamily = Type.display),

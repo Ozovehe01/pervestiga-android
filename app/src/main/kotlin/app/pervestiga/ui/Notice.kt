@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,7 +43,7 @@ data class NoticeAction(val label: String, val onClick: () -> Unit)
 
 @Composable
 fun Notice(text: String, modifier: Modifier = Modifier, actions: List<NoticeAction> = emptyList(), onDismiss: (() -> Unit)? = null, error: Boolean = true) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = CutXl
     Row(
         modifier.fillMaxWidth()
             .background(if (error) t.fail.copy(alpha = 0.08f) else t.tint.copy(alpha = 0.6f), shape)
@@ -65,13 +63,13 @@ fun Notice(text: String, modifier: Modifier = Modifier, actions: List<NoticeActi
     }
 }
 
-/** A circle with "!" (error) or "i" (information), drawn so it needs no icon font. */
+/** A stud with "!" (error) or "i" (information), drawn so it needs no icon font. */
 @Composable
 private fun NoticeMark(error: Boolean, modifier: Modifier = Modifier) {
     val c = if (error) t.fail else t.muted
     Canvas(modifier.size(18.dp)) {
         val w = 1.7.dp.toPx()
-        drawCircle(c, radius = size.minDimension / 2 - w / 2, style = Stroke(w))
+        drawPath(app.pervestiga.core.stud((size.minDimension / 2 - w / 2).toDouble()).toPath(1f).apply { close(); translate(center) }, c, style = Stroke(w))
         val x = size.width / 2
         if (error) {
             drawLine(c, Offset(x, size.height * 0.30f), Offset(x, size.height * 0.56f), w, StrokeCap.Round)
@@ -118,7 +116,7 @@ fun OfflineBar(online: Boolean, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(6.dp).background(t.fail, CircleShape))
+        Box(Modifier.size(6.dp).background(t.fail, Stud))
         Text("You’re offline. Python still runs on your phone; edits save when you’re back.", style = Type.xs, color = t.fg)
     }
 }

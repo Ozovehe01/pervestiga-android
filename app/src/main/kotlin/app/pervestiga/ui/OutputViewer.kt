@@ -94,7 +94,7 @@ suspend fun exportBytes(item: OutputItem, files: OutputFiles, f: DownloadFormat,
             chart != null -> {
                 val w = 1200; val h = 800
                 val d = density.coerceIn(1.5f, 2.5f)
-                val white = ChartTheme(0xffffffff.toInt(), 0xff161616.toInt(), 0xff5c5a57.toInt(), 0xffd0cecb.toInt())
+                val white = ChartTheme(0xffffffff.toInt(), 0xff0b0d0f.toInt(), 0xff434d53.toInt(), 0xffccd5d9.toInt())
                 if (f.format == "pdf") {
                     // Vector: the same scene ops drawn on a PDF page (800 x 533 pt), as the user sees it.
                     val pw = 800; val ph = 533

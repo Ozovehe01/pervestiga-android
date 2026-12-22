@@ -30,7 +30,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -359,7 +358,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { runCatching { body.focus.requestFocus() } }),
                     modifier = Modifier.fillMaxWidth().padding(top = if (path.isEmpty()) 24.dp else 8.dp).focusRequester(titleFocus).semantics { contentDescription = "Title" },
-                    decorationBox = { inner -> Box { if (title.isEmpty()) Text("Title", style = Type.title.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = t.faint); inner() } },
+                    decorationBox = { inner -> Box { if (title.isEmpty()) Text("Title", style = Type.title, color = t.faint); inner() } },
                 )
 
                 // Compact horizontal metadata chip row under title (matching web's note-view.tsx): Outcome, Project, Parent (when set).
@@ -369,7 +368,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Outcome chip dropdown with status dot
+                    // How it ended, and the choice of it
                     Box {
                         val outLabel = OUTCOME_CHOICES.firstOrNull { it.value == outcome }?.label ?: "Open"
                         Row(
@@ -377,12 +376,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            when (outcome) {
-                                Outcome.Success -> OutcomeDot(true, "Success")
-                                Outcome.Failed -> OutcomeDot(false, "Failed")
-                                else -> Box(Modifier.size(6.dp).background(t.faint, androidx.compose.foundation.shape.CircleShape))
-                            }
-                            Text(outLabel, style = Type.xs, color = if (outcome != null) t.fg else t.muted)
+                            Ended(when (outcome) { Outcome.Success -> true; Outcome.Failed -> false; else -> null })
+                            Text(outLabel, style = Type.xs, color = when (outcome) { Outcome.Success -> t.ok; Outcome.Failed -> t.fail; else -> t.muted })
                         }
                         DropdownMenu(expanded = choosingOutcome, onDismissRequest = { choosingOutcome = false }, containerColor = t.bg) {
                             OUTCOME_CHOICES.forEach { choice ->
@@ -462,13 +457,16 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                             }
                         }
                     }
+                    // One line joins the cells: each branch says how that cell's last run ended.
+                    Conductor(Modifier.outdent(20.dp), indent = 32.dp) { Column {
                     shown.forEachIndexed { i, s ->
                         androidx.compose.runtime.key(s.id) {
                             Box(Modifier.bringIntoViewRequester(jumpTo.getOrPut(s.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }))
                             CodeCell(s, i, outcome, registry, preview, notesIndex, ::openNote, { sid, n -> scope.launch { registry.flushAll(); nav.navigate(outputRoute(note.id, sid, n)) } }, onControls, onCellNotes)
                         }
                     }
-                    Row(Modifier.fillMaxWidth().topLine(t.line), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    } }
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         TextBtn("Add code", { scope.launch { runCatching { Backend.createEmptyCell(note.id, count) }.onFailure { uploadError = Accounts.message(it, "upload") } } })
                         TextBtn("Upload file", upload)
                     }
@@ -648,16 +646,16 @@ private fun SaveIndicator(registry: SaveRegistry, online: Boolean, compact: Bool
         when {
             // Saved on the phone first: offline, the changes wait there and sync when the network is back.
             waiting > 0 && !online && !unsaved -> {
-                Box(Modifier.size(6.dp).background(t.muted, CircleShape))
+                Box(Modifier.size(6.dp).background(t.muted, Stud))
                 if (!compact) Text("Saved on this phone · syncs when online", style = Type.xs, color = t.muted)
             }
-            waiting > 0 && !unsaved -> { Spinner(size = 12.dp); if (!compact) Text("Syncing…", style = Type.xs, color = t.faint) }
+            waiting > 0 && !unsaved -> { Arc(size = 12.dp); if (!compact) Text("Syncing…", style = Type.xs, color = t.faint) }
             s.state == SaveState.Error -> {
-                Box(Modifier.size(6.dp).background(t.fail, CircleShape))
+                Box(Modifier.size(6.dp).background(t.fail, Stud))
                 if (!compact) Text("Not saved", style = Type.xs, color = t.fg)
                 TextBtn("Save now", onSaveNow, strong = true, style = Type.xs)
             }
-            s.state == SaveState.Saving -> { Spinner(size = 12.dp); if (!compact) Text("Saving…", style = Type.xs, color = t.faint) }
+            s.state == SaveState.Saving -> { Arc(size = 12.dp); if (!compact) Text("Saving…", style = Type.xs, color = t.faint) }
             s.state == SaveState.Saved -> if (!compact) Text("Saved", style = Type.xs, color = t.faint)
         }
     }
@@ -667,7 +665,7 @@ private fun SaveIndicator(registry: SaveRegistry, online: Boolean, compact: Bool
 @Composable
 private fun NoteList(title: String, notes: List<NoteIndexItem>, empty: String?, onOpen: (String) -> Unit, footer: (@Composable () -> Unit)? = null) {
     Column(Modifier.padding(top = 40.dp)) {
-        Text(title, style = Type.xs, color = t.muted)
+        Text(title, Modifier.padding(bottom = 6.dp), style = Type.xs, color = t.muted)
         notes.forEachIndexed { i, n ->
             if (i > 0) Hairline()
             Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).plainClick { onOpen(n.id) }, contentAlignment = Alignment.CenterStart) {
@@ -743,18 +741,18 @@ private fun NoteContents(items: List<app.pervestiga.core.ContentsItem>, onGo: (a
     if (items.size < 2) return
     var open by remember { mutableStateOf(false) }
     val top = items.minOf { it.level }
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).card(radius = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).card()) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Contents", style = Type.sm, color = t.muted, modifier = Modifier.weight(1f))
             BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp, modifier = Modifier.rotate(if (open) -90f else 90f))
         }
-        if (open) Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+        if (open) Column(Modifier.padding(bottom = 8.dp)) {
             for (it in items) {
                 Row(
-                    Modifier.fillMaxWidth().clickable { onGo(it) }.padding(start = (8 + (it.level - top) * 14).dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                    Modifier.fillMaxWidth().clickable { onGo(it) }.padding(start = ((it.level - top) * 14).dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (it.cellId != null) {

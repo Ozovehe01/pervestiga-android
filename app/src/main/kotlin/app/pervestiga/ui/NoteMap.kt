@@ -1,12 +1,10 @@
 package app.pervestiga.ui
 
 import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -24,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -351,10 +350,9 @@ private fun MapCanvas(s: Shown, lens: MapLens, focus: String?, selected: String?
                     val b = s.byId.getValue(e.target)
                     val (from, to) = edgeEnds(at(e.source), at(e.target), rim(a), rim(b)) ?: continue
                     val color = inks.edge(e.kind).let { if (matches != null && (e.source !in matches || e.target !in matches)) it.copy(alpha = 0.14f) else it }
-                    drawLine(
-                        color, from.offset(), to.offset(), strokeWidth = (edgeWidth(e.kind) * dp).toFloat(),
-                        pathEffect = edgeDash(e.kind)?.let { d -> PathEffect.dashPathEffect(d.map { (it * dp).toFloat() }.toFloatArray()) },
-                    )
+                    // On the way a discharge would take, the same way each time.
+                    val way = app.pervestiga.core.edgeWay(Pt(from.x / dp, from.y / dp), Pt(to.x / dp, to.y / dp), e.source + e.target)
+                    drawPath(way.toPath(dp.toFloat()), color, style = Stroke((edgeWidth(e.kind) * dp).toFloat(), join = androidx.compose.ui.graphics.StrokeJoin.Bevel, pathEffect = edgeDash(e.kind)?.let { d -> PathEffect.dashPathEffect(d.map { (it * dp).toFloat() }.toFloatArray()) }))
                     if (showArrow(e.kind, lens, zoom)) {
                         drawArrow(arrowHead(from, to, ARROW_DP * dp.toDouble()), color)
                         if (e.mutual) drawArrow(arrowHead(to, from, ARROW_DP * dp.toDouble()), color)
@@ -365,13 +363,13 @@ private fun MapCanvas(s: Shown, lens: MapLens, focus: String?, selected: String?
                     val r = (n.radius * dp).toFloat()
                     val isFocus = lens == MapLens.Around && n.id == focus
                     val ringR = (rim(n) + FOCUS_RING_GAP * dp).toFloat()
-                    if (isFocus || n.id == selected) drawCircle(if (n.id == selected) inks.note else inks.ring, ringR, p, style = Stroke(HOLLOW_STROKE.toFloat() * dp))
+                    if (isFocus || n.id == selected) drawPath(studPath(ringR, p), if (n.id == selected) inks.note else inks.ring, style = Stroke(HOLLOW_STROKE.toFloat() * dp))
                     val faded = dim(n.id)
                     if (faded) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(p.x - ringR, p.y - ringR, p.x + ringR, p.y + ringR), androidx.compose.ui.graphics.Paint().apply { alpha = 0.2f })
                     drawNodeMark(n.mark, p, r, inks)
                     if (faded) drawContext.canvas.restore()
                     if (n.id in labelled) {
-                        label.typeface = if (isFocus || n.id == selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                        Letters.on(label, strong = isFocus || n.id == selected)
                         drawLabel(text(n), p + Offset(ringR, 4 * dp), label, if (n.title.isBlank()) inks.untitled else inks.label, inks.bg)
                     }
                 }
@@ -394,7 +392,7 @@ private fun MapCanvas(s: Shown, lens: MapLens, focus: String?, selected: String?
             // The key (bottom left, plain text) and the zoom buttons (bottom right).
             Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f, fill = false).background(t.bg.copy(alpha = 0.8f)).padding(horizontal = 4.dp)) { Legend(inks) }
-                Column(Modifier.background(t.bg, RoundedCornerShape(6.dp)).border(1.dp, t.line, RoundedCornerShape(6.dp))) {
+                Column(Modifier.width(44.dp).background(t.bg, CutMd).border(1.dp, t.line, CutMd)) {
                     val mid = { Pair(size.width / 2.0, size.height / 2.0) }
                     MapControl(Icons.Plus, "Zoom in") { val (cx, cy) = mid(); view = zoomAt(view, ZOOM_STEP, cx, cy) }
                     Hairline()
@@ -448,15 +446,22 @@ private fun DrawScope.drawArrow(points: List<Pt>, color: Color) {
     drawPath(path, color)
 }
 
-/** The web's NodeMark: a green dot (successful), a red dot (failed) or a hollow ring (unmarked). */
+private fun studPath(r: Float, c: Offset): Path = app.pervestiga.core.stud(r.toDouble()).toPath(1f).apply { close(); translate(c) }
+
+/** The web's NodeMark: cut like everything else. Green (successful), red and split through (failed, so it reads without its colour too), hollow (unmarked). */
 private fun DrawScope.drawNodeMark(mark: NodeMark, c: Offset, r: Float, inks: Inks) {
     when (mark) {
-        NodeMark.Success -> drawCircle(inks.success, r, c)
-        NodeMark.Failed -> drawCircle(inks.failed, r, c)
+        NodeMark.Success -> drawPath(studPath(r, c), inks.success)
+        NodeMark.Failed -> {
+            drawPath(studPath(r, c), inks.failed)
+            val crack = Path().apply { moveTo(c.x + r * 0.5f, c.y - r * 1.1f); lineTo(c.x - r * 0.3f, c.y - r * 0.05f); lineTo(c.x + r * 0.3f, c.y + r * 0.1f); lineTo(c.x - r * 0.45f, c.y + r * 1.1f) }
+            drawPath(crack, inks.bg, style = Stroke(maxOf(1.1f * density, r * 0.26f), join = androidx.compose.ui.graphics.StrokeJoin.Bevel))
+        }
         NodeMark.Unmarked -> {
             val w = (HOLLOW_STROKE * density).toFloat()
-            drawCircle(inks.bg, r - w / 2, c)
-            drawCircle(inks.note, r - w / 2, c, style = Stroke(w))
+            val p = studPath(r - w / 2, c)
+            drawPath(p, inks.bg)
+            drawPath(p, inks.note, style = Stroke(w))
         }
     }
 }
@@ -575,7 +580,7 @@ private fun MapToolbar(filter: MapFilter, onFilter: (MapFilter) -> Unit, notes: 
     var picking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).background(t.raise, RoundedCornerShape(12.dp)).border(1.dp, t.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).background(t.raise, CutXl).border(1.dp, t.line, CutXl).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             BjIcon(Icons.Search, tint = t.faint, size = 16.dp)
@@ -591,7 +596,7 @@ private fun MapToolbar(filter: MapFilter, onFilter: (MapFilter) -> Unit, notes: 
                 BjIcon(Icons.X, tint = t.muted, size = 14.dp)
             }
         }
-        if (picking && found.isNotEmpty()) Column(Modifier.fillMaxWidth().card(radius = 12.dp)) {
+        if (picking && found.isNotEmpty()) Column(Modifier.fillMaxWidth().card()) {
             found.forEach { n ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp).plainClick { onPick(n.id); picking = false }.padding(horizontal = 12.dp),
@@ -605,7 +610,7 @@ private fun MapToolbar(filter: MapFilter, onFilter: (MapFilter) -> Unit, notes: 
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.border(1.dp, t.line, RoundedCornerShape(8.dp)).padding(2.dp),
+                Modifier.border(1.dp, t.line, CutLg).padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -613,7 +618,7 @@ private fun MapToolbar(filter: MapFilter, onFilter: (MapFilter) -> Unit, notes: 
                     val on = m in filter.marks
                     Row(
                         Modifier.heightIn(min = 34.dp)
-                            .background(if (on) t.line else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(6.dp))
+                            .background(if (on) t.line else androidx.compose.ui.graphics.Color.Transparent, CutMd)
                             .plainClick {
                                 val next = if (on && filter.marks.size > 1) filter.marks - m else filter.marks + m
                                 onFilter(filter.copy(marks = next))
@@ -632,7 +637,7 @@ private fun MapToolbar(filter: MapFilter, onFilter: (MapFilter) -> Unit, notes: 
                 var open by remember { mutableStateOf(false) }
                 Box {
                     Row(
-                        Modifier.heightIn(min = 40.dp).background(t.raise, RoundedCornerShape(12.dp)).border(1.dp, t.line, RoundedCornerShape(12.dp)).plainClick { open = true }.padding(horizontal = 12.dp),
+                        Modifier.heightIn(min = 40.dp).background(t.raise, CutXl).border(1.dp, t.line, CutXl).plainClick { open = true }.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         BjIcon(Icons.Folder, tint = t.muted, size = 14.dp)

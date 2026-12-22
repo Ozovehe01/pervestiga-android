@@ -306,7 +306,7 @@ private fun tooltip(ops: MutableList<Op>, h: Hover, m: Metrics, theme: ChartThem
 /** Black or white text, whichever reads on the cell. */
 private fun contrast(c: Int): Int {
     val r = (c shr 16) and 0xff; val g = (c shr 8) and 0xff; val b = c and 0xff
-    return if (0.299 * r + 0.587 * g + 0.114 * b > 150) 0xff161616.toInt() else 0xffffffff.toInt()
+    return if (0.299 * r + 0.587 * g + 0.114 * b > 150) 0xff0b0d0f.toInt() else 0xffffffff.toInt()
 }
 
 private fun axisTicks(a: Axis, lo: Double, hi: Double, room: Float): List<Pair<Double, String>> {

@@ -65,10 +65,6 @@ sealed interface OutputFiles {
     data class Saved(val saved: SavedOutputs) : OutputFiles {
         override suspend fun bytes(name: String) = OutputStore.bytes(saved, name)
     }
-    /** Bundled in the APK (the landing's example note): assets/{dir}/{name}. */
-    data class Asset(val assets: android.content.res.AssetManager, val dir: String) : OutputFiles {
-        override suspend fun bytes(name: String) = withContext(Dispatchers.IO) { assets.open(outputPath(dir, name)).use { it.readBytes() } }
-    }
 }
 
 /** Decodes PNG / JPG / WebP / GIF / BMP, or draws an SVG, scaled down to at most `maxPx` on its longer side. */

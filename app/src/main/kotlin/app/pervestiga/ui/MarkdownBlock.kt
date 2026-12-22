@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -184,11 +183,11 @@ private fun styleOf(k: LiveKind, c: EditorColors): SpanStyle? = when (k) {
     LiveKind.Ordered -> SpanStyle(color = c.listGlyph, fontWeight = FontWeight.Medium)
     LiveKind.Done -> SpanStyle(color = c.done, textDecoration = TextDecoration.LineThrough)
     LiveKind.Divider -> SpanStyle(color = Color.Transparent) // the rule is drawn
-    LiveKind.Fence, LiveKind.Table -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, color = c.codeText, background = c.codeBg)
+    LiveKind.Fence, LiveKind.Table -> SpanStyle(fontFamily = Type.mono, fontSize = 13.5.sp, color = c.codeText, background = c.codeBg)
     LiveKind.Bold -> SpanStyle(fontWeight = FontWeight.SemiBold)
     LiveKind.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
     LiveKind.Strike -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-    LiveKind.Code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, color = c.codeText, background = c.codeBg)
+    LiveKind.Code -> SpanStyle(fontFamily = Type.mono, fontSize = 13.5.sp, color = c.codeText, background = c.codeBg)
     // Math on the active line (or TeX JLaTeXMath can't parse): styled source. Elsewhere it is drawn (drawLive).
     LiveKind.Math -> SpanStyle(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, color = c.codeText, background = c.codeBg)
     LiveKind.Link -> SpanStyle(color = c.link, textDecoration = TextDecoration.Underline)
@@ -242,7 +241,7 @@ private class LiveTransformation(
     override fun hashCode() = System.identityHashCode(view)
 }
 
-private val BODY_STYLE = TextStyle(fontSize = 15.sp, lineHeight = 28.sp)
+private val BODY_STYLE = TextStyle(fontFamily = Type.sans, fontSize = 15.sp, lineHeight = 28.sp)
 
 /**
  * One live Markdown block. Markers show (dimmed) only on the lines the cursor touches; elsewhere the
@@ -333,24 +332,29 @@ private fun DrawScope.drawFormula(f: Formula, at: Offset) = drawIntoCanvas { c -
     c.restore()
 }
 
-/** A Material-style 18dp checkbox: outlined when open, filled with a check when done. */
+/** A task's box, 18dp, cut at the corners: outlined when open, filled with a check when done. */
 @Composable
 private fun CheckGlyph(done: Boolean, c: EditorColors) {
     Canvas(Modifier.size(48.dp)) {
         val s = 18.dp.toPx()
+        val w = 2.dp.toPx()
         val tl = Offset((size.width - s) / 2, (size.height - s) / 2)
-        val r = CornerRadius(3.dp.toPx())
+        val inset = if (done) 0f else w / 2
+        val cut = 3.5.dp.toPx()
+        val box = Path().apply {
+            val (l, u) = tl.x + inset to tl.y + inset
+            val (r, d) = tl.x + s - inset to tl.y + s - inset
+            moveTo(l + cut, u); lineTo(r - cut, u); lineTo(r, u + cut); lineTo(r, d - cut)
+            lineTo(r - cut, d); lineTo(l + cut, d); lineTo(l, d - cut); lineTo(l, u + cut); close()
+        }
         if (done) {
-            drawRoundRect(c.listGlyph, tl, Size(s, s), r)
+            drawPath(box, c.listGlyph)
             val p = Path().apply {
                 moveTo(tl.x + s * 0.22f, tl.y + s * 0.52f)
                 lineTo(tl.x + s * 0.42f, tl.y + s * 0.72f)
                 lineTo(tl.x + s * 0.78f, tl.y + s * 0.32f)
             }
-            drawPath(p, c.checkMark, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        } else {
-            val w = 2.dp.toPx()
-            drawRoundRect(c.listGlyph, tl + Offset(w / 2, w / 2), Size(s - w, s - w), r, style = Stroke(w))
-        }
+            drawPath(p, c.checkMark, style = Stroke(w, join = StrokeJoin.Bevel))
+        } else drawPath(box, c.listGlyph, style = Stroke(w))
     }
 }

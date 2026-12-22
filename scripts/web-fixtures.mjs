@@ -60,9 +60,9 @@ const block = (sel) => {
   const b = new RegExp(`${sel}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
   return Object.fromEntries([...b.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, k, v]) => [k, v.trim()]));
 };
-const resolveVar = (v) => v.replace(/var\(--charcoal\)/, brand.BRAND.charcoal).replace(/var\(--ash\)/, brand.BRAND.ash);
+const resolveVar = (v) => v.replace(/var\(--iron\)/, brand.BRAND.iron).replace(/var\(--frost\)/, brand.BRAND.frost);
 const theme = (sel) => Object.fromEntries(Object.entries(block(sel)).map(([k, v]) => [k, resolveVar(v)]));
-write("brand.json", { brand: brand.BRAND, mark: brand.MARK, dark: theme(":root,\\s*\\.dark"), light: theme("\\.light") });
+write("brand.json", { brand: brand.BRAND, mark: brand.MARK, name: brand.NAME, dark: theme(":root,\\s*\\.dark"), light: theme("\\.light") });
 
 // codeHash golden values from the web's own function
 const { codeHash } = await load("src/lib/run/last-run.ts");
@@ -77,18 +77,16 @@ const detect = [
   "x <- c(1, 2, 3)", "echo hello world", "name: x\nversion: 2", "# Title\n\nSome text", "hello", "def f(x):\n    return x",
 ];
 write("detect.json", detect.map((code) => ({ code, language: detectLanguage(code) })));
-// The example note (title, body, outcome, one code block with its saved
-// run) and its output files, bundled into the app's assets as the web serves them from public/.
-const sample = await load("src/lib/sample-note.ts");
-const sampleAssets = resolve(import.meta.dirname, "../app/src/main/assets/sample");
-rmSync(sampleAssets, { recursive: true, force: true });
-mkdirSync(sampleAssets, { recursive: true });
-// Each cell's outputs go in a folder named by its cell's id (the web serves them from public/sample-outputs/<cell>/).
-writeFileSync(join(sampleAssets, "note.json"), JSON.stringify({ note: sample.SAMPLE_NOTE, cells: sample.SAMPLE_CELLS }, null, 2) + "\n");
-sample.SAMPLE_OUTPUT_URLS.forEach((files, i) => {
-  const dir = join(sampleAssets, sample.SAMPLE_CELLS[i].id);
-  mkdirSync(dir, { recursive: true });
-  for (const [name, url] of Object.entries(files)) copyFileSync(join(web, "public", url), join(dir, name));
+
+// Lightning: the same seed takes the same way on both (core Bolt.kt must match). Rounded: the maths libraries differ in the last digit.
+const { seeded, broken, grow } = await load("src/lib/ui/trace.ts");
+const round = (v) => Math.round(v * 1000) / 1000;
+const draws = (seed) => { const r = seeded(seed); return [r(), r(), r(), r()]; };
+const figure = grow({ width: 200, height: 260, root: [90, 0], charge: 60, step: 6, seed: 5 });
+write("bolt.json", {
+  seeded: [0, 1, 13, 7932, 4294967295].map((seed) => ({ seed, draws: draws(seed) })),
+  broken: [[[8, 0], [8, 140], 13, 17, 0.06], [[8, 40], [24, 52], 104742, 8, 0.24], [[0, 0], [2, 2], 1, 17, 0.17]].map(([from, to, seed, step, wild]) => ({ from, to, seed, step, wild, way: broken(from, to, seeded(seed), { step, wild }).map((p) => p.map(round)) })),
+  grown: { length: figure.length, parent: [...figure.parent], flow: [...figure.flow], x: [...figure.x].map(round), y: [...figure.y].map(round) },
 });
 
 // List dates: the shared cases with the web's own answers (core listDateLocal must match)
@@ -483,3 +481,9 @@ write("lab.json", {
   const samples = JSON.parse(readFileSync(join(web, "tests/printed-samples.json"), "utf8"));
   write("printed.json", JSON.stringify(Object.entries(samples).map(([name, s]) => ({ name, ...s, blocks: layoutPrinted(s.out), messages: sortMessages(s.err) }))) + "\n");
 }
+
+// The storm's shaders, the very same source the web compiles (WebGL 2 and OpenGL ES 3 take the same GLSL).
+const shaders = await load("src/lib/ui/storm/shaders.ts");
+const storm = resolve(import.meta.dirname, "../core/src/main/resources/storm");
+mkdirSync(storm, { recursive: true });
+for (const [name, source] of Object.entries(shaders)) writeFileSync(join(storm, name.toLowerCase() + ".glsl"), source + "\n");

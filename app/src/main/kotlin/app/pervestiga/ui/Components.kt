@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,14 +37,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
@@ -61,10 +58,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.pervestiga.core.APP_NAME
 import app.pervestiga.core.Mark
+import app.pervestiga.core.Wordmark
 
 // The few shared pieces of UI, as the web's src/components/ui.tsx: a centred
 // column, the logo, a top bar, and buttons. Every tap target is at least 48dp tall.
@@ -79,33 +76,33 @@ fun PageColumn(modifier: Modifier = Modifier, maxWidth: Dp = 720.dp, content: @C
     }
 }
 
-private val markPaths = Mark.PATHS.map { PathParser().parsePathString(it).toPath() }
-private val markFills = Mark.FILLS.map { PathParser().parsePathString(it).toPath() }
+private val MARK = PathParser().parsePathString(Mark.PATH).toPath()
+private val NAME = PathParser().parsePathString(Wordmark.PATH).toPath()
 
-/** The mark from brand.ts, the same drawing the icons are made from, in the text colour. */
+/** The mark from brand.ts, a P that is a hammer, the same drawing the icons are made from, in the text colour. */
 @Composable
 fun LogoMark(size: Dp = 28.dp, color: Color = t.fg) {
     Canvas(Modifier.size(size)) {
         val s = this.size.width / Mark.VIEW_BOX
-        scale(s, s, pivot = Offset.Zero) {
-            markPaths.forEach { drawPath(it, color, style = Stroke(width = Mark.STROKE.toFloat(), cap = StrokeCap.Square, join = StrokeJoin.Miter)) }
-            markFills.forEach { drawPath(it, color) }
-        }
+        scale(s, s, pivot = Offset.Zero) { drawPath(MARK, color) }
     }
 }
 
-/** Mark plus wordmark, going home. `compact` drops the wordmark. */
+/** The name, going home: its P is the hammer. `compact` is the mark alone. `height` is how tall its capitals stand. */
 @Composable
-fun Logo(compact: Boolean = false, onClick: (() -> Unit)? = null) {
+fun Logo(compact: Boolean = false, height: Dp = 19.dp, onClick: (() -> Unit)? = null) {
+    val color = t.fg
     Row(
         Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-            .then(if (onClick != null) Modifier.plainClick(onClick = onClick).semantics { contentDescription = "$APP_NAME home" } else Modifier)
-            .padding(horizontal = 0.dp),
+            .then(if (onClick != null) Modifier.plainClick(onClick = onClick).semantics { contentDescription = "$APP_NAME home" } else Modifier.semantics { contentDescription = APP_NAME }),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LogoMark()
-        if (!compact) Text(APP_NAME.lowercase(), style = TextStyle(fontFamily = Type.mono, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.025).em), color = t.fg)
+        if (compact) LogoMark()
+        // Centred on its capitals; the grip and the g hang below the line.
+        else Canvas(Modifier.size(height * (Wordmark.WIDTH / 100).toFloat(), height)) {
+            val s = this.size.height / 100
+            scale(s, s, pivot = Offset.Zero) { drawPath(NAME, color) }
+        }
     }
 }
 
@@ -137,7 +134,7 @@ fun TopBar(onHome: (() -> Unit)?, back: Pair<String, () -> Unit>? = null, compac
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
                 BjIcon(Icons.Chevron, Modifier.graphicsLayer { rotationZ = 180f }, tint = t.muted, size = 18.dp)
-                Text("Back", style = TextStyle(fontSize = 11.sp), color = t.muted, maxLines = 1)
+                Text("Back", style = TextStyle(fontFamily = Type.sans, fontSize = 11.sp), color = t.muted, maxLines = 1)
             }
             else Row(Modifier.heightIn(min = 48.dp).plainClick(onClick = go!!).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BjIcon(Icons.Chevron, Modifier.graphicsLayer { rotationZ = 180f }, tint = t.muted, size = 18.dp)
@@ -164,7 +161,7 @@ fun LabeledAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: 
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         BjIcon(icon, tint = tint, size = 18.dp)
-        Text(label, style = TextStyle(fontSize = 11.sp), color = tint, maxLines = 1)
+        Text(label, style = TextStyle(fontFamily = Type.sans, fontSize = 11.sp), color = tint, maxLines = 1)
     }
     else Row(
         Modifier.heightIn(min = 44.dp).plainClick(onClick = onClick).padding(horizontal = 4.dp).semantics(mergeDescendants = true) { contentDescription = description },
@@ -182,7 +179,7 @@ fun Modifier.plainClick(enabled: Boolean = true, role: Role = Role.Button, onCli
 
 /**
  * Secondary actions: text only. `strong` for a selected or emphasised one. text-sm, 48dp tall.
- * Pressed, a soft pill shows behind the text (drawn past its edges, so the layout doesn't move).
+ * Pressed, it lights at once and dies away (drawn past its edges, so the layout doesn't move).
  */
 @Composable
 fun TextBtn(
@@ -199,14 +196,19 @@ fun TextBtn(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val lit = charged(pressed)
     val pill = t.tint
     Box(
         modifier.heightIn(min = 48.dp)
             .drawBehind {
-                if (pressed) {
+                if (lit > 0f) {
                     val pad = 8.dp.toPx()
                     val h = minOf(size.height, 36.dp.toPx())
-                    drawRoundRect(pill, Offset(-pad, (size.height - h) / 2), Size(size.width + 2 * pad, h), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                    val outline = CutMd.createOutline(Size(size.width + 2 * pad, h), layoutDirection, this)
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(-pad, (size.height - h) / 2)
+                    drawOutline(outline, pill, alpha = lit)
+                    drawContext.canvas.restore()
                 }
             }
             .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
@@ -225,49 +227,46 @@ fun TextBtn(
     }
 }
 
-/** Primary: the one main action (filled ash on charcoal). Soft: the action beside it. Neutral: outlined, for Stop. */
+/** Primary: the one main action (filled frost on iron). Soft: the action beside it. Neutral: outlined, for Stop. */
 enum class ButtonVariant { Primary, Soft, Neutral }
 
 /**
- * A filled button (the web's Button): a flat fill, a step lighter while pressed. [loading] shows a
- * spinner and holds it.
+ * A filled button (the web's Button): a flat fill with cut corners; a press sends a discharge through it.
+ * [loading] shows an arc and holds it.
  */
 @Composable
 fun FilledBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, variant: ButtonVariant = ButtonVariant.Primary, small: Boolean = false, loading: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, padding: Dp? = null) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = RoundedCornerShape(8.dp)
+    val lit = charged(pressed)
+    val shape = CutLg
     val active = enabled && !loading
     // small: an action at the end of a settings row (still a 44dp touch target).
     val base = modifier
         .height(if (small) 44.dp else 48.dp)
         .alpha(if (!enabled) 0.45f else if (loading) 0.85f else 1f)
     val styled = when (variant) {
-        ButtonVariant.Primary -> base.background(if (pressed) t.fg.copy(alpha = 0.88f) else t.fg, shape)
-        ButtonVariant.Soft -> base.background(if (pressed) t.line else t.tint, shape).border(BorderStroke(1.dp, t.line), shape)
-        ButtonVariant.Neutral -> base.background(if (pressed) t.tint else t.bg, shape).border(BorderStroke(1.dp, if (pressed) t.muted else t.faint), shape)
+        ButtonVariant.Primary -> base.background(lerp(t.fg, t.muted, 0.35f * lit), shape)
+        ButtonVariant.Soft -> base.background(lerp(t.tint, t.line, lit), shape).border(BorderStroke(1.dp, t.line), shape)
+        ButtonVariant.Neutral -> base.background(lerp(t.bg, t.tint, lit), shape).border(BorderStroke(1.dp, lerp(t.faint, t.muted, lit)), shape)
     }
     val ink = if (variant == ButtonVariant.Primary) t.bg else t.fg
     Box(
         styled.clickable(interactionSource = source, indication = null, enabled = active, role = Role.Button, onClick = onClick)
+            .discharges(source, ink)
             .semantics { if (loading) stateDescription = "Working" }
             .padding(horizontal = padding ?: if (small) 16.dp else 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (loading) Spinner(ink) else if (icon != null) BjIcon(icon, tint = ink, size = 17.dp)
-            Text(text, style = TextStyle(fontSize = if (small) 14.sp else 15.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
+            if (loading) Arc(ink) else if (icon != null) BjIcon(icon, tint = ink, size = 17.dp)
+            Text(text, style = TextStyle(fontFamily = Type.sans, fontSize = if (small) 14.sp else 15.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
         }
     }
 }
 
-/** A small turning ring (16dp) beside words that say what is under way. */
-@Composable
-fun Spinner(color: Color = t.muted, size: Dp = 16.dp) =
-    androidx.compose.material3.CircularProgressIndicator(Modifier.size(size), color = color, strokeWidth = 2.dp, trackColor = color.copy(alpha = 0.2f), strokeCap = StrokeCap.Round)
-
 /**
- * Work in progress, said in words (the web's <Working>): a spinner and the label, announced
+ * Work in progress, said in words (the web's <Working>): an arc and the label, announced
  * politely. [detail] in mono beside it ("step 2 of 8").
  */
 @Composable
@@ -277,7 +276,7 @@ fun Working(label: String, modifier: Modifier = Modifier, detail: String? = null
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Spinner()
+        Arc()
         Text(
             label, Modifier.weight(1f, fill = false),
             style = Type.sm, color = t.muted,
@@ -287,11 +286,11 @@ fun Working(label: String, modifier: Modifier = Modifier, detail: String? = null
     }
 }
 
-/** Segmented control matching web's ui/index.tsx: hairline rounded-lg track with a raised active pill. */
+/** Segmented control matching web's ui/index.tsx: a hairline track, the choice lit. */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, value: T, onChange: (T) -> Unit, modifier: Modifier = Modifier, name: (String) -> String = { it }) {
-    val trackShape = RoundedCornerShape(8.dp)
-    val pillShape = RoundedCornerShape(6.dp)
+    val trackShape = CutLg
+    val pillShape = CutMd
     Row(
         modifier.border(1.dp, t.line, trackShape).padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -319,54 +318,8 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onChange: (T) -> Uni
     }
 }
 
-/** The list's tiny outcome dot, like the map: green = successful, red = failed (its name says which). */
-@Composable
-fun OutcomeDot(success: Boolean, name: String) {
-    Box(Modifier.size(6.dp).background(if (success) t.ok else t.fail, CircleShape).semantics { contentDescription = name })
-}
-
-/**
- * A code cell's frame (the web's CELL_FRAME): the page's colour lifted a step, no drawn edge,
- * rounded 16dp, with room inside.
- */
-fun Modifier.cellCard(edge: CellEdge? = null): Modifier = composed {
-    val shape = RoundedCornerShape(16.dp)
-    val ok = t.ok
-    val fail = t.fail
-    val faint = t.faint
-    val run = t.run
-    val pulse = if (edge == CellEdge.Running) androidx.compose.animation.core.rememberInfiniteTransition(label = "edge").animateFloat(
-        0.25f, 0.8f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
-    ).value else 1f
-    this.padding(top = 20.dp).fillMaxWidth()
-        .background(t.raise, shape)
-        .drawBehind {
-            // The cell's state on its left edge (the web's cell edge): ran, failed, running, or changed since.
-            if (edge == null) return@drawBehind
-            val x = 1.5.dp.toPx()
-            val top = 20.dp.toPx()
-            val bottom = size.height - 20.dp.toPx()
-            val color = when (edge) { CellEdge.Ok -> ok.copy(alpha = 0.7f); CellEdge.Failed -> fail; CellEdge.Running -> run.copy(alpha = pulse); CellEdge.Stale -> faint }
-            drawLine(
-                color, Offset(x, top), Offset(x, bottom), 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                pathEffect = if (edge == CellEdge.Stale) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())) else null,
-            )
-        }
-        .padding(horizontal = 16.dp, vertical = 4.dp)
-}
-
-/** A cell's state on its edge. */
-enum class CellEdge { Ok, Failed, Running, Stale }
-
-/**
- * A raised card (the web's `card` utility): a flat surface a step lighter than the page, a hairline
- * edge, rounded 16dp. For grouped rows, project cards, the Assistant's composer.
- */
-fun Modifier.card(radius: Dp = 16.dp): Modifier = composed {
-    val shape = RoundedCornerShape(radius)
-    // A surface, not a box: the raised fill alone, no drawn border (the web's `card`).
-    this.background(t.raise, shape)
-}
+/** A part of the page of its own (the web's `card`): a hairline above and below. Never a box. */
+fun Modifier.card(): Modifier = composed { topLine(t.line).bottomLine(t.line) }
 
 /** A section's label above its card: plain words a step quieter than the text (the web's `eyebrow`). */
 @Composable
@@ -401,7 +354,7 @@ fun UnderlineField(
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     actions: KeyboardActions = KeyboardActions.Default,
     password: Boolean = false,
-    style: TextStyle = TextStyle(fontSize = 16.sp),
+    style: TextStyle = TextStyle(fontFamily = Type.sans, fontSize = 16.sp),
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -443,9 +396,8 @@ fun Screen(content: @Composable BoxScope.() -> Unit) {
 }
 
 // ------------------------------------------------------------------ the Assistant at work
-// (the web's .shimmer-text, .breathe and .skeleton): a light sweeping across the status words instead
-// of a spinner, a breathing dot for the step in progress, and the shape of the reply before its first
-// words. Still when the phone's animations are off.
+// (the web's .shimmer-text and .skeleton): a light sweeping across the status words, and the shape of
+// the reply before its first words. Still when the phone's animations are off.
 
 /** Whether the phone allows animation (Settings → Accessibility → Remove animations sets the scale to 0). */
 @Composable
@@ -478,19 +430,6 @@ fun ShimmerText(text: String, modifier: Modifier = Modifier, style: TextStyle = 
     )
 }
 
-@Composable
-fun BreathingDot(size: Dp = 8.dp) {
-    val pulse = if (motionAllowed()) {
-        val v by androidx.compose.animation.core.rememberInfiniteTransition(label = "breathe").animateFloat(
-            initialValue = 0.35f, targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse),
-            label = "breathe",
-        )
-        v
-    } else 1f
-    Box(Modifier.size(size).graphicsLayer { alpha = pulse; scaleX = 0.85f + 0.15f * pulse; scaleY = 0.85f + 0.15f * pulse }.background(t.fg, androidx.compose.foundation.shape.CircleShape))
-}
-
 /** Three lines in the shape of the reply that's coming (before the Assistant's first words). */
 @Composable
 fun SkeletonLines() {
@@ -503,6 +442,6 @@ fun SkeletonLines() {
         v
     } else 1f
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (f in listOf(0.92f, 0.78f, 0.54f)) Box(Modifier.fillMaxWidth(f).height(12.dp).graphicsLayer { alpha = a }.background(t.tint, RoundedCornerShape(4.dp)))
+        for (f in listOf(0.92f, 0.78f, 0.54f)) Box(Modifier.fillMaxWidth(f).height(12.dp).graphicsLayer { alpha = a }.background(t.tint, CutSm))
     }
 }

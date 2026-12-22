@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -87,7 +86,7 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
                 for ((kind, label, text) in choices) {
                     val on = place.kind == kind
                     Column(
-                        Modifier.fillMaxWidth().border(1.dp, if (on) t.fg else t.line, RoundedCornerShape(8.dp))
+                        Modifier.fillMaxWidth().border(1.dp, if (on) t.fg else t.line, CutLg)
                             .selectable(on, role = Role.RadioButton) { 
                                 place = place.copy(kind = kind, gpu = when (kind) {
                                     place.kind -> place.gpu
@@ -114,7 +113,7 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
                 Text("Longest it may run on the server", Modifier.padding(top = 4.dp), style = Type.xs, color = t.muted)
                 val minutes = place.minutes ?: 60
                 Chips((PLACE_MINUTES + minutes).distinct().sorted(), minutes, { if (it % 60 != 0) "$it min" else "${it / 60} h" }) { place = place.copy(minutes = it) }
-                if (code.isNotBlank()) Column(Modifier.fillMaxWidth().background(t.tint, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (code.isNotBlank()) Column(Modifier.fillMaxWidth().background(t.tint, CutLg).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     val p = plan
                     if (p == null) Text(planError ?: "Checking what this run would use…", style = Type.xs, color = t.muted)
                     else {
@@ -143,7 +142,7 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> Chips(options: List<T>, value: T, label: (T) -> String, onPick: (T) -> Unit) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = CutMd
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (o in options) {
             val on = o == value

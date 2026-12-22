@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -70,7 +69,7 @@ fun RanCodeDialog(cellId: String, label: String, current: String, hash: String? 
                         Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (r in l) {
                                 val on = r.hash == picked
-                                Column(Modifier.border(1.dp, if (on) t.fg else t.line, RoundedCornerShape(8.dp)).clickable { picked = r.hash }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Column(Modifier.border(1.dp, if (on) t.fg else t.line, CutLg).clickable { picked = r.hash }.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     Text("${runDay(r.lastRanAt)} ${runClock(r.lastRanAt)}", style = Type.sm, color = if (on) t.fg else t.muted)
                                     Text(if (r.hash == nowHash) "In the cell now" else if (r.runs == 1) "1 run" else "${r.runs} runs", style = Type.xs, color = t.faint)
                                 }

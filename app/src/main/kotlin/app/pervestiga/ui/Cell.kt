@@ -17,6 +17,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.pervestiga.core.KnotState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
@@ -296,18 +297,18 @@ fun CellBlock(
         }
     }
 
-    // At a glance, on the cell's edge: running, how its last run ended, or that the code changed since (as on the web).
+    // At a glance, on the line that joins the cells: running, how its last run ended, or that the code changed since (as on the web).
     val ended = result?.outcome ?: if (hideSaved) null else cell.lastRun?.outcome
     val edge = when {
-        running -> CellEdge.Running
-        stale -> CellEdge.Stale
-        ended == app.pervestiga.core.RunOutcome.Ok -> CellEdge.Ok
-        ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> CellEdge.Failed
-        else -> null
+        running -> KnotState.Running
+        stale -> KnotState.Stale
+        ended == app.pervestiga.core.RunOutcome.Ok -> KnotState.Ok
+        ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> KnotState.Failed
+        else -> KnotState.None
     }
-    Column(Modifier.cellCard(edge)) {
+    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
         before()
-        CellHeader(cell.filename, language = {
+        CellHeader(cell.filename, knot = edge, language = {
             Box {
                 TextBtn(languageConfig(language).label, { picking = true }, style = headerMono)
                 DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, containerColor = t.bg) {
@@ -431,12 +432,12 @@ private val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
 
 /**
  * A code block's header row: file name and language on the left, actions (Run, Stop, ...) on the right.
- * Shared by the editable block and the read-only preview (NotePreview.kt), as the web's cell-header.tsx.
+ * As the web's cell-header.tsx.
  */
 @Composable
-fun CellHeader(filename: String, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
+fun CellHeader(filename: String, /** How its last run went, for the line that joins the cells. */ knot: KnotState? = null, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).then(if (knot != null) Modifier.knot(knot, line = 48.dp) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (filename.isNotEmpty()) Text(filename, Modifier.weight(1f, fill = false), style = headerMono, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             language()
         }
@@ -486,7 +487,7 @@ fun RunOutput(
             )
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (running) Spinner(size = 14.dp)
+            if (running) Arc(size = 14.dp)
             Text(
                 runSummary(result, running, status) + if (stale) " · Output from an earlier version" else "",
                 Modifier.weight(1f), style = TextStyle(fontFamily = Type.mono, fontSize = 12.sp), color = t.faint,

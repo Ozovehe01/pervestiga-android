@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.pervestiga.core.KnotState
 import app.pervestiga.core.NoteIndexItem
 import app.pervestiga.core.changeOf
 import app.pervestiga.core.codeChange
@@ -67,7 +70,7 @@ fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, onOpen: (String) -> 
     Column(Modifier.padding(top = 40.dp)) {
         Text("Attempts", style = Type.xs, color = t.muted)
         if (tree.size > 1 && metrics.size > 1) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val shape = RoundedCornerShape(6.dp)
+            val shape = CutMd
             for (m in metrics.take(6)) {
                 val on = m == metric
                 Text(
@@ -76,40 +79,56 @@ fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, onOpen: (String) -> 
                 )
             }
         }
-        if (tree.size > 1) tree.forEachIndexed { i, (n, depth) ->
-            if (i > 0) Hairline()
-            val from = n.derivedFrom
-            val said = f?.let { changeOf(it.bodies[n.id].orEmpty()) }.orEmpty()
-            val code = if (f != null && from != null && from in f.bodies) codeChange(f.cells[from].orEmpty(), f.cells[n.id].orEmpty()) else ""
-            val score = if (f != null && metric != null) scoreOf(n.id, f.runs, metric) else null
-            val before = if (f != null && metric != null && from != null) scoreOf(from, f.runs, metric) else null
-            val by = if (score != null && before != null) score - before else null
-            val up = metric?.let { higherIsBetter(it) }
-            val here = n.id == noteId
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (here) Modifier else Modifier.plainClick { onOpen(n.id) })
-                    .padding(start = (minOf(depth, 6) * 16).dp).padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (depth > 0) Text("└", Modifier.padding(end = 8.dp), style = Type.output, color = t.faint)
-                Column(Modifier.weight(1f)) {
-                    Text(displayTitle(n.title), style = Type.body.copy(fontWeight = if (here) FontWeight.Medium else FontWeight.Normal), color = if (n.title.isBlank()) t.muted else t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val words = if (depth == 0 && said.isEmpty()) (if (f != null) "The first version" else "") else listOf(said, code).filter { it.isNotEmpty() }.joinToString(" · ")
-                    if (words.isNotEmpty()) Text(words, style = Type.xs, color = t.muted)
-                }
-                if (score != null) Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
-                    Text(formatLogged(JsonPrimitive(score)), style = Type.output, color = t.fg)
-                    if (by != null) Text(
-                        if (by == 0.0) "same" else (if (by > 0) "+" else "−") + formatLogged(JsonPrimitive(kotlin.math.abs(by))),
-                        style = Type.output.copy(fontSize = Type.xs.fontSize),
-                        color = if (by == 0.0 || up == null) t.faint else if ((by > 0) == up) t.ok else t.fail,
-                    )
+        if (tree.size > 1) Conductor(Modifier.padding(top = 12.dp)) {
+            Column {
+                tree.forEach { (n, depth) ->
+                    val from = n.derivedFrom
+                    val said = f?.let { changeOf(it.bodies[n.id].orEmpty()) }.orEmpty()
+                    val code = if (f != null && from != null && from in f.bodies) codeChange(f.cells[from].orEmpty(), f.cells[n.id].orEmpty()) else ""
+                    val score = if (f != null && metric != null) scoreOf(n.id, f.runs, metric) else null
+                    val before = if (f != null && metric != null && from != null) scoreOf(from, f.runs, metric) else null
+                    AttemptRow(
+                        n, from, depth, here = n.id == noteId,
+                        said = if (depth == 0 && said.isEmpty()) (if (f != null) "The first version" else "") else listOf(said, code).filter { it.isNotEmpty() }.joinToString(" · "),
+                        score = score, by = if (score != null && before != null) score - before else null, up = metric?.let { higherIsBetter(it) },
+                    ) { onOpen(n.id) }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().then(if (tree.size > 1) Modifier.topLine(t.line) else Modifier)) { TextBtn("New attempt", { asking = true }) }
+        Box(Modifier.fillMaxWidth()) { TextBtn("New attempt", { asking = true }) }
     }
     if (asking) NewAttemptDialog(onStart) { asking = false }
+}
+
+/** One attempt: what was changed, and what it scored against the one it came from. Its branch says how it went. */
+@Composable
+internal fun AttemptRow(n: NoteIndexItem, from: String?, depth: Int, here: Boolean, said: String, score: Double?, /** Against the one it came from. */ by: Double?, /** Whether more is better, when that is known. */ up: Boolean?, onOpen: () -> Unit) {
+    val better = if (by == null || by == 0.0 || up == null) null else (by > 0) == up
+    val went = app.pervestiga.core.Outcome.of(n.outcome)
+    Row(
+        Modifier.fillMaxWidth().sendsCharge(n.id).then(if (here) Modifier else Modifier.plainClick(onClick = onOpen))
+            .semantics(mergeDescendants = true) { went?.let { stateDescription = it.label } }
+            .padding(start = (minOf(depth, 6) * 22).dp).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(
+            Modifier.weight(1f).knot(
+                when { went == app.pervestiga.core.Outcome.Success -> KnotState.Ok; went == app.pervestiga.core.Outcome.Failed || better == false -> KnotState.Failed; else -> KnotState.None },
+                id = n.id, from = from,
+            ),
+        ) {
+            Text(displayTitle(n.title), style = Type.body.copy(lineHeight = 24.sp, fontWeight = FontWeight.Medium), color = if (n.title.isBlank()) t.muted else t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (said.isNotEmpty()) Text(said, Modifier.padding(top = 2.dp), style = Type.sm.copy(fontSize = 13.sp, lineHeight = 18.sp), color = t.muted)
+        }
+        if (score != null) Column(horizontalAlignment = Alignment.End) {
+            Text(formatLogged(JsonPrimitive(score)), style = Type.figure, color = if (better == false) t.muted else t.fg)
+            if (by != null) Text(
+                if (by == 0.0) "same" else (if (by > 0) "+" else "−") + formatLogged(JsonPrimitive(kotlin.math.abs(by))),
+                Modifier.padding(top = 5.dp), style = Type.output.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                color = if (better == null) t.faint else if (better) t.ok else t.fail,
+            )
+        }
+    }
 }
 
 @Composable

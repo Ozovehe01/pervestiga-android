@@ -6,7 +6,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.collectAsState
 import app.pervestiga.core.plainExcerpt
 import app.pervestiga.core.searchHit
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +33,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pervestiga.core.CodeFile
+import app.pervestiga.core.KnotState
 import app.pervestiga.core.Outcome
 import app.pervestiga.core.OutcomeFilter
 import app.pervestiga.core.Project
@@ -67,6 +71,7 @@ fun NoteListScreen(
     onOpenRecentlyDeleted: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val charge = rememberRowCharge()
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
     // Shared with me: read when home shows and whenever the notes change (online; nothing offline).
     val version by app.pervestiga.data.Backend.version.collectAsState()
@@ -175,20 +180,9 @@ fun NoteListScreen(
             }
         }
         if (showProjects) {
-            item { PageColumn { Eyebrow("Projects", Modifier.padding(top = 20.dp, bottom = 10.dp)) } }
-            // Two project cards a row, then a dashed "New project".
-            val cards: List<Project?> = projects.value.orEmpty() + listOf(null)
-            items(cards.chunked(2), key = { row -> row.joinToString { it?.id ?: "new" } }) { row ->
-                PageColumn {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { p ->
-                            if (p != null) ProjectCard(p.name, perProject[p.id] ?: 0, Modifier.weight(1f)) { onOpenProject(p.id) }
-                            else NewProjectCard(Modifier.weight(1f), enabled = !busy) { prompt = "new" }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
+            item { PageColumn { Eyebrow("Projects", Modifier.padding(top = 28.dp, bottom = 10.dp)); Hairline() } }
+            items(projects.value.orEmpty(), key = { "project-" + it.id }) { p -> PageColumn { ProjectRow(p.name, perProject[p.id] ?: 0) { onOpenProject(p.id) } } }
+            item { PageColumn { NewProjectRow(enabled = !busy) { prompt = "new" } } }
             // Notes others shared with you (added by username, or opened through their link signed in): they open at their shared page.
             val invites = sharedWithMe.filter { it.pending }
             if (invites.isNotEmpty()) {
@@ -239,7 +233,7 @@ fun NoteListScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(n.title.ifBlank { "Untitled" }, style = Type.body, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(n.author?.let { "@$it" } ?: "Someone", when (n.outcome) { "success" -> "Successful"; "failed" -> "Failed"; else -> null }).joinToString(" · "), style = Type.xs, color = t.faint, maxLines = 1)
+                                Text(n.author?.let { "@$it" } ?: "Someone", style = Type.xs, color = t.faint, maxLines = 1)
                             }
                             BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp)
                         }
@@ -254,48 +248,58 @@ fun NoteListScreen(
                         Muted("Nothing matches.", Modifier.padding(vertical = 40.dp))
                     } else {
                         Column(Modifier.padding(vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Start your first note", style = Type.xl, color = t.fg)
-                            Muted("Write up an idea, drop in code, and run it on your phone or on a GPU.")
+                            Text(if (projectId != null) "No notes in this project yet." else "Your first experiment starts here.", style = Type.xl.copy(fontSize = 26.sp), color = t.fg)
+                            Muted("A note is one experiment: what you expect, the code, its output, and what happened. Start with New note, or Import to begin from a script or notebook you already have.")
                         }
                     }
                 }
             }
         }
         val sections = if (searching) listOf("" to list.orEmpty()) else app.pervestiga.core.listSections(list.orEmpty())
+        // One line runs down through every note (the web's Conductor), and how its branch ends says how that
+        // note went: reached, broken off, or not said yet. It's as heavy as what still hangs from it.
+        val total = sections.sumOf { it.second.size }
+        var passed = 0
+        var row = 0
         sections.forEach { (heading, rows) ->
-        if (heading.isNotEmpty()) item(key = "heading-$heading") { PageColumn { Eyebrow(heading, Modifier.padding(top = 22.dp, bottom = 2.dp)) } }
-        items(rows, key = { it.id }) { e ->
+        val before = passed
+        if (heading.isNotEmpty()) {
+            val i = row++
+            item(key = "heading-$heading") { PageColumn { Eyebrow(heading, Modifier.fillMaxWidth().wired(i, null, total - before, charge).padding(top = if (before == 0) 28.dp else 34.dp, bottom = 6.dp)) } }
+        }
+        val first = row
+        passed += rows.size
+        row += rows.size
+        itemsIndexed(rows, key = { _, it -> it.id }) { n, e ->
             PageColumn {
                 val (excerpt, cellCount) = details[e.id] ?: ("" to 0)
                 val pid = copy.notes[e.id]?.projectId
                 // Searching: where this note matched (the line, and the cell it's in).
                 val hit = if (query.isBlank()) null else remember(copy, query, e.id) { copy.searchHit(e.id, searchTerms(query)) }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).plainClick { onOpenNoteAt(e.id, hit?.cellId) }.padding(vertical = 14.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                val went = Outcome.of(e.outcome)
+                Column(
+                    Modifier.fillMaxWidth().plainClick { onOpenNoteAt(e.id, hit?.cellId) }
+                        .semantics(mergeDescendants = true) { went?.let { stateDescription = it.label } } // said in words for TalkBack
+                        .wired(first + n, when (went) { Outcome.Success -> KnotState.Ok; Outcome.Failed -> KnotState.Failed; null -> KnotState.None }, total - before - n, charge, line = 22.dp, top = 16.dp)
+                        .padding(vertical = 16.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        val parent = e.parentId?.let(titleOf::get)
-                        Text(
-                            buildAnnotatedString {
-                                if (parent != null) withStyle(SpanStyle(color = t.faint)) { append("$parent › ") }
-                                append(displayTitle(e.title))
-                            },
-                            style = Type.body.copy(fontFamily = Type.display, fontSize = 19.sp, fontStyle = if (e.title.isBlank()) androidx.compose.ui.text.font.FontStyle.Italic else null),
-                            color = if (e.title.isBlank()) t.muted else t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (hit != null) HitLine(hit, searchTerms(query))
-                        else if (excerpt.isNotEmpty()) Text(excerpt, Modifier.padding(top = 2.dp), style = Type.sm, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (projectId == null && pid != null && projectName[pid] != null) Meta(Icons.Folder, projectName[pid]!!)
-                            if (cellCount > 0) Meta(Icons.Code, "$cellCount ${if (cellCount == 1) "cell" else "cells"}")
-                            Text(listDate(e.updatedAt), style = Type.xs, color = t.faint, maxLines = 1)
-                        }
+                    val parent = e.parentId?.let(titleOf::get)
+                    Text(
+                        buildAnnotatedString {
+                            if (parent != null) withStyle(SpanStyle(color = t.faint)) { append("$parent › ") }
+                            append(displayTitle(e.title))
+                        },
+                        style = Type.body.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = if (e.title.isBlank()) FontWeight.Normal else FontWeight.Medium),
+                        color = if (e.title.isBlank()) t.faint else t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (hit != null) HitLine(hit, searchTerms(query))
+                    else if (excerpt.isNotEmpty()) Text(excerpt, Modifier.padding(top = 3.dp), style = Type.sm, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (projectId == null && pid != null && projectName[pid] != null) Meta(Icons.Folder, projectName[pid]!!)
+                        if (cellCount > 0) Meta(Icons.Code, "$cellCount ${if (cellCount == 1) "cell" else "cells"}")
+                        Text(listDate(e.updatedAt), style = Type.xs, color = t.faint, maxLines = 1)
                     }
-                    Outcome.of(e.outcome)?.let { OutcomeChip(it == Outcome.Success, it.label, Modifier.padding(top = 4.dp)) }
                 }
-                Hairline()
             }
         }
         }
@@ -333,36 +337,28 @@ private fun Meta(icon: androidx.compose.ui.graphics.vector.ImageVector, text: St
     }
 }
 
-/** The note's outcome (the web's OutcomeBadge): a dot and a word, green when successful, red when failed. Colour only where it means something. */
+/** A project: a folder, its name, how many notes. */
 @Composable
-private fun OutcomeChip(success: Boolean, label: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        androidx.compose.foundation.layout.Box(Modifier.size(6.dp).background(if (success) t.ok else t.fail, androidx.compose.foundation.shape.CircleShape))
-        Text(label, style = Type.xs.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = if (success) t.ok else t.fail)
+private fun ProjectRow(name: String, notes: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).plainClick(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BjIcon(Icons.Folder, size = 17.dp, tint = t.muted)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = Type.body.copy(lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$notes ${if (notes == 1) "note" else "notes"}", Modifier.padding(top = 2.dp), style = Type.xs, color = t.faint)
+        }
+        BjIcon(Icons.Chevron, tint = t.faint, size = 15.dp)
     }
-}
-
-/** A project on a raised surface: a folder, its name, how many notes. */
-@Composable
-private fun ProjectCard(name: String, notes: Int, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    Column(modifier.heightIn(min = 88.dp).clip(shape).background(t.raise).plainClick(onClick = onClick).padding(14.dp)) {
-        BjIcon(Icons.Folder, size = 16.dp, tint = t.muted)
-        Text(name, Modifier.padding(top = 10.dp), style = Type.sm.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("$notes ${if (notes == 1) "note" else "notes"}", style = Type.xs, color = t.faint)
-    }
+    Hairline()
 }
 
 /** After the projects: plain words that make a new project. */
 @Composable
-private fun NewProjectCard(modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
-    Column(
-        modifier.heightIn(min = 88.dp).plainClick(enabled = enabled, onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        BjIcon(Icons.Plus, tint = t.muted)
-        Text("New project", Modifier.padding(top = 6.dp), style = Type.sm, color = t.muted)
+private fun NewProjectRow(enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).plainClick(enabled = enabled, onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BjIcon(Icons.Plus, tint = t.muted, size = 17.dp)
+        Text("New project", style = Type.sm, color = t.muted)
     }
+    Hairline()
 }
 
 /** Where a search matched (the web's HitLine): which cell and line, then the line with the words marked. */
@@ -387,7 +383,7 @@ private fun HitLine(hit: app.pervestiga.core.SearchHit, terms: List<String>) {
         Text(where, style = Type.xs.copy(fontSize = 11.sp), color = t.faint)
         Text(
             text,
-            Modifier.padding(top = 2.dp).fillMaxWidth().background(t.raise, RoundedCornerShape(6.dp)).border(1.dp, t.line, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.padding(top = 2.dp).fillMaxWidth().background(t.raise, CutMd).border(1.dp, t.line, CutMd).padding(horizontal = 8.dp, vertical = 4.dp),
             style = if (hit.where == "code") Type.code.copy(fontSize = 12.sp) else Type.sm.copy(fontSize = 13.sp), color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

@@ -155,7 +155,7 @@ private fun MathParagraph(content: String, node: ASTNode, doc: MathDoc, color: C
                 else Placeholder((piece.source.length * 0.55f * fontSize.value).sp, fontSize, PlaceholderVerticalAlign.TextCenter),
             ) {
                 if (img != null) Image(img, contentDescription = piece.tex, modifier = Modifier.fillMaxSize())
-                else Text(piece.source, style = TextStyle(fontSize = fontSize), color = color, maxLines = 1)
+                else Text(piece.source, style = TextStyle(fontFamily = Type.sans, fontSize = fontSize), color = color, maxLines = 1)
             }
         }
     }
@@ -171,7 +171,7 @@ private fun DisplayMath(piece: MathPiece, fontSize: TextUnit, color: Color) {
         if (img != null) {
             Image(img, contentDescription = piece.tex, modifier = Modifier.size(with(density) { img.width.toDp() }, with(density) { img.height.toDp() }))
         } else {
-            Text(piece.source, style = TextStyle(fontSize = fontSize), color = color)
+            Text(piece.source, style = TextStyle(fontFamily = Type.sans, fontSize = fontSize), color = color)
         }
     }
 }

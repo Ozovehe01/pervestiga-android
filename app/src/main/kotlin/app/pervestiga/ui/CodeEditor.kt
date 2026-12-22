@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -700,7 +699,7 @@ fun CodeEditor(
                 if (activeDiag.fixable && onApplyDiagFix != null) {
                     Box(
                         Modifier
-                            .background(t.fg, RoundedCornerShape(4.dp))
+                            .background(t.fg, CutSm)
                             .plainClick { onApplyDiagFix(activeDiag) }
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
@@ -726,8 +725,8 @@ private fun FindReplaceBar(
     onReplaceAll: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val fieldShape = RoundedCornerShape(6.dp)
-    val btnShape = RoundedCornerShape(6.dp)
+    val fieldShape = CutMd
+    val btnShape = CutMd
     Column(
         Modifier.fillMaxWidth().bottomLine(t.line).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

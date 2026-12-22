@@ -1,5 +1,5 @@
 <resources>
-    <!-- Brand colours from the web's src/lib/brand.ts (only for the launcher icon and the first frame). -->
-    <color name="charcoal">#161616</color>
-    <color name="ash">#E8E6E3</color>
+    <!-- Brand colours from the web's src/lib/ui/brand.ts (only for the launcher icon and the first frame). -->
+    <color name="iron">#0B0D0F</color>
+    <color name="frost">#EEF2F4</color>
 </resources>

@@ -81,20 +81,20 @@
   },
   "tokens": {
     "dark": {
-      "bg": "#161616",
-      "fg": "#e8e6e3",
-      "muted": "#a8a6a2",
-      "faint": "#878582",
-      "fail": "#c4726a",
-      "ok": "#6fb07f"
+      "bg": "#0b0d0f",
+      "fg": "#eef2f4",
+      "muted": "#a4aeb4",
+      "faint": "#828d94",
+      "fail": "#ea7466",
+      "ok": "#5cc48c"
     },
     "light": {
-      "bg": "#e8e6e3",
-      "fg": "#161616",
-      "muted": "#4a4845",
-      "faint": "#62605d",
-      "fail": "#924840",
-      "ok": "#276a3c"
+      "bg": "#eef2f4",
+      "fg": "#0b0d0f",
+      "muted": "#434d53",
+      "faint": "#545f66",
+      "fail": "#a5372a",
+      "ok": "#176a40"
     }
   },
   "input": {

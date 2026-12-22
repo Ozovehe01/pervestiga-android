@@ -18,7 +18,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +83,7 @@ private fun DeletedRow(n: Note, busy: Boolean, onRestore: () -> Unit, onDelete: 
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    displayTitle(n.title), style = Type.body.copy(fontFamily = Type.display, fontSize = 18.sp, fontStyle = if (n.title.isBlank()) FontStyle.Italic else null),
+                    displayTitle(n.title), style = Type.body.copy(fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
                     color = if (n.title.isBlank()) t.muted else t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(daysLeftText(n.deletedAt!!), style = Type.xs, color = t.faint)

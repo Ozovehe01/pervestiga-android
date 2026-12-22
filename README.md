@@ -72,7 +72,7 @@ Built with AI coding assistance from Claude Code, Anthropic's coding agent. The 
 
 In the app: Claude (Anthropic), through the web's API, for Fix and the Assistant, and the phone's own speech recognition for dictation.
 
-Fonts: Newsreader, Inter and JetBrains Mono, under the SIL Open Font License. Libraries are listed in `gradle/libs.versions.toml`: Jetpack Compose, Kotlin coroutines and serialization, supabase-kt, Ktor, Chaquopy, AndroidX Credentials, JLaTeXMath, AndroidSVG and multiplatform-markdown-renderer. Built into the APK from source: CPython, Ruff, OpenBLAS, numpy, pandas, matplotlib, scipy, scikit-learn and Pillow; Plotly, Bokeh, seaborn and Altair come from PyPI. The map layout is a port of d3-force. Each is under its own license.
+Fonts: Archivo and JetBrains Mono, under the SIL Open Font License. Libraries are listed in `gradle/libs.versions.toml`: Jetpack Compose, Kotlin coroutines and serialization, supabase-kt, Ktor, Chaquopy, AndroidX Credentials, JLaTeXMath, AndroidSVG and multiplatform-markdown-renderer. Built into the APK from source: CPython, Ruff, OpenBLAS, numpy, pandas, matplotlib, scipy, scikit-learn and Pillow; Plotly, Bokeh, seaborn and Altair come from PyPI. The map layout is a port of d3-force. Each is under its own license.
 
 ## Limits
 

@@ -80,7 +80,7 @@ private fun RefereeReview(view: RefereeView, follows: Boolean) {
     }
 }
 
-private val TITLE = Type.body.copy(fontFamily = Type.display, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+private val TITLE = Type.xl.copy(fontSize = 19.sp, lineHeight = 25.sp)
 
 /** A part of the page of its own: a hairline above and below, no box. */
 @Composable

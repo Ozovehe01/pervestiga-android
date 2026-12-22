@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -78,16 +76,16 @@ private fun ShareToggle(label: String, detail: String, on: Boolean, enabled: Boo
             Text(detail, style = Type.xs, color = t.muted)
         }
         Box(
-            Modifier.size(40.dp, 24.dp).background(if (on) t.fg else t.tint, RoundedCornerShape(12.dp)).border(1.dp, if (on) t.fg else t.line, RoundedCornerShape(12.dp)).padding(3.dp),
+            Modifier.size(40.dp, 24.dp).background(if (on) t.fg else t.tint, CutXl).border(1.dp, if (on) t.fg else t.line, CutXl).padding(3.dp),
             contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-        ) { Box(Modifier.size(18.dp).background(if (on) t.bg else t.muted, CircleShape)) }
+        ) { Box(Modifier.size(18.dp).background(if (on) t.bg else t.muted, Stud)) }
     }
 }
 
 @Composable
 private fun PersonRow(name: String, role: String, onRemove: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(32.dp).border(1.dp, t.line, CircleShape).background(t.tint, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).border(1.dp, t.line, Stud).background(t.tint, Stud), contentAlignment = Alignment.Center) {
             Text(name.removePrefix("@").take(1).uppercase(), style = Type.sm, color = t.fg)
         }
         Text(name, Modifier.weight(1f), style = Type.body, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -173,7 +171,7 @@ fun ShareDialog(noteId: String, title: String, onDismiss: () -> Unit) {
                 Text("General access", Modifier.padding(top = 16.dp, bottom = 4.dp), style = Type.xs, color = t.muted)
                 val access = r?.access ?: "people"
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(32.dp).background(if (access == "link") t.fg else t.tint, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(32.dp).background(if (access == "link") t.fg else t.tint, Stud), contentAlignment = Alignment.Center) {
                         BjIcon(if (access == "link") Icons.Globe else Icons.Lock, tint = if (access == "link") t.bg else t.muted, size = 16.dp)
                     }
                     Column(Modifier.weight(1f)) {

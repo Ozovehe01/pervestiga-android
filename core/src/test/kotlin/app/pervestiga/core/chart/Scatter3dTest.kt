@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Scatter3dTest {
-    private val theme = ChartTheme(0xff161616.toInt(), 0xffe8e6e3.toInt(), 0xff8a8885.toInt(), 0xff2a2a2a.toInt())
+    private val theme = ChartTheme(0xff0b0d0f.toInt(), 0xffeef2f4.toInt(), 0xffa4aeb4.toInt(), 0xff20272b.toInt())
     private val chart = Chart(
         "Embedding", Axis("x"), Axis("y"),
         listOf(

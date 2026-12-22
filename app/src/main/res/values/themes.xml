@@ -1,7 +1,7 @@
 <resources>
-    <!-- Compose draws everything; this only sets the first frame before it does. Light: ash. -->
+    <!-- Compose draws everything; this only sets the first frame before it does. Light: frost. -->
     <style name="Theme.Pervestiga" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/ash</item>
+        <item name="android:windowBackground">@color/frost</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

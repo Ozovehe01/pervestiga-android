@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -52,13 +50,11 @@ fun LiveTraining(live: RunLive) {
     if (name == null && progress == null && gpu == null && live.warning == null) return
     val small = Type.output.copy(fontSize = Type.xs.fontSize)
 
-    Column(Modifier.padding(top = 10.dp).fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth().card().padding(vertical = 14.dp)) {
         live.warning?.let { Text(it, Modifier.padding(bottom = if (name != null || progress != null || gpu != null) 12.dp else 0.dp), style = Type.sm, color = t.fg) }
         if (progress != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).height(6.dp).background(t.tint, RoundedCornerShape(50))) {
-                    Box(Modifier.fillMaxWidth(progress.done.toFloat() / progress.total).fillMaxHeight().background(t.fg, RoundedCornerShape(50)))
-                }
+                Channel(progress.done.toFloat() / progress.total, Modifier.weight(1f), color = t.run)
                 Text("${progress.done}/${progress.total}${progress.left?.let { " · $it left" } ?: ""}", Modifier.padding(start = 12.dp), style = small, color = t.muted)
             }
         }
@@ -80,7 +76,7 @@ fun LiveTraining(live: RunLive) {
                 FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (n in names) {
                         val on = n == name
-                        Text(n, style = small, color = if (on) t.bg else t.muted, modifier = Modifier.background(if (on) t.fg else t.tint, RoundedCornerShape(50)).clickable { picked = n }.padding(horizontal = 10.dp, vertical = 5.dp))
+                        Text(n, style = small, color = if (on) t.bg else t.muted, modifier = Modifier.background(if (on) t.fg else t.tint, CutMd).clickable { picked = n }.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
             }
@@ -105,7 +101,7 @@ private fun SeriesCurve(name: String, points: List<List<Double>>) {
             fun x(s: Double) = (pad + (s - first) * (size.width - 2 * pad) / span).toFloat()
             fun y(v: Double) = (pad + (hi - v) * (size.height - 2 * pad) / (hi - lo)).toFloat()
             val path = Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(x(p[0]), y(p[1])) else lineTo(x(p[0]), y(p[1])) } }
-            drawPath(path, ink.copy(alpha = 0.85f), style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, ink.copy(alpha = 0.85f), style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Bevel))
         }
         Column(Modifier.width(56.dp).fillMaxHeight().padding(start = 8.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.End) {
             Text(formatLogged(JsonPrimitive(hi)), style = small, color = t.faint, maxLines = 1)

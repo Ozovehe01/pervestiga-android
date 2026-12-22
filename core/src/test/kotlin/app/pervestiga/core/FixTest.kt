@@ -22,4 +22,10 @@ class FixTest {
     @Test fun noChangeNoHunks() {
         assertEquals(emptyList<DiffLine?>(), diffHunks(lineDiff("a\nb", "a\nb")))
     }
+
+    // As the web's: a new file is its own lines, nothing else.
+    @Test fun aNewFileIsItsOwnLines() {
+        assertEquals(listOf("a", "", "b").map { DiffOp(DiffKind.Add, it) }, lineDiff("", "a\n\nb\n"))
+        assertEquals(listOf(DiffOp(DiffKind.Del, "a")), lineDiff("a\n", ""))
+    }
 }

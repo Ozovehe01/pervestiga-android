@@ -13,6 +13,7 @@ class PervestigaApp : Application() {
         // runs onCreate in every process, so app setup is limited to the main one.
         if (isWorkerProcess(processName())) return
         ThemePref.load(this)
+        app.pervestiga.ui.Letters.load(this)
         app.pervestiga.data.OutputStore.init(cacheDir)
         app.pervestiga.data.Offline.init(this)
         app.pervestiga.data.PendingOutputs.init(this)

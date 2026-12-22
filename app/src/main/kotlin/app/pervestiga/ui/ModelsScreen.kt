@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -82,7 +81,7 @@ fun ModelsScreen(onHome: () -> Unit, onSettings: () -> Unit) {
                 if (entries != null && models.isEmpty()) {
                     Column(Modifier.padding(top = 10.dp).fillMaxWidth().card().padding(16.dp)) {
                         Muted("No models yet.")
-                        Text(EMPTY_CODE, Modifier.padding(top = 12.dp).fillMaxWidth().background(t.tint, RoundedCornerShape(8.dp)).horizontalScroll(rememberScrollState()).padding(12.dp), style = Type.output.copy(fontSize = Type.xs.fontSize), color = t.fg, softWrap = false)
+                        Text(EMPTY_CODE, Modifier.padding(top = 12.dp).fillMaxWidth().background(t.tint, CutLg).horizontalScroll(rememberScrollState()).padding(12.dp), style = Type.output.copy(fontSize = Type.xs.fontSize), color = t.fg, softWrap = false)
                     }
                 }
             }
@@ -212,9 +211,9 @@ private fun TryBox(e: LabEntry) {
         for (turn in turns) {
             Text("You: ${turn.prompt}", Modifier.padding(top = 12.dp), style = Type.sm, color = t.muted)
             if (turn.reply != null) {
-                Text(turn.reply.ifEmpty { "(empty)" }, Modifier.padding(top = 6.dp).fillMaxWidth().background(t.tint, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.sm, color = t.fg)
+                Text(turn.reply.ifEmpty { "(empty)" }, Modifier.padding(top = 6.dp).fillMaxWidth().background(t.tint, CutLg).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.sm, color = t.fg)
             } else {
-                Text(turn.error ?: "No reply.", Modifier.padding(top = 6.dp).fillMaxWidth().background(t.tint, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.output.copy(fontSize = Type.xs.fontSize), color = t.fail)
+                Text(turn.error ?: "No reply.", Modifier.padding(top = 6.dp).fillMaxWidth().background(t.tint, CutLg).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.output.copy(fontSize = Type.xs.fontSize), color = t.fail)
             }
             turn.ms?.let { Text(String.format(java.util.Locale.US, "%.1f s", it / 1000.0), Modifier.padding(top = 4.dp), style = Type.xs, color = t.faint) }
         }

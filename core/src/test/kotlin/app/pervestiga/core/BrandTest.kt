@@ -1,7 +1,7 @@
 package app.pervestiga.core
 
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -12,13 +12,15 @@ class BrandTest {
 
     @Test fun brandAndMark() {
         val brand = web["brand"]!!.jsonObject
-        assertEquals(brand["charcoal"]!!.jsonPrimitive.content, BrandColors.CHARCOAL)
-        assertEquals(brand["ash"]!!.jsonPrimitive.content, BrandColors.ASH)
+        assertEquals(brand["iron"]!!.jsonPrimitive.content, BrandColors.IRON)
+        assertEquals(brand["frost"]!!.jsonPrimitive.content, BrandColors.FROST)
         val mark = web["mark"]!!.jsonObject
         assertEquals(mark["viewBox"]!!.jsonPrimitive.int, Mark.VIEW_BOX)
-        assertEquals(mark["stroke"]!!.jsonPrimitive.int, Mark.STROKE)
-        assertEquals(mark["paths"]!!.jsonArray.map { it.jsonPrimitive.content }, Mark.PATHS)
-        assertEquals(mark["fills"]!!.jsonArray.map { it.jsonPrimitive.content }, Mark.FILLS)
+        assertEquals(mark["path"]!!.jsonPrimitive.content, Mark.PATH)
+        val name = web["name"]!!.jsonObject
+        assertEquals(name["width"]!!.jsonPrimitive.double, Wordmark.WIDTH, 0.0)
+        assertEquals(name["height"]!!.jsonPrimitive.double, Wordmark.HEIGHT, 0.0)
+        assertEquals(name["path"]!!.jsonPrimitive.content, Wordmark.PATH)
     }
 
     @Test fun palettesMatchGlobalsCss() {

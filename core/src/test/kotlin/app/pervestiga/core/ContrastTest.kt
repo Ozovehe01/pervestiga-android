@@ -7,7 +7,7 @@ import org.junit.Test
 /** WCAG AA for the theme: every token used as text is ≥ 4.5:1 on the page (bg) and on code blocks (tint), both themes. */
 class ContrastTest {
     private fun text(p: Palette) = mapOf(
-        "fg" to p.fg, "muted" to p.muted, "faint" to p.faint, "ok" to p.ok, "fail" to p.fail,
+        "fg" to p.fg, "muted" to p.muted, "faint" to p.faint, "ok" to p.ok, "fail" to p.fail, "run" to p.run,
         "hl-keyword" to p.hlKeyword, "hl-string" to p.hlString, "hl-number" to p.hlNumber, "hl-comment" to p.hlComment, "hl-type" to p.hlType,
     )
 
@@ -24,9 +24,7 @@ class ContrastTest {
 
     @Test fun ratioMatchesWcag() {
         assertEquals(21.0, contrastRatio("#000000", "#ffffff"), 1e-9)
-        assertEquals(1.0, contrastRatio("#161616", "#161616"), 1e-9)
-        assertEquals(4.92, contrastRatio("#878582", "#161616"), 0.005) // dark faint, the value the web uses
-        assertTrue(contrastRatio("#6f6d6a", "#161616") < 4.5) // the old dark faint this replaced
-        assertTrue(contrastRatio("#b0625a", "#161616") < 4.5) // the old dark fail
+        assertEquals(1.0, contrastRatio("#0b0d0f", "#0b0d0f"), 1e-9)
+        assertEquals(4.48, contrastRatio("#777777", "#ffffff"), 0.005)
     }
 }

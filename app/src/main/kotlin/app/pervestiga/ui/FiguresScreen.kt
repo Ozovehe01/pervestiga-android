@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,7 +102,7 @@ fun FiguresScreen(onHome: () -> Unit, onSettings: () -> Unit, onOpen: (noteId: S
             Column(Modifier.clickable { onOpen(f.noteId, f.cellId) }) {
                 val image = rememberOutputImage(f.item.copy(files = mapOf("png" to f.file)), remember(f.outputs) { OutputFiles.Saved(f.outputs) }, 720)
                 val paper = if (t.dark) Color(0xFFF3F2EE) else Color.White
-                val shape = RoundedCornerShape(10.dp)
+                val shape = CutXl
                 Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(shape).background(paper).border(1.dp, t.line, shape)) {
                     image?.let { Image(it, f.title.ifEmpty { "Figure" }, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }

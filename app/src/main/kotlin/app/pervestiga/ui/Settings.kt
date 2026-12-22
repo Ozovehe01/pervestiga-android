@@ -11,8 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.padding
@@ -62,7 +60,7 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
         Section("Account") {
             // Who is signed in: an initial in a ring, the username, the email.
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(48.dp).background(t.bg, CircleShape).border(1.dp, t.line, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).background(t.bg, Stud).border(1.dp, t.line, Stud), contentAlignment = Alignment.Center) {
                     Text(username.take(1).uppercase(), style = Type.xl.copy(fontSize = 20.sp), color = t.fg)
                 }
                 Column(Modifier.weight(1f)) {
@@ -87,7 +85,7 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
         Row(Modifier.padding(top = 32.dp, bottom = 48.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             TextBtn("How your keys are kept", { uri.openUri("${BuildConfig.WEB_URL}/security") })
             Box(
-                Modifier.heightIn(min = 44.dp).border(1.dp, t.line, CircleShape).plainClick { scope.launch { runCatching { Accounts.signOut() } } }.padding(horizontal = 16.dp),
+                Modifier.heightIn(min = 44.dp).border(1.dp, t.line, Stud).plainClick { scope.launch { runCatching { Accounts.signOut() } } }.padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Sign out", style = Type.sm, color = t.fail) }
         }
@@ -311,10 +309,7 @@ private fun Meter(label: String, used: Double, limit: Double, note: String?) {
             val full = used >= limit
             Text(if (full) "Limit reached · ${num(limit)}" else "${num(used)} / ${num(limit)}", style = Type.xs.copy(fontFamily = Type.mono), color = if (full) t.fail else t.muted)
         }
-        val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
-        androidx.compose.foundation.layout.Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(6.dp).background(t.tint, shape)) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(if (fraction >= 1f) t.fail else t.fg.copy(alpha = 0.7f), shape))
-        }
+        Channel(fraction, Modifier.padding(top = 4.dp).fillMaxWidth(), color = if (fraction >= 1f) t.fail else t.fg)
         if (note != null) Text(note, Modifier.padding(top = 4.dp), style = Type.xs, color = t.faint)
     }
 }
@@ -330,6 +325,7 @@ private fun NotesFolderRow() {
     Muted(
         if (on) "Every note is also a Markdown file in ${app.pervestiga.data.NoteFolder.location}, one folder per project, kept up to date by itself, even offline."
         else "Turn on to keep every note as a Markdown file in ${app.pervestiga.data.NoteFolder.location}.",
+        Modifier.padding(vertical = 14.dp),
         color = t.faint,
     )
 }
@@ -353,7 +349,7 @@ private fun DeleteAccountRow(username: String) {
             Text("Your notes, data, models and account, for good.", style = Type.sm, color = t.muted)
         }
         Box(
-            Modifier.heightIn(min = 40.dp).border(1.dp, t.fail.copy(alpha = 0.4f), RoundedCornerShape(50)).plainClick { typed = ""; error = null; open = true }.padding(horizontal = 14.dp),
+            Modifier.heightIn(min = 40.dp).border(1.dp, t.fail.copy(alpha = 0.4f), Stud).plainClick { typed = ""; error = null; open = true }.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) { Text("Delete account", style = Type.sm, color = t.fail) }
     }
@@ -378,7 +374,7 @@ private fun DeleteAccountRow(username: String) {
         },
         confirmButton = {
             Box(
-                Modifier.heightIn(min = 44.dp).background(if (matches && !busy) t.fail else t.fail.copy(alpha = 0.4f), RoundedCornerShape(50))
+                Modifier.heightIn(min = 44.dp).background(if (matches && !busy) t.fail else t.fail.copy(alpha = 0.4f), Stud)
                     .plainClick(enabled = matches && !busy) {
                         busy = true
                         error = null

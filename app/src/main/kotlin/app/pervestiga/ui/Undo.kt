@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,7 +62,7 @@ fun UndoBar(modifier: Modifier = Modifier) {
         delay(UNDO_SECONDS * 1000L)
         UndoOffers.dismiss(offer.id)
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = CutXl
     PageColumn(modifier.padding(vertical = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(shape).background(t.raise).border(1.dp, t.line, shape).padding(start = 16.dp, end = 8.dp)

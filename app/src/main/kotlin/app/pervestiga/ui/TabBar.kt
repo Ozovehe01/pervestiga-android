@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -41,7 +40,7 @@ fun TabBar(current: String, onTab: (String) -> Unit) {
             for ((id, _) in TABS) {
                 val on = id == current
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().semantics { selected = on }.plainClick(role = Role.Tab) { onTab(id) },
+                    Modifier.weight(1f).fillMaxHeight().struck(on).semantics { selected = on }.plainClick(role = Role.Tab) { onTab(id) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -69,8 +68,8 @@ fun AccountButton(onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (screenWidthDp() >= 360) Text("Settings", style = Type.sm, color = t.muted, maxLines = 1)
-        androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 6.dp).size(32.dp).background(t.raise, CircleShape).border(1.dp, t.line, CircleShape), contentAlignment = Alignment.Center) {
-            Text((name.ifEmpty { "?" }).take(1).uppercase(), style = Type.sm.copy(fontFamily = Type.display, fontSize = 15.sp), color = t.fg)
+        androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 6.dp).size(32.dp).background(t.raise, Stud).border(1.dp, t.line, Stud), contentAlignment = Alignment.Center) {
+            Text((name.ifEmpty { "?" }).take(1).uppercase(), style = Type.xl.copy(fontSize = 14.sp), color = t.fg)
         }
     }
 }

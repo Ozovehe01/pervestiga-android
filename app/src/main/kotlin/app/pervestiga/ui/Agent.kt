@@ -15,9 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.stateDescription
+import app.pervestiga.core.KnotState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -203,7 +204,7 @@ fun AgentBar(session: AgentSession, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        BreathingDot()
+        Arc(t.run)
         ShimmerText(doing, Modifier.weight(1f))
         TextBtn("Open", onOpen)
         FilledBtn("Stop", { session.stop() }, variant = ButtonVariant.Neutral, small = true)
@@ -212,7 +213,7 @@ fun AgentBar(session: AgentSession, onOpen: () -> Unit) {
 
 /**
  * One request to the assistant (the web's assistant-panel.tsx): your message on the right; while it
- * works, what it says it's doing, each thing done in the note (✓ ran, ✗ failed) and a live line with
+ * works, what it says it's doing, each thing done in the note, on one line, and a live line with
  * the time; when it's done, the steps fold into one line ("Worked 41 s · ran 2 cells") above the
  * answer, with Copy, Undo and Delete.
  */
@@ -233,7 +234,7 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Assistant request" }) {
         Text(
             (if (item.voice) "🎙 " else "") + item.request,
-            Modifier.align(Alignment.End).fillMaxWidth(0.85f).wrapContentWidth(Alignment.End).background(t.tint, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+            Modifier.align(Alignment.End).fillMaxWidth(0.85f).wrapContentWidth(Alignment.End).background(t.tint, CutXl).padding(horizontal = 14.dp, vertical = 9.dp),
             style = Type.body, color = t.fg,
         )
         if (s is AgentState.Working) {
@@ -250,18 +251,13 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BreathingDot()
+                Arc(t.run)
                 ShimmerText(s.doing, Modifier.weight(1f))
                 Text(duration(secs) + stepBadge, style = Type.code, color = t.faint)
                 if (hasDetails) BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp, modifier = Modifier.rotate(if (thoughtsOpen) 90f else 0f))
             }
             if (thoughtsOpen && hasDetails) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 260.dp)
-                        .padding(start = 6.dp).leftLine(t.line).padding(start = 12.dp)
-                        .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Told(260.dp) {
                     s.plan?.let { PlanList(it, working = true) }
                     latestThought?.let { NarrationWithReferee(it) }
                     Activity(steps)
@@ -317,12 +313,7 @@ fun Finished(
                 BjIcon(Icons.Chevron, tint = t.muted, size = 14.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
                 Text(workedLine(secs, actions), style = Type.sm, color = t.muted)
             }
-            if (open) Column(
-                Modifier.fillMaxWidth().heightIn(max = 320.dp)
-                    .padding(start = 6.dp).leftLine(t.line).padding(start = 12.dp)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            if (open) Told(320.dp) {
                 plan?.let { PlanList(it, working = false) }
                 narration.forEach { NarrationWithReferee(it) }
                 Activity(actions)
@@ -343,7 +334,15 @@ fun Finished(
     }
 }
 
-/** Each thing done in the note: ✓ ran cleanly, ✗ failed, • the rest; each opens to show the code, the change, what the run gave, or the text. */
+/** What it did, on one line (the web's Told): each branch says how that step went. */
+@Composable
+private fun Told(most: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Conductor(Modifier.fillMaxWidth(), indent = 24.dp, trunk = 6.dp) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content() } }
+    }
+}
+
+/** Each thing done in the note; each opens to show the code, the change, what the run gave, or the text. */
 @Composable
 private fun Activity(actions: List<app.pervestiga.core.AgentAction>) {
     if (actions.isEmpty()) return
@@ -355,16 +354,13 @@ private fun Activity(actions: List<app.pervestiga.core.AgentAction>) {
 @Composable
 private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
     var open by androidx.compose.runtime.remember { mutableStateOf(false) }
+    val went = when (a.tone) { "ok" -> KnotState.Ok; "fail" -> KnotState.Failed; else -> KnotState.None }
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 32.dp).clip(RoundedCornerShape(6.dp)).plainClick(enabled = a.detail != null && a.detail?.kind !in CARDS) { open = !open },
+            Modifier.fillMaxWidth().heightIn(min = 32.dp).knot(went, line = 32.dp).plainClick(enabled = a.detail != null && a.detail?.kind !in CARDS) { open = !open }
+                .semantics { if (went == KnotState.Failed) stateDescription = "Failed" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            when (a.tone) {
-                "ok" -> BjIcon(Icons.Check, tint = t.ok, size = 14.dp)
-                "fail" -> BjIcon(Icons.X, tint = t.fail, size = 14.dp)
-                else -> Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(5.dp).background(t.faint, androidx.compose.foundation.shape.CircleShape)) }
-            }
             Text(a.text, style = Type.code, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (a.detail != null && a.detail?.kind !in CARDS) BjIcon(Icons.Chevron, tint = t.faint, size = 12.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
         }
@@ -373,9 +369,8 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
         else if (d?.kind == "delete_data") DeleteDataCard(d.text, d.size)
         else if (d?.kind == "connect_folder") ConnectFolderCard(d.text)
         else if (open && d != null) Box(
-            Modifier.padding(start = 22.dp, top = 4.dp, bottom = 8.dp).fillMaxWidth().heightIn(max = 280.dp)
-                .background(t.raise, RoundedCornerShape(10.dp)).border(1.dp, t.line, RoundedCornerShape(10.dp))
-                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(10.dp),
+            Modifier.padding(top = 4.dp, bottom = 8.dp).fillMaxWidth().heightIn(max = 280.dp).leftLine(t.line)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
         ) {
             when (d.kind) {
                 "diff" -> Column {
@@ -404,12 +399,11 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
 /** Details shown as a card with a button, not opened from the row. */
 private val CARDS = setOf("proposal", "delete_data", "connect_folder")
 
-/** The frame the Assistant's asks share (the web's AskCard): a titled card, its body, and its buttons. */
+/** What the Assistant's asks share (the web's AskCard): a line down the side, what it asks, and the buttons. */
 @Composable
 private fun AskCard(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, aside: String? = null, body: @Composable () -> Unit, actions: @Composable () -> Unit) {
     Column(
-        Modifier.padding(start = 22.dp, top = 4.dp, bottom = 8.dp).fillMaxWidth()
-            .background(t.raise, RoundedCornerShape(10.dp)).border(1.dp, t.line, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
+        Modifier.padding(top = 6.dp, bottom = 10.dp).fillMaxWidth().leftLine(t.fg).padding(start = 14.dp, top = 2.dp, bottom = 2.dp)
             .semantics { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -427,9 +421,9 @@ private fun AskCard(label: String, icon: androidx.compose.ui.graphics.vector.Ima
 @Composable
 private fun AskButton(text: String, filled: Boolean = false, enabled: Boolean = true, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
     Row(
-        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(6.dp))
-            .then(if (filled) Modifier.background(t.fg) else Modifier.border(1.dp, t.line, RoundedCornerShape(6.dp)))
-            .plainClick(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.heightIn(min = 36.dp).clip(CutMd)
+            .then(if (filled) Modifier.background(t.fg) else Modifier.border(1.dp, t.line, CutMd))
+            .chargeClick(enabled = enabled, color = if (filled) t.bg else t.fg, onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         icon?.let { BjIcon(it, tint = if (filled) t.bg else t.fg, size = 14.dp) }
@@ -440,7 +434,7 @@ private fun AskButton(text: String, filled: Boolean = false, enabled: Boolean = 
 @Composable
 private fun TapFailed(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        BjIcon(Icons.X, tint = t.fail, size = 14.dp)
+        Ended(false)
         Text(text, style = Type.xs, color = t.fg)
     }
 }
@@ -455,8 +449,8 @@ private fun DeleteDataCard(name: String, size: Long) {
     var state by androidx.compose.runtime.remember { mutableStateOf("idle") }
     val mb = if (size >= 1_048_576) "%.1f MB".format(java.util.Locale.US, size / 1_048_576.0) else "${maxOf(1L, Math.round(size / 1024.0))} KB"
     if (state == "deleted" || state == "kept") {
-        Row(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (state == "deleted") BjIcon(Icons.Check, tint = t.ok, size = 14.dp) else BjIcon(Icons.X, tint = t.faint, size = 14.dp)
+        Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (state == "deleted") Ended(true) else BjIcon(Icons.X, tint = t.faint, size = 14.dp)
             Text(if (state == "deleted") "Deleted $name from your Data library." else "Kept $name. Nothing was deleted.", style = Type.xs, color = t.muted)
         }
         return
@@ -465,7 +459,7 @@ private fun DeleteDataCard(name: String, size: Long) {
         label = "Delete $name from your Data library?", icon = Icons.Trash, title = "The Assistant asks to delete a file",
         body = {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(t.bg).border(1.dp, t.line, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+                Modifier.fillMaxWidth().clip(CutMd).background(t.bg).border(1.dp, t.line, CutMd).padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 BjIcon(Icons.Database, tint = t.muted, size = 16.dp)
@@ -499,8 +493,8 @@ private fun ConnectFolderCard(why: String) {
     var problem by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
     val folder = rememberFolderConnector({ problem = it }) { name -> done = name; send?.invoke("I connected the folder “$name”. Go on.") }
     done?.let { name ->
-        Row(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BjIcon(Icons.Check, tint = t.ok, size = 14.dp)
+        Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Ended(true)
             Text("Connected $name.", style = Type.xs, color = t.muted)
         }
         return
@@ -546,7 +540,7 @@ private fun ProposalCard(p: app.pervestiga.core.NoteProposal) {
         actions = {
             if (apply != null) {
                 if (done) Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BjIcon(Icons.Check, tint = t.ok, size = 14.dp)
+                    Ended(true)
                     Text(if (state == "already") "Already in that note" else "Applied", style = Type.sm, color = t.fg)
                     if (nav != null && p.noteId.isNotBlank()) {
                         TextBtn("Open the note", { nav.navigate("note/${p.noteId}") }, style = Type.xs, underline = true)
@@ -561,7 +555,7 @@ private fun ProposalCard(p: app.pervestiga.core.NoteProposal) {
     )
 }
 
-/** The plan as a checklist: finished steps ticked, the one it's on turning (while it works), the rest waiting. */
+/** The plan as a checklist: finished steps struck, the one it's on arcing (while it works), the rest waiting. */
 @Composable
 private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = "Plan" }) {
@@ -569,13 +563,7 @@ private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
             val done = i < plan.done
             val now = working && i == plan.done
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        done -> BjIcon(Icons.Check, tint = t.ok, size = 14.dp)
-                        now -> BreathingDot(9.dp)
-                        else -> Box(Modifier.size(11.dp).border(1.dp, t.faint, androidx.compose.foundation.shape.CircleShape))
-                    }
-                }
+                if (now) Arc(t.run, size = 14.dp) else Ended(if (done) true else null)
                 if (now) ShimmerText(step) else Text(step, style = Type.sm, color = t.muted)
             }
         }
@@ -585,7 +573,7 @@ private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
 @Composable
 private fun IconTap(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).plainClick(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(40.dp).clip(CutLg).chargeClick(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { BjIcon(icon, tint = if (enabled) t.muted else t.faint, size = 18.dp) }
 }

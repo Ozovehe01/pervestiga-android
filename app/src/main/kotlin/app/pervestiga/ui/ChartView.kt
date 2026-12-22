@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Typeface
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -53,7 +52,6 @@ import kotlin.math.max
 /** Draws scene ops on any Android Canvas (the screen through Compose, or a Bitmap for export). */
 fun drawOps(canvas: Canvas, ops: List<Op>) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     var clipped = false
     for (op in ops) {
         paint.reset(); paint.isAntiAlias = true
@@ -75,7 +73,7 @@ fun drawOps(canvas: Canvas, ops: List<Op>) {
             is Op.Circle -> { paint.style = Paint.Style.FILL; paint.color = op.color; canvas.drawCircle(op.x, op.y, op.r, paint) }
             is Op.Text -> {
                 paint.color = op.color; paint.textSize = op.size
-                if (op.bold) paint.typeface = bold
+                Letters.on(paint, strong = op.bold)
                 paint.textAlign = when (op.align) {
                     app.pervestiga.core.chart.Align.Left -> Paint.Align.LEFT
                     app.pervestiga.core.chart.Align.Center -> Paint.Align.CENTER
@@ -111,7 +109,7 @@ private fun polyline(pts: FloatArray, close: Boolean) = Path().apply {
 
 /** The chart drawn into a bitmap (PNG / JPG / WebP downloads): light colours on white, like the web's downloads. */
 fun renderChart(chart: Chart, width: Int, height: Int, density: Float, hidden: Set<Int>, view: Viewport?, background: Int = 0xffffffff.toInt(), camera: Camera = Camera()): Pair<Bitmap, Scene> {
-    val theme = ChartTheme(background, 0xff161616.toInt(), 0xff5c5a57.toInt(), 0xffd0cecb.toInt())
+    val theme = ChartTheme(background, 0xff0b0d0f.toInt(), 0xff434d53.toInt(), 0xffccd5d9.toInt())
     val scene = layout(chart, width.toFloat(), height.toFloat(), theme, density, view, hidden, camera = camera)
     val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     Canvas(bmp).apply { drawColor(background); drawOps(this, scene.ops) }

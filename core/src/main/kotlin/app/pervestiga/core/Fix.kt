@@ -17,10 +17,13 @@ data class DiffOp(val kind: DiffKind, val text: String)
 
 data class DiffLine(val kind: DiffKind, val text: String, val line: Int)
 
+/** A text's lines, as an editor counts them: an empty text has none, and the break at the end starts no line of its own. */
+private fun linesOf(text: String): List<String> = text.split("\n").let { if (it.last().isEmpty()) it.dropLast(1) else it }
+
 /** Line diff by longest common subsequence. Falls back to delete-all/add-all on huge inputs. */
 fun lineDiff(before: String, after: String): List<DiffOp> {
-    val a = before.split("\n")
-    val b = after.split("\n")
+    val a = linesOf(before)
+    val b = linesOf(after)
     val n = a.size
     val m = b.size
     if (n.toLong() * m > 4_000_000) return a.map { DiffOp(DiffKind.Del, it) } + b.map { DiffOp(DiffKind.Add, it) }
