@@ -1,0 +1,253 @@
+{
+  "calls": [
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 1,
+        "side": "after",
+        "text": "First."
+      },
+      "missing": null,
+      "result": "Wrote cell 1's Note after run.",
+      "text": "Wrote cell 1’s Note after run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Mine.\n\nFirst."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 1,
+        "side": "after",
+        "text": "Second."
+      },
+      "missing": null,
+      "result": "Wrote cell 1's Note after run.",
+      "text": "Wrote cell 1’s Note after run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Mine.\n\nSecond."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 1,
+        "side": "after",
+        "text": "Mine."
+      },
+      "missing": null,
+      "result": "Wrote cell 1's Note after run.",
+      "text": "Wrote cell 1’s Note after run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Mine."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 1,
+        "side": "after",
+        "text": "Mine."
+      },
+      "missing": null,
+      "result": "Wrote cell 1's Note after run.",
+      "text": "Wrote cell 1’s Note after run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Mine."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 1,
+        "side": "after",
+        "text": "Third."
+      },
+      "missing": null,
+      "result": "Wrote cell 1's Note after run.",
+      "text": "Wrote cell 1’s Note after run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "add_cell",
+        "language": "python",
+        "code": "print(1)"
+      },
+      "missing": null,
+      "result": "Added cell 2 (Python).",
+      "text": "Added cell 2 · Python",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        },
+        {
+          "before": "",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "run_cell",
+        "cell": 2
+      },
+      "missing": null,
+      "result": "Cell 2 ran without error in 10 ms.\nOutput:\n```\n1\n```\nThis cell's Note after run is empty: once you've read this, write it with write_cell_note.",
+      "text": "Ran cell 2 · 10 ms",
+      "tone": "ok",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        },
+        {
+          "before": "",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 2,
+        "side": "before",
+        "text": "Prints one."
+      },
+      "missing": "Before you finish: cell 2 has no Note before run and no Note after run. Write it with write_cell_note from what the cell does and what its output shows (it has already run, so a Note before run says what it does and why, not a prediction), then call finish with your whole answer again: the user hasn't seen it.",
+      "result": "Wrote cell 2's Note before run.",
+      "text": "Wrote cell 2’s Note before run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        },
+        {
+          "before": "Prints one.",
+          "after": ""
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 2,
+        "side": "after",
+        "text": "It printed one."
+      },
+      "missing": "Before you finish: cell 2 has no Note after run. Write it with write_cell_note from what the cell does and what its output shows (it has already run, so a Note before run says what it does and why, not a prediction), then call finish with your whole answer again: the user hasn't seen it.",
+      "result": "Wrote cell 2's Note after run.",
+      "text": "Wrote cell 2’s Note after run",
+      "tone": "plain",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        },
+        {
+          "before": "Prints one.",
+          "after": "It printed one."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "run_cell",
+        "cell": 2
+      },
+      "missing": null,
+      "result": "Cell 2 ran without error in 10 ms.\nOutput:\n```\n1\n```\nThis cell's Note after run was written for an earlier run: if this one says something else, write it again with write_cell_note.",
+      "text": "Ran cell 2 · 10 ms",
+      "tone": "ok",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        },
+        {
+          "before": "Prints one.",
+          "after": "It printed one."
+        }
+      ]
+    },
+    {
+      "call": {
+        "tool": "write_cell_note",
+        "cell": 7,
+        "side": "after",
+        "text": "No such cell."
+      },
+      "missing": null,
+      "result": "There is no cell 7; the note has 2 code cells.",
+      "text": "No cell 7",
+      "tone": "fail",
+      "notes": [
+        {
+          "before": "",
+          "after": "Third."
+        },
+        {
+          "before": "Prints one.",
+          "after": "It printed one."
+        }
+      ]
+    }
+  ],
+  "kept": {
+    "added": [
+      "new"
+    ],
+    "changed": [],
+    "note": [],
+    "cellNotes": [
+      {
+        "id": "mine",
+        "side": "after",
+        "wrote": "Third."
+      },
+      {
+        "id": "new",
+        "side": "before",
+        "wrote": "Prints one."
+      },
+      {
+        "id": "new",
+        "side": "after",
+        "wrote": "It printed one."
+      }
+    ]
+  },
+  "undone": [
+    {
+      "before": "",
+      "after": "And this."
+    }
+  ],
+  "due": "This cell's Note after run is empty: once you've read this, write it with write_cell_note.",
+  "again": "This cell's Note after run was written for an earlier run: if this one says something else, write it again with write_cell_note."
+}

@@ -432,3 +432,46 @@ write("lab.json", {
   }
   write("agent_models.json", { gpuAsk: ag.GPU_ASK, calls: made });
 }
+
+// The Assistant's write_cell_note: the same calls on the same small note, what each says and leaves
+// in the cells, what is kept for Undo, what Undo gives back, and what is asked for when notes are missing.
+{
+  const ag = await load("src/lib/ai/agent.ts");
+  const { codeHash } = await load("src/lib/run/last-run.ts");
+  const cell = (id, before = "", after = "") => ({ id, language: "python", content: "print(1)", last_run: null, note_before: before, note_after: after });
+  const cells = [cell("mine", "", "Mine.")];
+  const ran = { outcome: "ok", stdout: "1\n", stderr: "", error_line: null, line: null, ms: 10, where: "browser", ran_at: "2026-12-22T00:00:00.000Z" };
+  const note = {
+    read: async () => ({ title: "T", body: "", cells }),
+    add: async (language, content) => (cells.push({ ...cell("new"), language, content }), "new"),
+    setCode: async () => {}, setBody: async () => {},
+    remove: async (id) => { cells.splice(cells.findIndex((c) => c.id === id), 1); },
+    run: async (id) => { const c = cells.find((x) => x.id === id); c.last_run = { ...ran, code_hash: codeHash(c.content) }; },
+    setCellNote: async (id, side, text) => { cells.find((c) => c.id === id)[`note_${side}`] = text; },
+  };
+  const undo = { added: [], changed: [], note: [] };
+  const shown = () => cells.map((c) => ({ before: c.note_before, after: c.note_after }));
+  const calls = [
+    { tool: "write_cell_note", cell: 1, side: "after", text: "First." },
+    { tool: "write_cell_note", cell: 1, side: "after", text: "Second." },
+    { tool: "write_cell_note", cell: 1, side: "after", text: "Mine." },
+    { tool: "write_cell_note", cell: 1, side: "after", text: "Mine." },
+    { tool: "write_cell_note", cell: 1, side: "after", text: "Third." },
+    { tool: "add_cell", language: "python", code: "print(1)" },
+    { tool: "run_cell", cell: 2 },
+    { tool: "write_cell_note", cell: 2, side: "before", text: "Prints one." },
+    { tool: "write_cell_note", cell: 2, side: "after", text: "It printed one." },
+    { tool: "run_cell", cell: 2 },
+    { tool: "write_cell_note", cell: 7, side: "after", text: "No such cell." },
+  ];
+  const made = [];
+  for (const call of calls) {
+    const missing = ag.cellsWithoutNotes(cells, undo);
+    const r = await ag.makeCall(call, note, undo);
+    made.push({ call, missing, result: r.result, text: r.action.text, tone: r.action.tone, notes: shown() });
+  }
+  const kept = ag.keptChanges(undo);
+  cells[0].note_after += "\n\nAnd this.";
+  await ag.undoAgent(note, ag.undoFromKept(kept));
+  write("agent_cell_notes.json", { calls: made, kept, undone: shown(), due: ag.NOTE_AFTER_DUE, again: ag.NOTE_AFTER_AGAIN });
+}

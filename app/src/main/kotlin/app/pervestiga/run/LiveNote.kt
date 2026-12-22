@@ -61,6 +61,8 @@ interface OpenNote {
     fun parentId(): String?
     /** Replaces the note's text there, and saves it. */
     suspend fun setBody(text: String)
+    /** Replaces a cell's Note before run or Note after run there, and saves it; false when that cell isn't on the screen. */
+    suspend fun setCellNote(cellId: String, side: app.pervestiga.core.CellNoteSide, text: String): Boolean
     /** Saves whatever is typed and not saved yet. */
     suspend fun flush()
     fun control(cellId: String): CellControls?
@@ -163,6 +165,16 @@ class LiveNote(private val context: Context, private val noteId: String) : Agent
         screen?.let { return it.setBody(text) }
         leaving?.join()
         Backend.updateNote(noteId) { notes(text) }
+    }
+
+    override val writesCellNotes get() = true
+    override suspend fun setCellNote(id: String, side: app.pervestiga.core.CellNoteSide, text: String) {
+        control(id) // on a screen: ready once the screen shows it
+        if (screen?.setCellNote(id, side, text) == true) return
+        leaving?.join()
+        val c = cell(id)
+        val before = side == app.pervestiga.core.CellNoteSide.Before
+        Backend.updateCellNotes(id, if (before) text else c.noteBefore, if (before) c.noteAfter else text)
     }
 
     /** Stops the runs of the note's cells: every one on the screen, and [cell]'s wherever it is. */

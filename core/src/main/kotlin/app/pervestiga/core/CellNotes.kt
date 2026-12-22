@@ -2,7 +2,7 @@ package app.pervestiga.core
 
 // A code cell's two notes, as the web's cell notes: "Note before run" sits directly above the
 // cell, "Note after run" directly below its run output. Markdown in the body's format, written
-// only by the user (the assistant never writes them) and stored on the cell row (note_before,
+// by the user or the Assistant (write_cell_note) and stored on the cell row (note_before,
 // note_after). Their [[links]] count wherever the body's do: note_links() and search_notes()
 // read them in SQL; noteLinksOf() and searchHaystack() are the same rules here, checked against
 // the web's answers in cell_notes.json.

@@ -332,7 +332,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # GitHub can take a few seconds to point releases/latest at a new release.
-          for i in 1 2 3 4 5 6; do bash scripts/check-release.sh "build-${GITHUB_RUN_NUMBER}" && exit 0; sleep 10; done
+          for i in $(seq 1 18); do bash scripts/check-release.sh "build-${GITHUB_RUN_NUMBER}" && exit 0; sleep 10; done
           exit 1
       # Only the newest release is kept (the owner's choice): once this one is live and its download
       # link checked, every older release and tag is deleted, so old builds and the old commits

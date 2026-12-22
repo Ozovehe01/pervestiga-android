@@ -87,6 +87,9 @@ import app.pervestiga.core.placeNoteText
 /** Placeholder and accessible name of the note body (the user's wording). */
 private const val NOTE_LABEL = "Experiment note"
 
+/** Where the note's Delete is: not asked, asking, or deleting. */
+private enum class Deleting { No, Asking, Doing }
+
 private data class NoteText(val title: String, val notes: String)
 
 @Composable
@@ -161,6 +164,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     var title by remember(note.id) { mutableStateOf(note.title) }
     // The note body: one live Markdown block (its own text, selection and undo history).
     val body = remember(note.id) { MarkdownBlockState(note.notes) }
+    var deleting by remember(note.id) { mutableStateOf(Deleting.No) }
+    val deleteAsk = remember(note.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     // The one format bar acts on the focused Markdown block; the "+" sheet outlives that focus.
     val formatBar = remember { FormatBarController() }
     var sheetFor by remember { mutableStateOf<MarkdownBlockState?>(null) }
@@ -260,6 +265,9 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     // Opened from a search result at a cell: go to it once the cells are shown.
     var openedAt by remember(note.id) { mutableStateOf(false) }
     val onControls: (String, CellControls?) -> Unit = remember(note.id) { { sid, c -> if (c == null) controls.remove(sid) else controls[sid] = c } }
+    // How to write each cell's Note before run and Note after run, as the Assistant does.
+    val cellNotes = remember(note.id) { mutableMapOf<String, suspend (app.pervestiga.core.CellNoteSide, String) -> Unit>() }
+    val onCellNotes: (String, (suspend (app.pervestiga.core.CellNoteSide, String) -> Unit)?) -> Unit = remember(note.id) { { sid, w -> if (w == null) cellNotes.remove(sid) else cellNotes[sid] = w } }
     // The Assistant works through this screen while it's open, and goes on without it once it's left (run/LiveNote.kt).
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -277,6 +285,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                 saver.update(NoteText(title, body.text))
                 saver.flush()
             }
+            override suspend fun setCellNote(cellId: String, side: app.pervestiga.core.CellNoteSide, text: String) = cellNotes[cellId]?.let { it(side, text); true } ?: false
             override suspend fun flush() = registry.flushAll()
             override fun control(cellId: String) = controls[cellId]
             override fun stopCells() = controls.values.forEach { it.stop() }
@@ -456,7 +465,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     shown.forEachIndexed { i, s ->
                         androidx.compose.runtime.key(s.id) {
                             Box(Modifier.bringIntoViewRequester(jumpTo.getOrPut(s.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }))
-                            CodeCell(s, i, outcome, registry, preview, notesIndex, ::openNote, { sid, n -> scope.launch { registry.flushAll(); nav.navigate(outputRoute(note.id, sid, n)) } }, onControls)
+                            CodeCell(s, i, outcome, registry, preview, notesIndex, ::openNote, { sid, n -> scope.launch { registry.flushAll(); nav.navigate(outputRoute(note.id, sid, n)) } }, onControls, onCellNotes)
                         }
                     }
                     Row(Modifier.fillMaxWidth().topLine(t.line), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -493,23 +502,38 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     }, icon = Icons.Pin)
                     TextBtn("Move", { picking = !picking }, icon = Icons.Folder)
                     TextBtn("Export", { scope.launch { registry.flushAll(); exporting = true } }, icon = Icons.Download)
-                    // Deleting asks nothing: Undo shows for a few seconds, and the note waits 30 days in
-                    // Recently Deleted, where it can be restored too.
-                    TextBtn("Delete", {
-                        scope.launch {
-                            registry.flushAll()
-                            val id = note.id
-                            agent.stop()
-                            try {
-                                Backend.deleteNote(id)
-                                UndoOffers.offer("Note moved to Recently deleted.") {
-                                    Backend.restoreNote(id)
-                                    nav.navigate(noteRoute(id, null))
+                    TextBtn("Delete", { deleting = Deleting.Asking }, icon = Icons.Trash)
+                }
+                // Delete asks first, in place, and the question stays until it is answered (as the web's). After
+                // it, Undo shows for a few seconds, and the note waits 30 days in Recently Deleted.
+                if (deleting != Deleting.No) {
+                    val busy = deleting == Deleting.Doing
+                    Column(Modifier.fillMaxWidth().bringIntoViewRequester(deleteAsk).padding(top = 8.dp)) {
+                        Text("Delete this note? You can restore it for 30 days.", style = Type.sm, color = t.fg)
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextBtn(if (busy) "Deleting…" else "Yes, delete", {
+                                deleting = Deleting.Doing
+                                scope.launch {
+                                    val id = note.id
+                                    try {
+                                        registry.flushAll()
+                                        agent.stop()
+                                        Backend.deleteNote(id)
+                                        UndoOffers.offer("Note moved to Recently deleted.") {
+                                            Backend.restoreNote(id)
+                                            nav.navigate(noteRoute(id, null))
+                                        }
+                                        nav.leaveDeletedNote(projectId)
+                                    } catch (e: Exception) {
+                                        deleting = Deleting.No
+                                        uploadError = Accounts.message(e, "delete_note")
+                                    }
                                 }
-                                nav.leaveDeletedNote(projectId)
-                            } catch (e: Exception) { uploadError = Accounts.message(e, "delete_note") }
+                            }, enabled = !busy, color = t.fail)
+                            TextBtn("Cancel", { deleting = Deleting.No }, enabled = !busy)
                         }
-                    }, icon = Icons.Trash)
+                    }
+                    LaunchedEffect(Unit) { deleteAsk.bringIntoView() }
                 }
 
             }

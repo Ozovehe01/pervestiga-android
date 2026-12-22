@@ -15,8 +15,9 @@ import java.math.RoundingMode
 // tool calls to make. The app makes them on the note (add, change, run or delete its own cells; write
 // or change the note's text), reads back what each gave, and sends the next step, until the agent is
 // done, the user stops it, or [AgentLimits.STEPS] run out. It never fakes a result: code that would is
-// refused ([fakeSmell]), and "done" is checked ([unfinishedCells]). Undo puts everything back. It never
-// touches cell notes or the outcome. The parts the web also has are checked against its output (agent.json).
+// refused ([fakeSmell]), and "done" is checked ([unfinishedCells]). Undo puts everything back. It writes
+// its cells' "Note before run" and "Note after run", never over the user's own words, and never touches
+// the outcome. The parts the web also has are checked against its output (agent.json).
 
 /** The web's AGENT_LIMITS. */
 object AgentLimits {
@@ -75,6 +76,8 @@ data class AgentCall(
     val why: String? = null,
     /** find_papers: only papers from this year on. */
     val since: Int? = null,
+    /** write_cell_note: "before" (above the code) or "after" (below the output); its words are [text]. */
+    val side: String? = null,
 ) {
     companion object {
         fun add(language: String, code: String) = AgentCall("add_cell", language = language, code = code)
@@ -82,6 +85,7 @@ data class AgentCall(
         fun run(cell: Int) = AgentCall("run_cell", cell = cell)
         fun delete(cell: Int) = AgentCall("delete_cell", cell = cell)
         fun write(after: String, text: String) = AgentCall("write_note", after = after, text = text)
+        fun cellNote(cell: Int, side: String, text: String) = AgentCall("write_cell_note", cell = cell, side = side, text = text)
         fun replaceText(find: String, replace: String) = AgentCall("replace_note", find = find, replace = replace)
     }
 }
@@ -110,6 +114,8 @@ data class AgentRequest(
     val phone: PhoneAccess? = null,
     /** This app can make find_papers (the web's agentRequest.papers). */
     val papers: Boolean? = null,
+    /** This app can make write_cell_note (the web's agentRequest.cellNotes). */
+    val cellNotes: Boolean? = null,
 )
 
 /** One call's result in the live conversation, by Claude's id for the call. */
@@ -277,6 +283,7 @@ fun keptChanges(undo: AgentUndo) = KeptChanges(
     changed = undo.changed.map { KeptChanged(it.first, it.second) },
     note = undo.note.map { KeptNoteEdit(it.wrote, it.replaced) },
     files = undo.files.toList(),
+    cellNotes = undo.cellNotes.toList().ifEmpty { null },
 )
 
 /** Undo from what was kept with the turn (the web's undoFromKept): text changes are taken back by what was written. */
@@ -285,6 +292,7 @@ fun undoFromKept(c: KeptChanges) = AgentUndo().apply {
     changed += c.changed.map { it.id to it.code }
     note += c.note.map { NoteEdit("\u0000", "\u0000", it.wrote, it.replaced) }
     files += c.files
+    cellNotes += c.cellNotes.orEmpty()
 }
 
 /** A thing done, as kept with the turn, and back. */
@@ -467,7 +475,9 @@ class AgentUndo {
     val note = mutableListOf<NoteEdit>()
     /** Files on the phone it created or changed, each with its original kept (PhoneFiles.kt). */
     val files = mutableListOf<PhoneChange>()
-    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty()
+    /** What it wrote in cells' notes (write_cell_note): taken out again by what was written, the user's own words kept. */
+    val cellNotes = mutableListOf<KeptCellNote>()
+    val isEmpty get() = added.isEmpty() && changed.isEmpty() && note.isEmpty() && files.isEmpty() && cellNotes.isEmpty()
 }
 
 /** The note as the agent changes it; the app owns the cells. */
@@ -488,6 +498,10 @@ interface AgentNote {
     suspend fun remove(id: String)
     /** Replaces the note's text (write_note, replace_note, and Undo); saved like typing. */
     suspend fun setBody(text: String)
+    /** Whether [setCellNote] works here (the web's AgentNote.setCellNote, absent where it can't). */
+    val writesCellNotes: Boolean get() = false
+    /** Replaces a cell's Note before run or Note after run (write_cell_note, and Undo); saved like typing. */
+    suspend fun setCellNote(id: String, side: CellNoteSide, text: String) {}
     /** Whether [see] does anything (a screen with the seer). */
     val sees: Boolean get() = false
     /**
@@ -727,7 +741,7 @@ data class NoteProposal(val noteId: String, val title: String, val after: String
 // ------------------------------------------------------------------ other notes (the web's agent.ts)
 
 /** Where a request is between steps (the web's AgentCheckpoint): enough to go on from there when the note was left mid-request. */
-data class AgentCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<AgentDone>, val checks: Int, val nudges: Int, val plan: AgentPlan?, val live: KeptLive? = null, val gpuOk: Boolean = false)
+data class AgentCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<AgentDone>, val checks: Int, val nudges: Int, val plan: AgentPlan?, val live: KeptLive? = null, val gpuOk: Boolean = false, val askedNotes: Boolean = false)
 
 /** The live conversation as kept to go on with: Claude's turns, the request's language, and what the last calls gave. */
 @Serializable
@@ -735,13 +749,13 @@ data class KeptLive(val transcript: List<JsonObject>, val language: String, val 
 
 /** A checkpoint as kept on the phone (JSON). */
 @Serializable
-data class KeptCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<KeptDone>, val checks: Int, val nudges: Int, val plan: KeptPlan? = null, val live: KeptLive? = null, val gpuOk: Boolean = false)
+data class KeptCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<KeptDone>, val checks: Int, val nudges: Int, val plan: KeptPlan? = null, val live: KeptLive? = null, val gpuOk: Boolean = false, val askedNotes: Boolean = false)
 
 @Serializable
 data class KeptDone(val message: String, val actions: List<KeptAction>, val proposal: Boolean = false)
 
-fun AgentCheckpoint.kept() = KeptCheckpoint(step, sent, shown.map { KeptDone(it.message, it.actions.map { a -> a.kept() }, it.proposal) }, checks, nudges, plan?.let { KeptPlan(it.steps, it.done) }, live, gpuOk)
-fun KeptCheckpoint.shown() = AgentCheckpoint(step, sent, shown.map { AgentDone(it.message, it.actions.map { a -> a.shown() }, it.proposal) }, checks, nudges, plan?.let { AgentPlan(it.steps, it.done) }, live, gpuOk)
+fun AgentCheckpoint.kept() = KeptCheckpoint(step, sent, shown.map { KeptDone(it.message, it.actions.map { a -> a.kept() }, it.proposal) }, checks, nudges, plan?.let { KeptPlan(it.steps, it.done) }, live, gpuOk, askedNotes)
+fun KeptCheckpoint.shown() = AgentCheckpoint(step, sent, shown.map { AgentDone(it.message, it.actions.map { a -> a.shown() }, it.proposal) }, checks, nudges, plan?.let { AgentPlan(it.steps, it.done) }, live, gpuOk, askedNotes)
 
 /** A request kept on the phone to be picked up again (the web's KeptRun). */
 @Serializable
@@ -889,6 +903,7 @@ private fun doingText(call: AgentCall): String = when (call.tool) {
     "delete_cell" -> "Deleting cell ${call.cell}…"
     "try_code" -> if (call.where == "server") "Trying code on the server…" else "Trying code…"
     "write_note", "replace_note" -> "Writing in the note…"
+    "write_cell_note" -> "Writing the note ${call.side} cell ${call.cell}’s run…"
     else -> "Running cell ${call.cell}…"
 }
 
@@ -944,6 +959,41 @@ fun unfinishedCells(cells: List<Cell>, undo: AgentUndo): String? {
     return if (bad.isEmpty()) null else "Not finished: ${bad.joinToString("; ")}. Run and fix ${if (bad.size == 1) "it" else "them"}, or if it can't work here, say so plainly and why."
 }
 
+/** Said to the agent when it tries to finish with a cell it added that ran but has no Note before run or no Note after run (the web's cellsWithoutNotes). */
+fun cellsWithoutNotes(cells: List<Cell>, added: Collection<String>): String? {
+    val bare = cells.mapIndexedNotNull { i, c ->
+        if (c.id !in added || c.lastRun == null) return@mapIndexedNotNull null
+        val none = CellNoteSide.entries.filter { it.of(c).isBlank() }.map { it.label }
+        if (none.isEmpty()) null else "cell ${i + 1} has no ${none.joinToString(" and no ")}"
+    }
+    return if (bare.isEmpty()) null else "Before you finish: ${bare.joinToString("; ")}. Write ${if (bare.size == 1) "it" else "them"} with write_cell_note from what the cell does and what its output shows (it has already run, so a Note before run says what it does and why, not a prediction), then call finish with your whole answer again: the user hasn't seen it."
+}
+
+/** Told with a clean run of a cell it added: its Note after run is due, or was written for the run before (the web's words). */
+const val NOTE_AFTER_DUE = "This cell's Note after run is empty: once you've read this, write it with write_cell_note."
+const val NOTE_AFTER_AGAIN = "This cell's Note after run was written for an earlier run: if this one says something else, write it again with write_cell_note."
+
+private fun sideOf(name: String?) = if (name == "after") CellNoteSide.After else CellNoteSide.Before
+
+/** write_cell_note (the web's): only its own words from this request are replaced; anything else there is kept, with the new text under it. */
+private suspend fun cellNoteCall(call: AgentCall, n: Int, cell: Cell, note: AgentNote, undo: AgentUndo): Pair<String, AgentAction> {
+    if (!note.writesCellNotes) return "This cell's notes can't be written here." to AgentAction("Cell notes not reachable", "fail")
+    val side = sideOf(call.side)
+    val key = if (side == CellNoteSide.Before) "before" else "after"
+    val text = call.text.orEmpty().trim()
+    val now = side.of(cell).trimEnd()
+    val own = undo.cellNotes.firstOrNull { it.id == cell.id && it.side == key }?.wrote
+    val rest = if (!own.isNullOrEmpty() && now.endsWith(own)) now.dropLast(own.length).trimEnd() else now
+    when {
+        !rest.contains(text) -> note.setCellNote(cell.id, side, if (rest.isEmpty()) text else "$rest\n\n$text")
+        rest != now -> note.setCellNote(cell.id, side, rest)
+        else -> return "Cell $n's ${side.label} already says that." to AgentAction("Left cell $n’s ${side.label} as it is", "plain", cell.id)
+    }
+    undo.cellNotes.removeAll { it.id == cell.id && it.side == key }
+    undo.cellNotes += KeptCellNote(cell.id, key, text)
+    return "Wrote cell $n's ${side.label}." to AgentAction("Wrote cell $n’s ${side.label}", "plain", cell.id, ActionDetail("text", clip(text)))
+}
+
 /** Makes one call on the note: what goes back to the agent, and the line the user reads. A failure is reported, not thrown. */
 suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: Reach? = null, gpuOk: Boolean = false): Pair<String, AgentAction> = try {
     val smell = if (call.tool == "add_cell" || call.tool == "edit_cell") fakeSmell(call.code.orEmpty()) else null
@@ -970,6 +1020,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
             val cell = cells.getOrNull(n - 1)
             when {
                 cell == null -> "There is no cell $n; the note has ${cells.size} code cell${if (cells.size == 1) "" else "s"}." to AgentAction("No cell $n", "fail")
+                call.tool == "write_cell_note" -> cellNoteCall(call, n, cell, note, undo)
                 call.tool == "edit_cell" -> {
                     if (cell.id !in undo.added && undo.changed.none { it.first == cell.id }) undo.changed += cell.id to cell.content
                     note.setCode(cell.id, call.code.orEmpty())
@@ -1018,7 +1069,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                     val detail = ActionDetail("output", clip(result.split("\n").drop(1).joinToString("\n").trim().ifEmpty { result }))
                     when {
                         run == null -> result to AgentAction("Ran cell $n · no result", "fail", cell.id, detail)
-                        run.outcome == RunOutcome.Ok -> result to AgentAction("Ran cell $n${if (run.where == "server" || where == "server") " on the server" else ""} · ${secs(run.ms)}", "ok", cell.id, detail)
+                        run.outcome == RunOutcome.Ok -> (if (!note.writesCellNotes || cell.id !in undo.added) result else "$result\n${if (after.noteAfter.isBlank()) NOTE_AFTER_DUE else NOTE_AFTER_AGAIN}") to AgentAction("Ran cell $n${if (run.where == "server" || where == "server") " on the server" else ""} · ${secs(run.ms)}", "ok", cell.id, detail)
                         else -> {
                             val why = when (run.outcome) {
                                 RunOutcome.Error -> "failed" + (run.errorLine?.let { ": ${shortLine(it)}" } ?: "")
@@ -1150,6 +1201,8 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
     val sent = resume?.sent.orEmpty().toMutableList()
     var checks = resume?.checks ?: 0
     var nudges = resume?.nudges ?: 0
+    /** Whether its cells' missing notes were asked for (once a request). */
+    var askedNotes = resume?.askedNotes ?: false
     val loops = LoopGuard()
     var plan: AgentPlan? = resume?.plan
     /** Working steps since the plan was last set or ticked (planNudge). */
@@ -1178,7 +1231,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             currentCoroutineContext().ensureActive()
             // Where it is, kept before each step, so a request left mid-way can go on from here.
             val keptLive = live?.let { l -> liveLanguage?.takeIf { jsonSize(l) <= Live.MAX_KEPT_CHARS }?.let { KeptLive(l.toList(), it, pend) } }
-            onCheckpoint?.invoke(AgentCheckpoint(step, sent.toList(), shown.toList(), checks, nudges, plan, keptLive, gpuOk))
+            onCheckpoint?.invoke(AgentCheckpoint(step, sent.toList(), shown.toList(), checks, nudges, plan, keptLive, gpuOk, askedNotes))
             report(AgentState.Working(shown.toList(), if (resume != null && step == resume.step) "Picking up where it left off…" else if (sent.isEmpty()) "Reading the note…" else "Thinking…", sent.size + 1))
             val (title, body, cells) = note.read()
             reach?.from = title
@@ -1200,6 +1253,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 asking = AgentRequest(request, lang, title, if (l.isEmpty()) text else "", emptyList(), if (l.isEmpty()) history else AssistantHistory(), live = true, transcript = l.toList(), results = pend.results, notes = notes, noteId = note.id)
             }
             if (note.papers != null) asking = asking.copy(papers = true)
+            if (note.writesCellNotes) asking = asking.copy(cellNotes = true)
             note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
             var reply: AgentReply? = null
             var attempt = 0
@@ -1268,6 +1322,14 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                     // Its "done" isn't shown yet: the work isn't, and the user reads the answer it gives after checking.
                     report(AgentState.Working(shown.toList(), "Checking its work…", sent.size + 1))
                     keep(sentStep(r.message, emptyList(), listOf(open)))
+                    continue
+                }
+                // Its cells' notes are part of the work: missing ones are asked for once, before the answer is shown.
+                val bare = if (open == null && note.writesCellNotes && !askedNotes) cellsWithoutNotes(note.read().third, undo.added) else null
+                if (bare != null) {
+                    askedNotes = true
+                    report(AgentState.Working(shown.toList(), "Writing the cells’ notes…", sent.size + 1))
+                    keep(sentStep(r.message, emptyList(), listOf(bare)))
                     continue
                 }
                 // Still not finished after every check: said plainly with its answer, never passed off as done.
@@ -1378,6 +1440,14 @@ suspend fun undoAgent(note: AgentNote, undo: AgentUndo) {
         val (id, code) = undo.changed.first()
         if (id in ids) note.setCode(id, code) // a cell the user has deleted since: nothing to put back
         undo.changed.removeAt(0)
+    }
+    while (undo.cellNotes.isNotEmpty()) {
+        val e = undo.cellNotes.first()
+        val side = sideOf(e.side)
+        val now = note.read().third.firstOrNull { it.id == e.id }?.let { side.of(it) }
+        // Only its own words go; what the user wrote there, before or since, stays.
+        if (now != null && now.contains(e.wrote)) note.setCellNote(e.id, side, removeNoteText(now, e.wrote).trim())
+        undo.cellNotes.removeAt(0)
     }
     while (undo.note.isNotEmpty()) {
         val e = undo.note.last()
