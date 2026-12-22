@@ -45,6 +45,8 @@ data class RunResult(
     val serverRunId: String? = null,
     /** The limit a "timeout" run hit, in ms (the stop message says it). */
     val limitMs: Long? = null,
+    /** The user said no to its cost: nothing ran, and the cell shows what it showed before. */
+    val declined: Boolean = false,
 )
 
 /** Languages that run on the device, for free (the web runs the same set in the browser). */

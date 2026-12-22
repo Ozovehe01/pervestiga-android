@@ -18,7 +18,9 @@ import java.security.SecureRandom
  */
 object Connections {
     enum class Provider(val id: String, val label: String) {
-        Hf("hf", "Hugging Face");
+        Hf("hf", "Hugging Face"),
+        /** Apart from the connection: letting Pervestiga start runs on their own account there, which they pay for. */
+        HfJobs("hf-jobs", "Runs on your Hugging Face account");
 
         companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
     }
@@ -66,14 +68,15 @@ object Connections {
         val error = uri.getQueryParameter("error")
         val r = uri.getQueryParameter("r")
         if (error != null || r == null) {
-            _message.value = if (error == "cancelled") "Nothing was connected." else "Couldn’t finish connecting. Try again."
+            _message.value = if (error == "cancelled") (if (provider == Provider.Hf) "Nothing was connected." else "Nothing was allowed.") else "Couldn’t finish connecting. Try again."
             return
         }
         Backend.scope.launch {
             _message.value = try {
                 WebApi.connectFinish(r)
                 _version.value++
-                "Hugging Face connected. Server runs can now download the gated and private models and datasets your account can open."
+                if (provider == Provider.HfJobs) "Allowed. You see what a run costs, and are asked, before it starts."
+                else "Hugging Face connected. Server runs can now download the gated and private models and datasets your account can open."
             } catch (e: Exception) {
                 Accounts.message(e, "load")
             }
@@ -81,7 +84,7 @@ object Connections {
     }
 
     suspend fun disconnect(provider: Provider) {
-        if (provider == Provider.Hf) Backend.disconnectHf()
+        when (provider) { Provider.Hf -> Backend.disconnectHf(); Provider.HfJobs -> WebApi.disallowOwnRuns() }
         _version.value++
     }
 }

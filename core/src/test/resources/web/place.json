@@ -82,6 +82,42 @@
       }
     },
     {
+      "language": "python",
+      "code": "# where: HuggingFace\n# gpu: A10G\n# timeout: 2h",
+      "want": {
+        "kind": "own",
+        "gpu": "A10G",
+        "minutes": 120
+      }
+    },
+    {
+      "language": "python",
+      "code": "# gpu: none\n# where: huggingface",
+      "want": {
+        "kind": "own",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "python",
+      "code": "# gpu: T4\n# where: huggingface\n# where: server",
+      "want": {
+        "kind": "own",
+        "gpu": "T4",
+        "minutes": null
+      }
+    },
+    {
+      "language": "r",
+      "code": "# where: huggingface",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
       "language": "c",
       "code": "// timeout: 2h\nint main(){}",
       "want": {
@@ -115,6 +151,36 @@
     {
       "language": "python",
       "code": "# where: server\n# gpu: none\nx",
+      "place": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "x"
+    },
+    {
+      "language": "python",
+      "code": "# gpu: T4\nx",
+      "place": {
+        "kind": "own",
+        "gpu": "L40S",
+        "minutes": 180
+      },
+      "want": "# where: huggingface\n# gpu: L40S\n# timeout: 3h\nx"
+    },
+    {
+      "language": "python",
+      "code": "x",
+      "place": {
+        "kind": "own",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "# where: huggingface\n# gpu: none\nx"
+    },
+    {
+      "language": "python",
+      "code": "# where: huggingface\n# gpu: T4\nx",
       "place": {
         "kind": "auto",
         "gpu": null,
@@ -187,6 +253,22 @@
         "minutes": null
       },
       "want": "A10G GPU"
+    },
+    {
+      "place": {
+        "kind": "own",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "Your Hugging Face"
+    },
+    {
+      "place": {
+        "kind": "own",
+        "gpu": "T4",
+        "minutes": null
+      },
+      "want": "Your Hugging Face · T4"
     }
   ],
   "gpus": [
@@ -216,5 +298,32 @@
     180,
     360,
     720
+  ],
+  "own": [
+    {
+      "id": "none",
+      "label": "No GPU",
+      "for": "Data work and scikit-learn, for a few cents an hour"
+    },
+    {
+      "id": "T4",
+      "label": "T4 · 16 GB",
+      "for": "Most training and pretrained models"
+    },
+    {
+      "id": "A10G",
+      "label": "A10G · 24 GB",
+      "for": "Bigger models, about twice as fast"
+    },
+    {
+      "id": "L40S",
+      "label": "L40S · 48 GB",
+      "for": "Large models"
+    },
+    {
+      "id": "A100",
+      "label": "A100 · 80 GB",
+      "for": "The largest models, and the fastest"
+    }
   ]
 }

@@ -103,7 +103,7 @@ write("attempts.json", ATTEMPT_CASES);
 // Where a cell runs: the shared cases, and what the web offers (core Place.kt must match)
 const place = await load("src/lib/run/place.ts");
 const { PLACE_CASES } = await load("tests/fixtures/place.ts");
-write("place.json", { ...PLACE_CASES, gpus: place.PLACE_GPUS, minutes: place.PLACE_MINUTES });
+write("place.json", { ...PLACE_CASES, gpus: place.PLACE_GPUS, minutes: place.PLACE_MINUTES, own: place.OWN_GPUS });
 
 // List headings: the shared cases with the web's own answers (core listGroupLocal must match)
 const { listGroupLocal } = await load("src/lib/ui/format.ts");

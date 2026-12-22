@@ -222,6 +222,30 @@ internal fun ConnectionsBlock() {
             }
         },
     )
+    val own = hfNow?.hfJobs
+    ConnectionRow(
+        name = "Runs on your own account",
+        status = if (own != null) "Allowed on @$own" else "Not allowed",
+        description = "Python cells can use Hugging Face’s machines, billed to you by Hugging Face. They don’t count as your GPU runs here.",
+        action = {
+            if (own != null) TextBtn("Stop allowing", {
+                act {
+                    Connections.disconnect(Connections.Provider.HfJobs)
+                    note = "Pervestiga can’t start runs on your account any more. One already going there goes on until its time limit; you can stop it at huggingface.co/settings/jobs."
+                }
+            }, enabled = !busy)
+            else FilledBtn("Allow", { act { Connections.start(context, Connections.Provider.HfJobs) } }, enabled = !busy, variant = ButtonVariant.Neutral, small = true)
+        },
+        details = {
+            Steps(
+                "Add credit to your Hugging Face account, at huggingface.co/settings/billing.",
+                "Tap Allow here, then on Hugging Face. This is separate from the connection above: code you run never gets it.",
+                "In a cell’s menu, open Where it runs and pick Your Hugging Face account. You see the price first.",
+            )
+            Text("You’re asked before a run costs more than you agreed to. The Assistant can’t start these runs. /lab storage isn’t available there, and files a run leaves on the machine are deleted when it ends.", style = Type.sm, color = t.muted)
+            TextBtn("See your runs on Hugging Face", { uri.openUri("https://huggingface.co/settings/jobs") }, underline = true)
+        },
+    )
     note?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.sm, color = t.fg) }
 }
 

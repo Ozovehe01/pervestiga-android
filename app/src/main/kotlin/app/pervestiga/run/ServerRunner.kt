@@ -63,6 +63,24 @@ object ServerRunner {
         return RunHandle(done) { stopped.complete(RunResult(RunOutcome.Stopped, null, System.currentTimeMillis() - started)) }
     }
 
+    /** The most the user agreed to pay for a run on their own account, in dollars, by cell: kept while the app is open, so the same run again doesn't ask again. */
+    private val agreed = java.util.concurrent.ConcurrentHashMap<String, Double>()
+
+    /** Starts the run, asking the user first when it costs them money; null when they said no. */
+    private suspend fun begin(language: String, code: String, cellId: String?, stopped: () -> Boolean): BackgroundRun? {
+        while (true) {
+            val yes = agreed[cellId.orEmpty()]
+            try {
+                return WebApi.startRun(language, code, cellId, AgentRuns.gpuOk(cellId), yes)
+            } catch (e: app.pervestiga.data.OfferException) {
+                val amount = e.amount
+                if (e.offer != "spend" || amount == null || amount <= (yes ?: 0.0)) throw e
+                if (stopped() || !SpendQuestions.ask(e.message.orEmpty()) || stopped()) return null
+                agreed[cellId.orEmpty()] = amount
+            }
+        }
+    }
+
     /** /api/runs: starts the run in the background, then follows it. */
     private fun start(scope: CoroutineScope, language: String, code: String, cellId: String?, events: Events): RunHandle {
         val started = System.currentTimeMillis()
@@ -71,7 +89,7 @@ object ServerRunner {
         events.onStatus("Preparing server…")
         val done = scope.async {
             val run = try {
-                WebApi.startRun(language, code, cellId, AgentRuns.gpuOk(cellId))
+                begin(language, code, cellId) { stopRequested } ?: return@async RunResult(RunOutcome.Stopped, null, 0, declined = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

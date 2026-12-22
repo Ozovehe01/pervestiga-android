@@ -36,8 +36,8 @@ import kotlinx.serialization.json.jsonPrimitive
 // connected AI), and /api/agent (one step of the voice agent; the
 // words themselves come from the phone's own speech recognition, voice/Speech.kt). The server checks every limit (the day's GPU runs); the app shows its answer.
 
-/** A route's own words that come with something to offer: "hf" (Connect Hugging Face). */
-class OfferException(message: String, val offer: String) : FriendlyException(message)
+/** A route's own words that come with something to offer: "hf" (Connect Hugging Face), "hf-jobs" (allow runs on their account there), "spend" (a yes to at most [amount] dollars). */
+class OfferException(message: String, val offer: String, val amount: Double? = null) : FriendlyException(message)
 
 /** The AI's own limit, said in the route's words: the agent waits out one that clears within a minute or two. */
 class LimitNotice(message: String, override val retryAfter: Double?) : FriendlyException(message), app.pervestiga.core.StatusFailure {
@@ -55,7 +55,7 @@ data class DeletedAccount(val deleted: Boolean = false)
 private data class RunBody(val language: String, val code: String, val agent: AgentRunBody? = null)
 
 @Serializable
-private data class BackgroundBody(val language: String, val code: String, val cellId: String? = null, val agent: AgentRunBody? = null)
+private data class BackgroundBody(val language: String, val code: String, val cellId: String? = null, val agent: AgentRunBody? = null, val spendOk: Double? = null)
 
 /** A run the Assistant started: whether the user agreed to GPU use for its request (the server refuses a GPU run without it). */
 @Serializable
@@ -75,7 +75,7 @@ data class FinishAnswer(val provider: String)
 
 /** Hugging Face as Settings shows it: connected or not, as whom, and how (signed in or a pasted token). */
 @Serializable
-data class HfStatus(val hf: Boolean = false, val hfUser: String? = null, val hfBy: String? = null, val hfRemoved: Boolean = false)
+data class HfStatus(val hf: Boolean = false, val hfUser: String? = null, val hfBy: String? = null, val hfRemoved: Boolean = false, /** The account runs may be started on, when the user allowed it. */ val hfJobs: String? = null)
 
 /** Said once the server finds Pervestiga's access was removed on Hugging Face itself (the web's dataset-keys.tsx). */
 const val HF_REMOVED = "Pervestiga’s access was removed on Hugging Face, so it’s disconnected here too. Connect again to use gated and private models."
@@ -159,7 +159,7 @@ object WebApi {
             val retryAfter = runCatching { o?.get("retryAfter")?.jsonPrimitive?.content?.toDouble() }.getOrNull()
                 ?: res.headers["retry-after"]?.toDoubleOrNull()
             if (code == "notice" && !error.isNullOrBlank()) throw when {
-                offer != null -> OfferException(error, offer)
+                offer != null -> OfferException(error, offer, runCatching { o?.get("amount")?.jsonPrimitive?.content?.toDouble() }.getOrNull())
                 res.status.value == 429 -> LimitNotice(error, retryAfter)
                 else -> FriendlyException(error)
             }
@@ -175,9 +175,9 @@ object WebApi {
     suspend fun scratchOnServer(language: String, code: String): ServerRunResponse =
         post("/api/run", RunBody(language, code, AgentRunBody(false)), RunBody.serializer(), ServerRunResponse.serializer())
 
-    /** Starts a background server run of [cellId]'s code; it goes on if the app closes. */
-    suspend fun startRun(language: String, code: String, cellId: String?, agentGpuOk: Boolean? = null): BackgroundRun =
-        post("/api/runs", BackgroundBody(language, code, cellId, agentGpuOk?.let { AgentRunBody(it) }), BackgroundBody.serializer(), BackgroundRun.serializer())
+    /** Starts a background server run of [cellId]'s code; it goes on if the app closes. [spendOk]: the most, in dollars, the user agreed to for a run on their own account. */
+    suspend fun startRun(language: String, code: String, cellId: String?, agentGpuOk: Boolean? = null, spendOk: Double? = null): BackgroundRun =
+        post("/api/runs", BackgroundBody(language, code, cellId, agentGpuOk?.let { AgentRunBody(it) }, spendOk), BackgroundBody.serializer(), BackgroundRun.serializer())
 
     /** A background run as it is now; null when it's no longer there (404). */
     suspend fun backgroundRun(id: String): BackgroundRun? = try {
@@ -186,7 +186,7 @@ object WebApi {
         if (e.status == 404) null else throw e
     }
 
-    /** A link that starts connecting [provider] ("hf") in the browser, bound to this user and [nonce]. */
+    /** A link that starts connecting [provider] ("hf", "hf-jobs") in the browser, bound to this user and [nonce]. */
     suspend fun connectLink(provider: String, nonce: String): String =
         post("/api/connect/app", ConnectBody(provider, nonce), ConnectBody.serializer(), ConnectLink.serializer()).url
 
@@ -194,6 +194,9 @@ object WebApi {
     suspend fun connectFinish(r: String): FinishAnswer = post("/api/connect/finish", FinishBody(r), FinishBody.serializer(), FinishAnswer.serializer())
 
     suspend fun hfStatus(): HfStatus = call(HttpMethod.Get, "/api/data-keys", null, HfStatus.serializer())
+
+    /** Takes back the permission to start runs on the user's own Hugging Face account. */
+    suspend fun disallowOwnRuns() { call(HttpMethod.Delete, "/api/data-keys?what=jobs", null, OkAnswer.serializer()) }
 
     /** Saves a manually pasted Hugging Face Read token (matching web's saveHfToken). */
     suspend fun saveHfToken(token: String) {

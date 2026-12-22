@@ -31,6 +31,7 @@ class PlaceTest {
 
     @Test fun offersWhatTheWebOffers() {
         assertEquals(fx["gpus"]!!.jsonArray.map { it.jsonObject }.map { Triple(it.s("id"), it.s("label"), it.s("for")) }, PLACE_GPUS.map { Triple(it.id, it.label, it.use) })
+        assertEquals(fx["own"]!!.jsonArray.map { it.jsonObject }.map { Triple(it.s("id"), it.s("label"), it.s("for")) }, OWN_GPUS.map { Triple(it.id, it.label, it.use) })
         assertEquals(fx["minutes"]!!.jsonArray.map { it.jsonPrimitive.intOrNull }, PLACE_MINUTES)
     }
 }

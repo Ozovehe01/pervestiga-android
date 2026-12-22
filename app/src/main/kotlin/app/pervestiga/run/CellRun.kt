@@ -167,6 +167,19 @@ class CellRun(private val context: Context, private val cellId: String, private 
         onLive = { liveRun = it },
     )
 
+    /** What the cell shows now, to put back when a run asked for doesn't happen (the user said no to its cost). */
+    private fun shown(): () -> Unit {
+        val chunks = output.toList()
+        val had = hasOutput; val ended = result; val ran = ranHash
+        val figures = live; val hidden = hideSaved; val logged = loggedNow
+        return {
+            handle = null; status = ""; running = false
+            output.clear(); output.addAll(chunks)
+            hasOutput = had; result = ended; ranHash = ran
+            live = figures; hideSaved = hidden; loggedNow = logged
+        }
+    }
+
     private fun newOutDir() = File(context.cacheDir, "py-out/${UUID.randomUUID()}")
 
     /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). */
@@ -178,6 +191,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         val onDevice = where == "browser" && runsOnDevice(lang)
         if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
         scope.launch { RunCode.keep(cellId, src) }
+        val before = shown()
         output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; running = true
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
@@ -196,6 +210,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         handle = h
         return track(scope.launch {
             val r = h.done.await()
+            if (r.declined) return@launch before()
             // A library the code needs only at run time (pandas' to_excel needs openpyxl): the phone
             // didn't have it, the server does, so it goes on there by itself (the web's cell-block run()).
             val lacking = if (onDevice && lang == "python" && r.outcome == RunOutcome.Error && runsOnServer(lang)) missingOnDevice(r.error?.text) else null
@@ -203,7 +218,9 @@ class CellRun(private val context: Context, private val cellId: String, private 
             buffer.add(Stream.Stderr, "This code needs $lacking, which runs on the server, so it's running there.\n")
             val s = ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
             handle = s
-            finish(buffer, s.done.await(), false, src, outDir, serverOutputs).join()
+            val sr = s.done.await()
+            if (sr.declined) return@launch before()
+            finish(buffer, sr, false, src, outDir, serverOutputs).join()
         })
     }
 
