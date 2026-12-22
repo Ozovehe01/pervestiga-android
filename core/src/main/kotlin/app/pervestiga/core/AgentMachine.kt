@@ -37,6 +37,8 @@ private val FILE_TOOLS = setOf("read_file", "write_file", "edit_file")
 
 private const val FOREGROUND_S = 240
 private const val BACKGROUND_S = 4.0
+/** How long the first answer is waited for: short, since until the command has its number it can't be stopped. */
+private const val FIRST_S = 3.0
 private const val RESULT_CHARS = 9_000
 private const val SHOWN_CHARS = 5_900
 /** The most output held while a command runs; the middle of more than this is dropped. */
@@ -160,7 +162,7 @@ internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, und
             val mark = keep.first()
             val background = call.background == true
             (m as? PhoneShell)?.changedOnPhone() // the user's own commands', not this request's
-            val first = m.run(command, if (background) BACKGROUND_S else 20.0, call.minutes?.let { Math.ceil(it * 60).toInt() } ?: if (background) MachineLimits.COMMAND_MAX_S else null, mark)
+            val first = m.run(command, if (background) BACKGROUND_S else FIRST_S, call.minutes?.let { Math.ceil(it * 60).toInt() } ?: if (background) MachineLimits.COMMAND_MAX_S else null, mark)
             val t = follow(m, first, command, if (background) 0 else FOREGROUND_S, mark, onLive)
             if (t.last.done == null) jobs[first.job] = Left(command, call.about.orEmpty(), t.last.at)
             return told(first.job, command, call.about.orEmpty(), t.last, t.output, changed(t.last.files), background)

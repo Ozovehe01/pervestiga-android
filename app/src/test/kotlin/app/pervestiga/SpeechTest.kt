@@ -19,4 +19,11 @@ class SpeechTest {
         assertNull(Speech.problem(SpeechRecognizer.ERROR_CLIENT)) // stopped: not a problem
         assertEquals(Speech.CANT_LISTEN, Speech.problem(999))
     }
+
+    @Test fun theLevelRunsFromSilenceToLoudAndNoFurther() {
+        assertEquals(0f, Speech.level(-10f))
+        assertEquals(0f, Speech.level(-2f))
+        assertEquals(0.5f, Speech.level(4f))
+        assertEquals(1f, Speech.level(30f))
+    }
 }

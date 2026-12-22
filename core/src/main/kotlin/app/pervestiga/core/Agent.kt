@@ -129,6 +129,10 @@ data class AgentRequest(
     /** This app has the cloud's machine (the web's agentRequest.machine), and the phone's own (agentRequest.phoneMachine). */
     val machine: Boolean? = null,
     val phoneMachine: Boolean? = null,
+    /** What the user wrote while it worked, new with this step: read for what it allows, such as a GPU (the web's said). */
+    val said: List<String>? = null,
+    /** The user agreed to a GPU earlier in this request (the server said so). */
+    val gpuOk: Boolean? = null,
 )
 
 /** One call's result in the live conversation, by Claude's id for the call. */
@@ -812,7 +816,7 @@ data class NoteProposal(val noteId: String, val title: String, val after: String
 // ------------------------------------------------------------------ other notes (the web's agent.ts)
 
 /** Where a request is between steps (the web's AgentCheckpoint): enough to go on from there when the note was left mid-request. */
-data class AgentCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<AgentDone>, val checks: Int, val nudges: Int, val plan: AgentPlan?, val live: KeptLive? = null, val gpuOk: Boolean = false, val askedNotes: Boolean = false)
+data class AgentCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<AgentDone>, val checks: Int, val nudges: Int, val plan: AgentPlan?, val live: KeptLive? = null, val gpuOk: Boolean = false, val askedNotes: Boolean = false, /** What the user wrote while it worked, as far as it has read. */ val said: List<String> = emptyList())
 
 /** The live conversation as kept to go on with: Claude's turns, the request's language, and what the last calls gave. */
 @Serializable
@@ -820,17 +824,17 @@ data class KeptLive(val transcript: List<JsonObject>, val language: String, val 
 
 /** A checkpoint as kept on the phone (JSON). */
 @Serializable
-data class KeptCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<KeptDone>, val checks: Int, val nudges: Int, val plan: KeptPlan? = null, val live: KeptLive? = null, val gpuOk: Boolean = false, val askedNotes: Boolean = false)
+data class KeptCheckpoint(val step: Int, val sent: List<AgentStep>, val shown: List<KeptDone>, val checks: Int, val nudges: Int, val plan: KeptPlan? = null, val live: KeptLive? = null, val gpuOk: Boolean = false, val askedNotes: Boolean = false, val said: List<String> = emptyList())
 
 @Serializable
 data class KeptDone(val message: String, val actions: List<KeptAction>, val proposal: Boolean = false)
 
-fun AgentCheckpoint.kept() = KeptCheckpoint(step, sent, shown.map { KeptDone(it.message, it.actions.map { a -> a.kept() }, it.proposal) }, checks, nudges, plan?.let { KeptPlan(it.steps, it.done) }, live, gpuOk, askedNotes)
-fun KeptCheckpoint.shown() = AgentCheckpoint(step, sent, shown.map { AgentDone(it.message, it.actions.map { a -> a.shown() }, it.proposal) }, checks, nudges, plan?.let { AgentPlan(it.steps, it.done) }, live, gpuOk, askedNotes)
+fun AgentCheckpoint.kept() = KeptCheckpoint(step, sent, shown.map { KeptDone(it.message, it.actions.map { a -> a.kept() }, it.proposal) }, checks, nudges, plan?.let { KeptPlan(it.steps, it.done) }, live, gpuOk, askedNotes, said)
+fun KeptCheckpoint.shown() = AgentCheckpoint(step, sent, shown.map { AgentDone(it.message, it.actions.map { a -> a.shown() }, it.proposal) }, checks, nudges, plan?.let { AgentPlan(it.steps, it.done) }, live, gpuOk, askedNotes, said)
 
 /** A request kept on the phone to be picked up again (the web's KeptRun). */
 @Serializable
-data class KeptRun(val request: String, val voice: Boolean, val language: String, val undo: KeptChanges, val history: AssistantHistory, val mine: List<String>, val checkpoint: KeptCheckpoint, val savedAt: Long)
+data class KeptRun(val request: String, val voice: Boolean, val language: String, val undo: KeptChanges, val history: AssistantHistory, val mine: List<String>, val checkpoint: KeptCheckpoint, val savedAt: Long, /** What the user wrote that it has yet to read. */ val waiting: List<String> = emptyList())
 
 /** A request left longer than this isn't picked up again. */
 const val RESUME_HOURS = 6
@@ -1271,7 +1275,7 @@ private suspend fun seeFirst(note: AgentNote, onLook: () -> Unit) {
     }
 }
 
-suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentRequest) -> AgentReply, onState: (AgentState) -> Unit, undo: AgentUndo, history: AssistantHistory = AssistantHistory(), mine: Set<String> = emptySet(), maxSteps: Int = AgentPatience.MAX_STEPS, parent: Reach? = null, resume: AgentCheckpoint? = null, onCheckpoint: ((AgentCheckpoint) -> Unit)? = null): AgentState {
+suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentRequest) -> AgentReply, onState: (AgentState) -> Unit, undo: AgentUndo, history: AssistantHistory = AssistantHistory(), mine: Set<String> = emptySet(), maxSteps: Int = AgentPatience.MAX_STEPS, parent: Reach? = null, resume: AgentCheckpoint? = null, onCheckpoint: ((AgentCheckpoint) -> Unit)? = null, steer: Steer? = null): AgentState {
     // Other notes, reached by reference (N1, N2, …) for this request; a note asked by another shares its budget and chain.
     val reach = note.others?.let { o -> parent?.let { Reach(o, it.ask, it.budget, it.depth, it.path, it.self) } ?: Reach(o, ask) }
     // A request picked up again (the note was left mid-request): it goes on from the step it had reached.
@@ -1292,6 +1296,9 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
     var pend = resume?.live?.pending ?: LivePending()
     // Whether the user agreed to GPU use for this request (the server says so on the first step); the runs it starts carry it.
     var gpuOk = resume?.gpuOk ?: false
+    // What the user wrote while it works: read between calls, and part of what was asked from then on.
+    val said = resume?.said.orEmpty().toMutableList()
+    var unread = emptyList<String>()
     fun keep(step: AgentStep, ids: List<String>? = null) {
         sent += step
         pend = pendingOf(ids, step.calls.size, step.results)
@@ -1307,9 +1314,17 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
         if (resume == null) seeFirst(note) { report(AgentState.Working(emptyList(), "Looking at the figures…", 1)) }
         for (step in (resume?.step ?: 0) until maxSteps) {
             currentCoroutineContext().ensureActive()
+            if (sent.isNotEmpty() && steer?.waiting() == true) {
+                val wrote = steer.take()
+                said += wrote
+                unread = unread + wrote
+                val notes = wrote.map(::wroteNote)
+                sent += sentStep("", emptyList(), notes)
+                pend = pend.copy(notes = pend.notes + notes)
+            }
             // Where it is, kept before each step, so a request left mid-way can go on from here.
             val keptLive = live?.let { l -> liveLanguage?.takeIf { jsonSize(l) <= Live.MAX_KEPT_CHARS }?.let { KeptLive(l.toList(), it, pend) } }
-            onCheckpoint?.invoke(AgentCheckpoint(step, sent.toList(), shown.toList(), checks, nudges, plan, keptLive, gpuOk, askedNotes))
+            onCheckpoint?.invoke(AgentCheckpoint(step, sent.toList(), shown.toList(), checks, nudges, plan, keptLive, gpuOk, askedNotes, said.toList()))
             report(AgentState.Working(shown.toList(), if (resume != null && step == resume.step) "Picking up where it left off…" else if (sent.isEmpty()) "Reading the note…" else "Thinking…", sent.size + 1))
             val (title, body, cells) = note.read()
             reach?.from = title
@@ -1323,13 +1338,15 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             val graph = noteGraph(title, body, note.outcome(), cells)
             val room = AssistantLimits.MAX_CONTEXT_CHARS - stepsSize(recent) - historySize(history) - SLOW_RESULT.length - 100 - graph.length
             val text = listOf(graph, noteContext(body, agentCells(cells, mine + undo.added), room).first).filter { it.isNotEmpty() }.joinToString("\n\n")
-            var asking = AgentRequest(request, language, title, text, steps, history, noteId = note.id)
+            val whole = wholeRequest(request, said)
+            var asking = AgentRequest(whole, language, title, text, steps, history, noteId = note.id)
             live?.let { l ->
                 // Live: the system prompt stays the same for the whole request; the note and the history go in once, with the first step.
                 val lang = liveLanguage ?: language.also { liveLanguage = it }
                 val notes = (pend.notes + if (last) listOf(LAST_STEP_RESULT) else emptyList()).takeLast(12)
-                asking = AgentRequest(request, lang, title, if (l.isEmpty()) text else "", emptyList(), if (l.isEmpty()) history else AssistantHistory(), live = true, transcript = l.toList(), results = pend.results, notes = notes, noteId = note.id)
+                asking = AgentRequest(whole, lang, title, if (l.isEmpty()) text else "", emptyList(), if (l.isEmpty()) history else AssistantHistory(), live = true, transcript = l.toList(), results = pend.results, notes = notes, noteId = note.id)
             }
+            asking = asking.copy(said = unread.takeLast(6).ifEmpty { null }, gpuOk = true.takeIf { gpuOk })
             if (note.papers != null) asking = asking.copy(papers = true)
             if (note.writesCellNotes) asking = asking.copy(cellNotes = true)
             note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
@@ -1365,6 +1382,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 if (live != null && jsonSize(l) > Live.MAX_CHARS) live = null
                 pend = LivePending()
             }
+            unread = emptyList()
             r.gpuOk?.let { gpuOk = it }
             val newPlan = r.plan?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(6)
             plan = when {
@@ -1412,18 +1430,25 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                     continue
                 }
                 // Still not finished after every check: said plainly with its answer, never passed off as done.
-                val said = if (open == null) r.message else listOf(r.message, "**Not finished:** " + open.removePrefix("Not finished: ").replace(Regex(" Run and fix.*$"), "")).filter { it.isNotBlank() }.joinToString("\n\n")
-                shown += AgentDone(said, emptyList(), r.proposal)
+                val answer = if (open == null) r.message else listOf(r.message, "**Not finished:** " + open.removePrefix("Not finished: ").replace(Regex(" Run and fix.*$"), "")).filter { it.isNotBlank() }.joinToString("\n\n")
+                shown += AgentDone(answer, emptyList(), r.proposal)
                 plan = plan?.let { it.copy(done = it.steps.size) } // finished: every step of its plan is done
                 return report(AgentState.Done(shown.toList()))
             }
             shown += AgentDone(r.message, emptyList())
-            val loopWhy = loops.before(r.calls)
+            // Written while it was thinking: read before any of these calls is made.
+            val loopWhy = if (steer?.waiting() == true) null else loops.before(r.calls)
             val results = mutableListOf<String>()
-            r.calls.forEach { call ->
+            for (call in r.calls) {
                 currentCoroutineContext().ensureActive() // Stop lands between calls, as on the web
+                if (steer?.waiting() == true) {
+                    loops.unmade(r.calls.drop(results.size))
+                    while (results.size < r.calls.size) results += NOT_MADE
+                    break
+                }
                 report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1))
-                val (result, action) = makeCall(call, note, undo, reach, gpuOk) { report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1, live = it)) }
+                val (result, action) = cuttable(steer, call) { makeCall(call, note, undo, reach, gpuOk) { report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1, live = it)) } }
+                    ?: (CUT_SHORT to AgentAction("${doingText(call).removeSuffix("…")} · ended early", "plain"))
                 results += result
                 shown[shown.lastIndex] = shown.last().let { it.copy(actions = it.actions + action) }
             }
@@ -1473,6 +1498,11 @@ class LoopGuard {
             if (!seen.add(codeHash(c.code.orEmpty()))) return "cell ${c.cell} was set back to code it already had earlier in this request"
         }
         return null
+    }
+
+    /** Calls that weren't made after all: making them later isn't going back. */
+    fun unmade(calls: List<AgentCall>) {
+        for (c in calls) if (c.tool == "edit_cell") codes[c.cell]?.remove(codeHash(c.code.orEmpty()))
     }
 
     fun after(calls: List<AgentCall>, results: List<String>): String? {

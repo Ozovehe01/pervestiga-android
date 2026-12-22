@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.clickable
@@ -75,8 +76,8 @@ import kotlinx.coroutines.launch
 // Assistant reopens; the phone keeps a copy of the last read (AssistantCache). Older turns are condensed by
 // the database into the note's summary, shown first. Clear deletes them.
 //
-// Online, one Send button (or the microphone: the phone's own speech recognition, voice/Speech.kt)
-// for everything: the model answers, or, when the request is work to do in the note, hands it to
+// Online, one Send button (the microphone, the phone's own speech recognition in voice/Speech.kt, writes in
+// the box) for everything: the model answers, or, when the request is work to do in the note, hands it to
 // the agent, which adds, changes and runs code cells until it is done (Agent.kt). Stop ends it;
 // Undo puts the code back.
 
@@ -110,11 +111,8 @@ private class HistoryState(private val context: android.content.Context, private
         }
     }
 
-    /** The answered turns, oldest first, as the online request sends them back (one the user undid says so). */
-    fun answered(): List<HistoryTurn> = turns.map {
-        val r = it.reply
-        HistoryTurn(it.task, it.request, if (r.undone == true) r.copy(text = r.text + "\n\nThe user undid everything this changed.") else r)
-    }
+    /** The answered turns, oldest first, as the online request sends them back; [except] are this session's own, which it adds itself. */
+    fun answered(except: Set<String>): List<HistoryTurn> = turns.filter { it.saved.id !in except }.map { app.pervestiga.core.pastTurn(it.task, it.request, it.reply) }
 
     /** The cells the assistant wrote in kept requests and hasn't undone (it's told which cells are its own). */
     val ownCells get() = turns.filter { it.reply.undone != true }.flatMap { it.reply.changes?.added.orEmpty() }.toSet()
@@ -350,7 +348,11 @@ private fun ResizeHandle(onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onTap: 
 private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryState, language: String, onInsertCode: (String, String) -> Unit, agent: AgentSession, github: Boolean, closeGitHub: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var input by remember { mutableStateOf("") }
-    var heardLive by remember { mutableStateOf<String?>(null) } // the words being heard, while the microphone is on
+    // What was heard goes in the box, to be read and sent by the user.
+    var spoken by remember { mutableStateOf(false) }
+    val mic = rememberMic { heard -> input = joinSpoken(input, heard); spoken = true }
+    // What it ended without reading goes back in the box.
+    LaunchedEffect(agent.unread) { if (agent.unread.isNotEmpty()) { input = listOf(agent.unread, input).filter { it.isNotBlank() }.joinToString("\n\n").take(AssistantLimits.MAX_REQUEST_CHARS); agent.unread = "" } }
     var usage by remember { mutableStateOf<app.pervestiga.data.Usage?>(null) }
     LaunchedEffect(agent.working) {
         usage = runCatching { app.pervestiga.data.WebApi.usage() }.getOrNull() ?: usage
@@ -361,11 +363,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     }
 
     // Everything goes to the agent: it answers, or does the work in the note, with the conversation so far.
+    // While it works, the message waits for it to read.
     fun send(text: String, voice: Boolean = false) {
-        val q = text.trim().take(AssistantLimits.MAX_REQUEST_CHARS)
-        if (q.isEmpty() || agent.working) return
+        if (text.isBlank()) return
         input = ""
-        agent.start(q, voice, language, assistantHistory(history.summary, history.answered()), history.ownCells)
+        spoken = false
+        agent.start(text, voice, language, assistantHistory(history.summary, history.answered(agent.items.mapNotNull { it.savedId }.toSet())), history.ownCells)
     }
 
     val agentTurns = agent.items.mapNotNull { it.savedId }.toSet()
@@ -373,7 +376,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     // The conversation scrolls in whatever height the sheet has; the newest stays in view.
     val thread = rememberScrollState()
     val latest = agent.items.lastOrNull()?.state
-    LaunchedEffect(history.turns.size, agent.items.size, latest?.steps?.size, latest is AgentState.Working) { thread.animateScrollTo(thread.maxValue) }
+    LaunchedEffect(history.turns.size, agent.items.size, latest?.steps?.size, latest is AgentState.Working, agent.waiting.size) { thread.animateScrollTo(thread.maxValue) }
     androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }, LocalMachines provides remember(agent) { { agent.note.machines } }) {
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(thread), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (emptyThread) {
@@ -385,6 +388,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
         } else {
             HistoryList(history, language, onInsertCode, onCopy = { clipboard.setText(AnnotatedString(it)) }, hide = agentTurns, agent = agent)
             agent.items.forEach { androidx.compose.runtime.key(it.key) { AgentItemView(it, agent) } }
+            WaitingMessages(agent)
         }
     }
     }
@@ -405,22 +409,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
             GitHubPart(machine, machines.phone != null, cwd, title, {}, { repo -> closeGitHub(); if (input.isBlank()) input = "In $repo, " }, closeGitHub)
         } ?: Arc()
     }
-    // The composer: what to ask, with the mic and the actions under it.
-    Column(Modifier.fillMaxWidth().background(t.raise, Cut2xl).border(1.dp, t.line, Cut2xl).padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
-        val hearing = heardLive
-        if (hearing != null) PromptField(hearing, {}, "Listening… ask, or say what you want done", readOnly = true) {}
-        else PromptField(input, { input = it.take(AssistantLimits.MAX_REQUEST_CHARS) }, "Ask about this note, or say what to do") { send(input) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhoneFilesButton(Modifier.weight(1f))
-            Mic(enabled = !agent.working, onListening = { heardLive = it }, onHeard = { send(it, voice = true) })
-            if (heardLive != null) Unit
-            else if (agent.working) {
-                FilledBtn("Stop", { agent.stop() }, variant = ButtonVariant.Neutral, icon = Icons.Stop, small = true)
-            } else {
-                FilledBtn("Send", { send(input) }, enabled = input.isNotBlank(), icon = Icons.Send, small = true)
-            }
-        }
-    }
+    mic.problem?.let { p -> Notice(p, onDismiss = { mic.problem = null }) }
+    Composer(
+        value = mic.heard?.let { joinSpoken(input, it) } ?: input,
+        onChange = { mic.problem = null; if (it.isBlank()) spoken = false; input = it.take(AssistantLimits.MAX_REQUEST_CHARS) },
+        onSend = { send(input, spoken) }, onStop = { agent.stop() }, working = agent.working, mic = mic,
+    ) { PhoneFilesButton(Modifier.weight(1f)) }
     // Model picker + daily AI request usage counter under the composer (matching web's ChatModel / aiUsedText).
     Row(
         Modifier.fillMaxWidth(),
@@ -443,50 +437,127 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     history.notice?.let { Notice(it, onDismiss = { history.notice = null }) }
 }
 
+/** Heard words after what is already in the box. */
+private fun joinSpoken(before: String, heard: String) = listOf(before.trimEnd(), heard).filter { it.isNotEmpty() }.joinToString(" ").take(AssistantLimits.MAX_REQUEST_CHARS)
+
 /**
- * The microphone: tap Speak, and the words appear in the box as the phone hears them; tap Done (or it
- * stops by itself at two minutes, or when you stop talking) and they go to the agent. The phone's own
- * speech recognition does it: nothing to connect. The first tap asks for the microphone.
+ * The box: what to ask, and under it the microphone and one button that sends. While the Assistant
+ * works it can still be written to, and Stop is beside Send. The microphone turns the row into the
+ * sound being heard, with Cancel and Done (the web's Composer).
  */
 @Composable
-private fun Mic(enabled: Boolean, onListening: (String?) -> Unit, onHeard: (String) -> Unit) {
+internal fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit, working: Boolean, mic: MicState, start: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(t.raise, Cut2xl).border(1.dp, t.line, Cut2xl).padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
+        val seconds = mic.seconds
+        PromptField(value, onChange, if (seconds != null) "Listening…" else if (working) "Add something, or change its course" else "Ask about this note, or say what to do", readOnly = seconds != null, onSend = onSend)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (seconds != null) {
+                RoundBtn(Icons.X, "Cancel", ButtonVariant.Neutral, onClick = mic.cancel)
+                VoiceBars(mic, Modifier.weight(1f))
+                Text("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", style = Type.code, color = t.muted)
+                RoundBtn(Icons.Check, "Done: put the words in the box", onClick = mic.finish)
+            } else {
+                start()
+                IconTap(Icons.Mic, "Speak", onClick = mic.start)
+                if (working) RoundBtn(Icons.Stop, "Stop", ButtonVariant.Neutral, onClick = onStop)
+                if (!working || value.isNotBlank()) RoundBtn(Icons.ArrowUp, "Send", enabled = value.isNotBlank(), onClick = onSend)
+            }
+        }
+    }
+}
+
+/** A button that is only its icon. */
+@Composable
+private fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, variant: ButtonVariant = ButtonVariant.Primary, enabled: Boolean = true, onClick: () -> Unit) {
+    val primary = variant == ButtonVariant.Primary
+    Box(
+        Modifier.size(44.dp).alpha(if (enabled) 1f else 0.45f).clip(CutLg).background(if (primary) t.fg else t.tint).chargeClick(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { BjIcon(icon, tint = if (primary) t.bg else t.fg, size = 18.dp) }
+}
+
+/** The sound being heard, as bars moving left, the newest at the right: the microphone's own level, as the phone gives it. */
+@Composable
+private fun VoiceBars(mic: MicState, modifier: Modifier) {
+    val heights = remember { mutableStateListOf<Float>() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            heights += mic.level
+            if (heights.size > 160) heights.removeAt(0)
+            mic.level *= 0.8f
+            kotlinx.coroutines.delay(70)
+        }
+    }
+    val ink = t.fg
+    androidx.compose.foundation.Canvas(modifier.height(24.dp)) {
+        val step = 4.dp.toPx()
+        val wide = 2.dp.toPx()
+        var x = size.width - wide
+        var i = heights.size - 1
+        while (x >= 0) {
+            val h = size.height * (heights.getOrNull(i) ?: 0f).coerceIn(0.1f, 1f)
+            drawRect(ink, androidx.compose.ui.geometry.Offset(x, (size.height - h) / 2), androidx.compose.ui.geometry.Size(wide, h))
+            x -= step
+            i--
+        }
+    }
+}
+
+/** The microphone as the composer shows it. */
+internal class MicState {
+    /** How long it has listened; null when it isn't. */
+    var seconds by mutableStateOf<Int?>(null)
+    /** The words so far, while it listens. */
+    var heard by mutableStateOf<String?>(null)
+    var problem by mutableStateOf<String?>(null)
+    /** The sound now, 0 to 1. */
+    @Volatile var level = 0f
+    var start: () -> Unit = {}
+    var finish: () -> Unit = {}
+    var cancel: () -> Unit = {}
+}
+
+/**
+ * The microphone: the words appear in the box as the phone hears them; Done (or it stops by itself at
+ * two minutes, or when you stop talking) leaves them there, to be read and sent. The phone's own speech
+ * recognition does it: nothing to connect. The first tap asks for the microphone.
+ */
+@Composable
+private fun rememberMic(onHeard: (String) -> Unit): MicState {
     val context = LocalContext.current
-    var seconds by remember { mutableStateOf<Int?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
     val deliver by androidx.compose.runtime.rememberUpdatedState(onHeard)
-    val live by androidx.compose.runtime.rememberUpdatedState(onListening)
+    val mic = remember { MicState() }
     val speech = remember {
-        app.pervestiga.voice.Speech(context, onHeard = { live(it) }) { text, why ->
-            seconds = null
-            live(null)
-            if (why != null) problem = why else deliver(text)
+        app.pervestiga.voice.Speech(context, onHeard = { mic.heard = it }, onLevel = { mic.level = maxOf(mic.level, it) }) { text, why ->
+            mic.seconds = null
+            mic.heard = null
+            if (why != null) mic.problem = why else deliver(text)
         }
     }
     DisposableEffect(Unit) { onDispose { speech.cancel() } }
-    LaunchedEffect(seconds != null) {
-        while (seconds != null) {
+    LaunchedEffect(mic.seconds != null) {
+        while (mic.seconds != null) {
             kotlinx.coroutines.delay(1000)
-            val s = seconds ?: break
+            val s = mic.seconds ?: break
             if (s + 1 >= VoiceLimits.MAX_SECONDS) { speech.finish(); break }
-            seconds = s + 1
+            mic.seconds = s + 1
         }
     }
     fun begin() {
-        problem = speech.start()
-        if (problem == null) { seconds = 0; live("") }
+        mic.level = 0f
+        mic.problem = speech.start()
+        if (mic.problem == null) { mic.seconds = 0; mic.heard = "" }
     }
     val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) begin() else problem = app.pervestiga.voice.Speech.MIC_DENIED
+        if (granted) begin() else mic.problem = app.pervestiga.voice.Speech.MIC_DENIED
     }
-    val s = seconds
-    if (s != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextBtn("Cancel", { speech.cancel(); seconds = null; live(null) })
-        FilledBtn("Done · ${s / 60}:${(s % 60).toString().padStart(2, '0')}", { speech.finish() }, small = true)
-    } else FilledBtn("Speak", {
+    mic.start = {
         val has = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (has) begin() else ask.launch(android.Manifest.permission.RECORD_AUDIO)
-    }, variant = ButtonVariant.Soft, enabled = enabled, icon = Icons.Mic, small = true, modifier = Modifier.semantics { contentDescription = "Speak a request: the agent does it in the note" })
-    problem?.let { p -> Notice(p, onDismiss = { problem = null }) }
+    }
+    mic.finish = { speech.finish() }
+    mic.cancel = { speech.cancel(); mic.seconds = null; mic.heard = null }
+    return mic
 }
 
 /** The summary and the answered turns, oldest first, newest in view; each with its own Insert, Copy and Clear. */
@@ -564,9 +635,12 @@ private fun HistoryList(history: HistoryState, language: String, onInsertCode: (
 
 @Composable
 private fun PromptField(value: String, onChange: (String) -> Unit, placeholder: String, readOnly: Boolean = false, onSend: () -> Unit) {
+    // Text put here by anything but the keyboard (heard, or given back) leaves the cursor after it.
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+    if (field.text != value) field = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
     BasicTextField(
-        value = value,
-        onValueChange = onChange,
+        value = field,
+        onValueChange = { v -> val typed = v.text != field.text; field = v; if (typed) onChange(v.text) },
         readOnly = readOnly,
         textStyle = Type.body.copy(color = t.fg),
         cursorBrush = SolidColor(t.fg),

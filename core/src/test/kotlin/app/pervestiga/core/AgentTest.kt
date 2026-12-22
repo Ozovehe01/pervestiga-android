@@ -50,6 +50,15 @@ class AgentTest {
         assertEquals(s(t["cut"]), CUT_RESULT)
     }
 
+    @Test fun steeringMatchesTheWeb() {
+        val g = f["steer"]!!.jsonObject
+        assertEquals(s(g["wrote"]), wroteNote("use a random forest"))
+        assertEquals(s(g["notMade"]), NOT_MADE)
+        assertEquals(s(g["cutShort"]), CUT_SHORT)
+        assertEquals(g["canCut"]!!.jsonArray.map { s(it) }.toSet(), CAN_CUT)
+        for (k in g["whole"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(k["expected"]), wholeRequest(s(k["request"]), k["said"]!!.jsonArray.map { s(it) }))
+    }
+
     @Test fun pendingMatchesTheWeb() {
         for (k in f["pending"]!!.jsonArray.map { it.jsonObject }) {
             val ids = (k["ids"] as? kotlinx.serialization.json.JsonArray)?.map { s(it) }

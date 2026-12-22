@@ -52,11 +52,19 @@ import kotlinx.coroutines.launch
 // in the note itself, step by step, through the same cell controls a tap uses (core Agent.kt, run/LiveNote.kt).
 // It belongs to the app, not to the note screen: it goes on with the note closed, another app open or the
 // phone locked, with a notification saying what it's doing (run/AgentService.kt). A bar says it in the note.
-// Stop ends it and any run it started; Undo puts the code back.
+// Stop ends it and any run it started; Undo puts the code back. It can be written to while it works: each
+// message is read after the call it is making (or at once, with Read now), and one it didn't get to is
+// sent as the next request (core Steer.kt).
 
 /** One request to the agent, as the Assistant shows it. */
 class AgentItem(val key: Long, val request: String, val voice: Boolean) {
     var state by mutableStateOf<AgentState>(AgentState.Working(emptyList(), "Reading the note…"))
+    /** What the user wrote while it worked, as far as it has read. */
+    val said = mutableStateListOf<String>()
+    /** Everything asked in it. */
+    val asked get() = app.pervestiga.core.wholeRequest(request, said.toList())
+    /** Its answer as kept with the note, once it has ended. */
+    var reply: app.pervestiga.core.AssistantReply? = null
     val startedAt = System.currentTimeMillis()
     var endedAt by mutableStateOf<Long?>(null)
     /** Connect AI is offered with a failure for want of a connection. */
@@ -70,7 +78,7 @@ class AgentItem(val key: Long, val request: String, val voice: Boolean) {
 }
 
 /** The note's agent requests; one at a time. [onChange] is told each time what it's doing changes. */
-class AgentSession(private val scope: CoroutineScope, val noteId: String, val note: LiveNote, private val context: android.content.Context, private val onChange: (AgentSession) -> Unit = {}) {
+class AgentSession(private val scope: CoroutineScope, val noteId: String, val note: LiveNote, private val context: android.content.Context, private val ask: suspend (app.pervestiga.core.AgentRequest) -> app.pervestiga.core.AgentReply = WebApi::agentStep, private val onChange: (AgentSession) -> Unit = {}) {
     /** The language new code is in, as of the last request (for Try again). */
     var language = "python"
         private set
@@ -85,13 +93,77 @@ class AgentSession(private val scope: CoroutineScope, val noteId: String, val no
     /** The cells it wrote in this session and hasn't undone. */
     val ownCells get() = items.filter { it.undone != "done" }.flatMap { it.undo.added }.toSet()
 
-    fun start(text: String, voice: Boolean, language: String, history: app.pervestiga.core.AssistantHistory = app.pervestiga.core.AssistantHistory(), mine: Set<String> = emptySet()) {
+    /** Written while it works, not read yet, oldest first. */
+    val waiting = mutableStateListOf<String>()
+    /** The call it is making can be cut short, so what is waiting is read at once. */
+    var cuttable by mutableStateOf(false)
+        private set
+    private var cut: (() -> Unit)? = null
+    /** What it ended without reading (stopped, failed), for the box; the Assistant takes it when it is open. */
+    var unread by mutableStateOf("")
+    /** The conversation before this session's requests, and the cells written in it. */
+    private var before = app.pervestiga.core.AssistantHistory()
+    private var beforeCells = emptySet<String>()
+    private var kept: app.pervestiga.core.KeptRun? = null
+
+    private val steer = object : app.pervestiga.core.Steer {
+        override fun waiting() = waiting.isNotEmpty()
+        override fun take(): List<String> = synchronized(waiting) {
+            waiting.toList().also { waiting.clear(); items.lastOrNull()?.said?.addAll(it) }
+        }
+        override fun call(cut: (() -> Unit)?) { this@AgentSession.cut = cut; cuttable = cut != null }
+    }
+
+    /**
+     * Sends a message: a new request, or, while one is under way, words for it to read. [history] is
+     * the conversation before this session's own requests, which are added here.
+     */
+    fun start(text: String, voice: Boolean, language: String, history: app.pervestiga.core.AssistantHistory? = null, mine: Set<String>? = null) {
         val request = text.trim().take(AssistantLimits.MAX_REQUEST_CHARS)
-        if (request.isEmpty() || working) return
+        if (request.isEmpty()) return
+        synchronized(waiting) {
+            if (working) { waiting += request; keepAgain(); return }
+            begin(request, voice, language, history, mine)
+        }
+    }
+
+    private fun begin(request: String, voice: Boolean, language: String, history: app.pervestiga.core.AssistantHistory? = null, mine: Set<String>? = null) {
         this.language = language
+        history?.let { before = it }
+        mine?.let { beforeCells = it }
+        val past = app.pervestiga.core.withTurns(before, items.mapNotNull { i -> i.reply?.let { app.pervestiga.core.pastTurn("ask", i.asked, it, i.undone == "done") } })
         val item = AgentItem(nextKey++, request, voice)
         items += item
-        drive(item, history, mine + ownCells)
+        drive(item, past, beforeCells + ownCells)
+    }
+
+    /** Takes back a message it hasn't read. */
+    fun takeBack(at: Int) = synchronized(waiting) { if (at in waiting.indices) { waiting.removeAt(at); keepAgain() } }
+
+    /** Read now: the call being made is cut short (a cell's run included). */
+    fun readNow() {
+        val running = note.runningCell
+        cut?.invoke()
+        note.stopCells(running)
+    }
+
+    /** Kept again with what is waiting now: the app may be closed before its next step. */
+    private fun keepAgain() { kept?.let { k -> k.copy(waiting = waiting.toList()).let { kept = it; app.pervestiga.data.KeptRuns.keep(context, noteId, it) } } }
+
+    /** It ended: what it didn't read is the next request when it finished, else it goes back to the box. True when a request follows. */
+    private fun ended(item: AgentItem, end: AgentState): Boolean = synchronized(waiting) {
+        kept = null
+        app.pervestiga.data.KeptRuns.drop(context, noteId)
+        item.state = end
+        item.endedAt = System.currentTimeMillis()
+        keep(item, end)
+        cut = null
+        cuttable = false
+        val left = waiting.joinToString("\n\n").take(AssistantLimits.MAX_REQUEST_CHARS)
+        waiting.clear()
+        if (left.isEmpty()) return@synchronized false
+        if (end is AgentState.Done) { begin(left, false, language); true }
+        else { unread = listOf(left, unread).filter { it.isNotEmpty() }.joinToString("\n\n"); false }
     }
 
     /**
@@ -104,6 +176,10 @@ class AgentSession(private val scope: CoroutineScope, val noteId: String, val no
         language = kept.language
         val checkpoint = kept.checkpoint.shown()
         val item = AgentItem(nextKey++, kept.request, kept.voice)
+        item.said += checkpoint.said
+        before = kept.history
+        beforeCells = kept.mine.toSet()
+        synchronized(waiting) { waiting.clear(); waiting += kept.waiting }
         app.pervestiga.core.undoFromKept(kept.undo).let { u -> item.undo.added += u.added; item.undo.changed += u.changed; item.undo.note += u.note; item.undo.files += u.files }
         item.state = AgentState.Working(checkpoint.shown, "Picking up where it left off…", checkpoint.sent.size + 1, checkpoint.plan)
         items += item
@@ -116,30 +192,28 @@ class AgentSession(private val scope: CoroutineScope, val noteId: String, val no
         stopping = false
         onChange(this)
         job = scope.launch {
+            // Its last word; how it ended is shown with what follows from it (ended).
+            var last: AgentState = item.state
             val end = try {
-                runAgent(request, note, { WebApi.agentStep(it) }, { item.state = it; onChange(this@AgentSession) }, item.undo, history, mine, resume = resume, onCheckpoint = { c ->
-                    app.pervestiga.data.KeptRuns.keep(context, noteId, app.pervestiga.core.KeptRun(request, item.voice, language, app.pervestiga.core.keptChanges(item.undo), history, mine.toList(), c.kept(), System.currentTimeMillis()))
-                })
+                runAgent(request, note, ask, { last = it; if (it is AgentState.Working) { item.state = it; onChange(this@AgentSession) } }, item.undo, history, mine, resume = resume, onCheckpoint = { c ->
+                    synchronized(waiting) {
+                        kept = app.pervestiga.core.KeptRun(request, item.voice, language, app.pervestiga.core.keptChanges(item.undo), history, mine.toList(), c.kept(), System.currentTimeMillis())
+                        keepAgain()
+                    }
+                }, steer = steer)
             } catch (e: CancellationException) {
                 // Not Stop (signed out): kept on the phone to go on when the note is opened again.
                 if (!stopping) throw e
-                app.pervestiga.data.KeptRuns.drop(context, noteId)
                 // Stopped: what it did is kept all the same, so its Undo isn't lost.
-                val stopped = item.state as? AgentState.Stopped ?: AgentState.Stopped((item.state as? AgentState.Working)?.steps ?: emptyList())
-                item.state = stopped
-                item.endedAt = System.currentTimeMillis()
-                keep(item, stopped, request, language)
+                val stopped = last as? AgentState.Stopped ?: AgentState.Stopped(last.steps)
+                ended(item, stopped)
                 onChange(this@AgentSession)
                 throw e
             } catch (e: AgentFailure) {
                 item.offer = (e.cause as? OfferException)?.offer
                 AgentState.Failed(e.steps, Accounts.message(e.cause, "agent"), e.plan)
             }
-            app.pervestiga.data.KeptRuns.drop(context, noteId)
-            item.state = end
-            item.endedAt = System.currentTimeMillis()
-            keep(item, end, request, language)
-            onChange(this@AgentSession)
+            if (!ended(item, end)) onChange(this@AgentSession)
         }
     }
 
@@ -149,9 +223,11 @@ class AgentSession(private val scope: CoroutineScope, val noteId: String, val no
      * requests that changed something are kept too, so their Undo isn't lost. Saved on the app's
      * scope, so leaving the note doesn't cancel the save.
      */
-    private fun keep(item: AgentItem, end: AgentState, request: String, language: String) {
+    private fun keep(item: AgentItem, end: AgentState) {
+        val request = item.asked
         if (end !is AgentState.Done && item.undo.isEmpty) return
         val reply = app.pervestiga.core.keptReply(end, item.undo, (item.endedAt!! - item.startedAt) / 1000, language)
+        item.reply = reply
         Backend.scope.launch {
             runCatching { Backend.saveAssistantTurn(noteId, "ask", request, reply) }.onSuccess { row ->
                 item.saved = row
@@ -233,11 +309,8 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
     }
     val secs = ((if (s is AgentState.Working) now else item.endedAt ?: now) - item.startedAt).coerceAtLeast(0) / 1000
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Assistant request" }) {
-        Text(
-            (if (item.voice) "🎙 " else "") + item.request,
-            Modifier.align(Alignment.End).fillMaxWidth(0.85f).wrapContentWidth(Alignment.End).background(t.tint, CutXl).padding(horizontal = 14.dp, vertical = 9.dp),
-            style = Type.body, color = t.fg,
-        )
+        Asked(item.request, item.voice)
+        item.said.forEach { Asked(it, false) }
         if (s is AgentState.Working) {
             var thoughtsOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
             val cards = actions.filter { it.detail?.kind in CARDS }
@@ -275,12 +348,42 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
                 when (s) {
                     is AgentState.Failed -> Notice(
                         s.message,
-                        actions = if (!session.working) listOf(NoticeAction("Try again") { session.start(item.request, item.voice, session.language) }) else emptyList(),
+                        actions = if (!session.working) listOf(NoticeAction("Try again") { session.start(item.asked, item.voice, session.language) }) else emptyList(),
                     )
                     is AgentState.Stopped -> Muted("Stopped.")
                     else -> {}
                 }
             }
+        }
+    }
+}
+
+/** What the user sent, on the right. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.Asked(text: String, voice: Boolean) {
+    Row(
+        Modifier.align(Alignment.End).fillMaxWidth(0.85f).wrapContentWidth(Alignment.End).background(t.tint, CutXl).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (voice) BjIcon(Icons.Mic, tint = t.muted, size = 14.dp)
+        Text(text, style = Type.body, color = t.fg)
+    }
+}
+
+/** What was written while it works and it hasn't read: outlined until it does. Each can be taken back; Read now cuts the call it is making short. */
+@Composable
+fun WaitingMessages(session: AgentSession) {
+    if (session.waiting.isEmpty()) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        session.waiting.toList().forEachIndexed { i, text ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                IconTap(Icons.X, "Take this message back") { session.takeBack(i) }
+                Text(text, Modifier.weight(1f, fill = false).border(androidx.compose.foundation.BorderStroke(1.dp, t.line), CutXl).padding(horizontal = 14.dp, vertical = 9.dp), style = Type.body, color = t.muted)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (session.cuttable) "It reads this after the step it’s on." else "It reads this next.", style = Type.xs, color = t.faint)
+            if (session.cuttable) TextBtn("Read now", { session.readNow() })
         }
     }
 }

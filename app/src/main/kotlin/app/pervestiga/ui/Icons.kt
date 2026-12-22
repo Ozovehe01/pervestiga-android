@@ -49,6 +49,7 @@ object Icons {
     val X = icon("close", "m5.5 5.5 9 9M14.5 5.5l-9 9")
     val Chevron = icon("chevron", "m8 5 5 5-5 5")
     val Mic = icon("mic", rect(7.5f, 3f, 5f, 9f, 2.5f), "M5 9.5a5 5 0 0 0 10 0M10 14.5V17")
+    val ArrowUp = icon("arrow-up", "M10 16V4.5M5 9.5l5-5 5 5")
     val Send = icon("send", "M4 10 16 4.5 12.5 16l-2.25-4.75Z")
     val Clock = icon("clock", circle(10f, 10f, 6.5f), "M10 6.5V10l2.25 1.5")
     val Minus = icon("minus", "M4.5 10h11")

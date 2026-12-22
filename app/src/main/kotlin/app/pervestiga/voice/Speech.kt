@@ -17,7 +17,7 @@ import java.util.Locale
  * speech service does the work (Google's on most phones; on the phone itself when the service can).
  * Use from the main thread.
  */
-class Speech(private val context: Context, private val onHeard: (String) -> Unit, private val onDone: (text: String, problem: String?) -> Unit) {
+class Speech(private val context: Context, private val onHeard: (String) -> Unit, private val onLevel: (Float) -> Unit = {}, private val onDone: (text: String, problem: String?) -> Unit) {
     private var recognizer: SpeechRecognizer? = null
     private var heard = ""
 
@@ -34,7 +34,7 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
             override fun onError(error: Int) = end(heard, problem(error))
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onRmsChanged(rmsdB: Float) = onLevel(level(rmsdB))
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
@@ -85,12 +85,15 @@ class Speech(private val context: Context, private val onHeard: (String) -> Unit
 
     companion object {
         const val MIC_DENIED = "Pervestiga can’t use the microphone. Allow it in Settings → Apps → Pervestiga → Permissions, then try again."
-        const val NO_SPEECH = "Nothing was heard. Tap Speak and try again."
+        const val NO_SPEECH = "Nothing was heard. Tap the microphone and try again."
         const val NEEDS_CONNECTION = "Speech to text needs a connection on this phone. Type your request instead."
         const val NO_LANGUAGE = "Speech to text doesn’t have your phone’s language yet. Type your request instead."
         const val BUSY = "The microphone is busy with another app. Try again in a moment."
         const val CANT_LISTEN = "Speech to text didn’t work just now. Try again, or type your request."
         const val NO_RECOGNIZER = "This phone has no speech recognition. Turn on Speech Recognition and Synthesis from Google (or another speech app), or type your request."
+
+        /** How loud it is, 0 to 1, from the level the service gives (about -2 for silence to 10 for speech close by). */
+        fun level(rmsdB: Float) = ((rmsdB + 2) / 12).coerceIn(0f, 1f)
 
         /** What was heard: the service's best guess, spaces tidied. */
         fun words(b: Bundle): String? =

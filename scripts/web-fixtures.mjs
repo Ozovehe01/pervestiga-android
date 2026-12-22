@@ -241,6 +241,7 @@ write("assistant.json", {
 // The agent: how it reads the note (cells numbered), what a run reports back, the steps as sent
 // back and the summary kept with the Assistant's turns. Core Agent.kt must match.
 const agent = await load("src/lib/ai/agent.ts");
+const steer = await load("src/lib/ai/steer.ts");
 // The cases this morning's loop came from: an animation, a video, a written image, a cell changed since its run.
 const DIR = `${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`;
 const GRAPH_ITEMS = [
@@ -347,6 +348,11 @@ write("agent.json", {
     live: { maxResultChars: agent.LIVE.maxResultChars, maxChars: agent.LIVE.maxChars, maxKeptChars: agent.LIVE.maxKeptChars },
     seeAtStart: agent.SEE_AT_START,
     texts: { noCall: agent.NO_CALL_RESULT, slow: agent.SLOW_RESULT, cut: agent.CUT_RESULT },
+  },
+  // What the user writes while it works (core Steer.kt): the agent's words for it, and the request it becomes part of.
+  steer: {
+    wrote: steer.wroteNote("use a random forest"), notMade: steer.NOT_MADE, cutShort: steer.CUT_SHORT, canCut: steer.CAN_CUT,
+    whole: [["a", []], ["a", ["b", "c"]], ["a".repeat(2000), ["b".repeat(300)]], ["a".repeat(2000), ["b".repeat(1999) + "!"]], ["short", ["b".repeat(1999) + "!"]], ["a".repeat(1990), ["b".repeat(9)]]].map(([request, said]) => ({ request, said, expected: steer.wholeRequest(request, said) })),
   },
   // How a step's results go back in the live conversation: by call id when every call has one, the rest as notes.
   pending: [

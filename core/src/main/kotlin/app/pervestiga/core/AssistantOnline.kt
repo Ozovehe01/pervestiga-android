@@ -368,6 +368,14 @@ fun assistantHistory(summary: String, turns: List<HistoryTurn>): AssistantHistor
     },
 )
 
+/** A kept turn as the agent reads it back: one the user undid says so. */
+fun pastTurn(task: String, request: String, reply: AssistantReply, undone: Boolean = reply.undone == true) =
+    HistoryTurn(task, request, if (undone) reply.copy(text = reply.text + "\n\nThe user undid everything this changed.") else reply)
+
+/** The conversation with [turns] after it (requests that ended since it was read). */
+fun withTurns(h: AssistantHistory, turns: List<HistoryTurn>): AssistantHistory =
+    if (turns.isEmpty()) h else h.copy(turns = (h.turns + assistantHistory("", turns).turns).takeLast(AssistantHistoryLimits.TURNS))
+
 /** The characters the history adds to the request; the note gets the rest of [AssistantLimits.MAX_CONTEXT_CHARS]. */
 fun historySize(h: AssistantHistory): Int =
     h.summary.length + h.turns.sumOf { t -> t.request.length + (if (t.answer.kind == "code") t.answer.code.length + t.answer.summary.length else t.answer.text.length) + t.answer.wrote.length }
