@@ -140,6 +140,8 @@ class LinuxBox(
         } finally {
             stopping.set(true)
             withContext(NonCancellable) { stop(p) }
+            // Android ended PRoot itself: what it was running is left with nobody to answer for its files.
+            if (runCatching { p.exitValue() }.getOrNull() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
             after.deleteRecursivelyNoFollow()
         }
     }
@@ -161,6 +163,9 @@ class LinuxBox(
         for (one in started + late) if (inBox(one)) runCatching { signal(one, SIGKILL) }
         runCatching { p.inputStream.close() }
     }
+
+    /** This machine's programs that no PRoot runs any more. */
+    private fun left(): Set<Int> = tracedBy(0).filterTo(HashSet(), ::inBox)
 
     /** The programs PRoot (process [pid]) is running: it traces each of them. */
     private fun tracedBy(pid: Int): Set<Int> = File("/proc").list().orEmpty().mapNotNull(String::toIntOrNull).filterTo(HashSet()) { one ->
@@ -185,6 +190,8 @@ class LinuxBox(
     companion object {
         const val WORK = "/work"
         private const val AFTER = "/run/pv"
+        /** How a shell says a program was ended from outside (128 + SIGKILL). */
+        const val KILLED = 137
         private const val SIGABRT = 6
         private const val SIGKILL = 9
         /** Raise when what [prepare] writes changes, so phones set the machine up again. */

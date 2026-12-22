@@ -149,6 +149,22 @@ class PhoneMachineTest {
         assertEquals(3, machine().jobs().jobs.size) // the terminal reads the same when the app is opened again
     }
 
+    @Test fun whatThePhoneEndsIsSaid() = runBlocking {
+        val o = sh("sh -c 'kill -9 $$'")
+        assertEquals(137, o.done?.exit)
+        assertTrue(o.text, "nearly always Android" in o.text)
+        // PRoot itself: nothing it ran is left behind, and the next command works.
+        val a = m.run("echo on; sleep 61", 2.0)
+        fun of(what: String) = ProcessBuilder("pgrep", "-f", what).start().inputStream.bufferedReader().readLines().map(String::toInt)
+        val proot = of("^${System.getProperty("linux.proot")}.*sleep 61").first()
+        ProcessBuilder("kill", "-9", "$proot").start().waitFor()
+        var r = m.poll(a.job, a.at, 10.0)
+        while (r.done == null) r = m.poll(a.job, r.at, 5.0)
+        assertEquals(137, r.done?.exit)
+        assertEquals(emptyList<Int>(), of("sleep 61$"))
+        assertEquals("fine\n", sh("echo fine").text)
+    }
+
     @Test fun filesAreReadWrittenAndChanged() = runBlocking {
         assertTrue(m.write("src/a.py", "x = 1\ny = 2\n").made)
         assertEquals("1\tx = 1\n2\ty = 2", m.read("src/a.py").text)

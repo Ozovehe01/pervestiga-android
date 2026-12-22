@@ -132,6 +132,7 @@ class PhoneMachine(
                 )
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
+                if (exit == LinuxBox.KILLED) t.say(ENDED_BY_PHONE)
                 keep(Shell(end.cwd, end.kept))
             } finally {
                 // Also when it was stopped: what it had finished writing is the user's.
@@ -383,7 +384,10 @@ class PhoneMachine(
         private const val KEPT_JOBS = 100
         private const val TAIL = 12_000L
         private val json = Json { ignoreUnknownKeys = true }
-        private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1", "PYTHONDONTWRITEBYTECODE" to "1", "CI" to "1")
+        /** Android ends an app's programs when they are many (32 across the phone, from Android 12) or take much memory; it doesn't say so itself. */
+private const val ENDED_BY_PHONE = "\nThis was ended from outside. On a phone that is nearly always Android, when a command starts many programs at once or needs more memory than there is. Run it in the cloud, or in smaller parts.\n"
+
+private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1", "PYTHONDONTWRITEBYTECODE" to "1", "CI" to "1")
 
         private fun put(f: File, text: String) {
             f.parentFile?.mkdirs()
