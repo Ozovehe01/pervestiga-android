@@ -39,7 +39,7 @@ class LinuxTest {
         ok("mkdir -p a/b && echo hi > a/b/c.txt && ln -s c.txt a/b/l && cat a/b/l && ln a/b/c.txt a/b/h && cat a/b/h && mv a/b/h a/x && chmod +x a/x")
         assertEquals("hi\n", File(work, "a/b/c.txt").readText())
         // A script and a program made here run: Android itself wouldn't start either from an app's folder.
-        ok("printf '#!/bin/sh\\necho made here\\n' > s.sh && chmod +x s.sh && ./s.sh && cp /bin/busybox ./bb && ./bb echo copied")
+        ok("printf '#!/bin/sh\\necho made here\\n' > s.sh && chmod +x s.sh && ./s.sh && cp /bin/busybox ./busybox && ./busybox echo copied")
     }
 
     @Test fun theAppsOwnFilesAreNotThere() {
