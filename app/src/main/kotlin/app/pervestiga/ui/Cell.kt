@@ -142,6 +142,7 @@ fun CellBlock(
     var confirmRemove by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var cellMenu by remember { mutableStateOf(false) }
+    var ranCode by remember { mutableStateOf(false) }
     var findOpen by remember(cell.id) { mutableStateOf(false) }
     // Lint starts once the block is touched, so just reading a note never runs Ruff (as the web).
     var touched by remember(cell.id) { mutableStateOf(false) }
@@ -318,6 +319,7 @@ fun CellBlock(
         val where = if (serverLibs.isNotEmpty()) "server" else asked
         val onDevice = where == "browser" && runsOnDevice(lang)
         if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
+        scope.launch { app.pervestiga.data.RunCode.keep(cell.id, src) }
         output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; fix = null; fixError = null; running = true
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
@@ -368,6 +370,7 @@ fun CellBlock(
                 return resultLatest.value?.outcome ?: app.pervestiga.core.RunOutcome.Stopped
             }
             override fun stop() { handle?.stop?.invoke() }
+            override fun putBack(code: String) = editLatest.value(code)
         })
         onDispose { onControls(cell.id, null) }
     }
@@ -483,6 +486,9 @@ fun CellBlock(
                         if (language == "python" && fixable > 0) {
                             DropdownMenuItem(text = { Text("Tidy ($fixable ${if (fixable == 1) "fix" else "fixes"})", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; autofix() })
                         }
+                        if (hasOutput || cell.lastRun != null) {
+                            DropdownMenuItem(text = { Text("Code that ran", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; ranCode = true })
+                        }
                         DropdownMenuItem(text = { Text("Remove cell", style = Type.sm, color = t.fail) }, onClick = {
                             cellMenu = false
                             if (code.text.isNotBlank()) confirmRemove = true else remove(cell, saver, onBeforeRemove, handle, savedOutputs)
@@ -532,6 +538,7 @@ fun CellBlock(
             }
         }
     }
+    if (ranCode) RanCodeDialog(cell.id, cell.filename?.trim()?.ifEmpty { null } ?: "Code ${index + 1}", code.text, onPutBack = { editLatest.value(it) }, onClose = { ranCode = false })
     if (confirmRemove) ConfirmDialog("Remove this code?") { ok -> confirmRemove = false; if (ok) remove(cell, saver, onBeforeRemove, handle, savedOutputs) }
 }
 
@@ -628,30 +635,37 @@ fun RunOutput(
     }
 }
 
+/** The lines that differ between two codes, each with one line around it. */
+@Composable
+fun DiffLines(before: String, after: String) {
+    val hunks = remember(before, after) { diffHunks(lineDiff(before, after)) }
+    val mono = TextStyle(fontFamily = Type.mono, fontSize = 12.5.sp, lineHeight = 20.sp)
+    Column(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())) {
+        hunks.forEach { h ->
+            if (h == null) Text("⋯", style = mono, color = t.faint)
+            else Row(Modifier.then(if (h.kind == DiffKind.Add) Modifier.background(t.tint) else Modifier)) {
+                Text("${h.line}", Modifier.width(36.dp).padding(end = 8.dp), style = mono.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), color = t.faint)
+                Text(when (h.kind) { DiffKind.Same -> " "; DiffKind.Del -> "−"; DiffKind.Add -> "+" }, Modifier.width(16.dp), style = mono, color = t.faint)
+                Text(
+                    h.text.ifEmpty { " " },
+                    style = if (h.kind == DiffKind.Del) mono.copy(textDecoration = TextDecoration.LineThrough) else mono,
+                    color = when (h.kind) { DiffKind.Add -> t.fg; DiffKind.Del -> t.muted; DiffKind.Same -> t.faint },
+                )
+            }
+        }
+    }
+}
+
 /** The proposed fix as a minimal line diff. Accept replaces the code; Reject drops it. */
 @Composable
 private fun FixDiff(fix: Fix, onAccept: () -> Unit, onReject: () -> Unit) {
     val hunks = remember(fix) { diffHunks(lineDiff(fix.before, fix.code)) }
-    val mono = TextStyle(fontFamily = Type.mono, fontSize = 12.5.sp, lineHeight = 20.sp)
     Column(Modifier.fillMaxWidth().topLine(t.line).padding(top = 8.dp)) {
         if (fix.summary.isNotEmpty()) Text(fix.summary, style = Type.sm, color = t.muted)
         if (hunks.isEmpty()) {
             Text("No change suggested.", Modifier.padding(vertical = 8.dp), style = Type.sm, color = t.muted)
         } else {
-            Column(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())) {
-                hunks.forEach { h ->
-                    if (h == null) Text("⋯", style = mono, color = t.faint)
-                    else Row(Modifier.then(if (h.kind == DiffKind.Add) Modifier.background(t.tint) else Modifier)) {
-                        Text("${h.line}", Modifier.width(36.dp).padding(end = 8.dp), style = mono.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), color = t.faint)
-                        Text(when (h.kind) { DiffKind.Same -> " "; DiffKind.Del -> "−"; DiffKind.Add -> "+" }, Modifier.width(16.dp), style = mono, color = t.faint)
-                        Text(
-                            h.text.ifEmpty { " " },
-                            style = if (h.kind == DiffKind.Del) mono.copy(textDecoration = TextDecoration.LineThrough) else mono,
-                            color = when (h.kind) { DiffKind.Add -> t.fg; DiffKind.Del -> t.muted; DiffKind.Same -> t.faint },
-                        )
-                    }
-                }
-            }
+            DiffLines(fix.before, fix.code)
         }
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             if (hunks.isNotEmpty()) FilledBtn("Accept fix", onAccept)

@@ -577,7 +577,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     ErrorLine(uploadError, onDismiss = { uploadError = null })
                 }
 
-                cells.value?.let { cs -> RunsSection(note.id, cs.map { it.id }, hasPython = cs.any { it.language == "python" }, onGoToCell = ::goToCell) }
+                cells.value?.let { cs -> RunsSection(note.id, cs, onGoToCell = ::goToCell, onPutBack = { id, code -> controls[id]?.putBack(code); goToCell(id) }) }
 
                 NoteList("Sub-notes", subNotes, empty = null, onOpen = ::openNote) {
                     TextBtn("New sub-note", {

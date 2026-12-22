@@ -60,6 +60,8 @@ interface CellControls {
     /** Runs it on the phone (moving to the server by itself when it must), or on the server when [where] is "server"; returns how it ended once the run is saved. Throws when it can't run. */
     suspend fun run(where: String? = null): app.pervestiga.core.RunOutcome
     fun stop()
+    /** Puts back code it ran before, exactly as it was (saved like typing). */
+    fun putBack(code: String)
 }
 
 /** One request to the agent, as the Assistant shows it. */

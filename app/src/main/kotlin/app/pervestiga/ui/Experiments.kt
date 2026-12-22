@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -85,8 +87,8 @@ fun LoggedValues(logged: Logged) {
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 private val DATE = DateTimeFormatter.ofPattern("d MMM")
 private fun local(iso: String) = runCatching { Instant.parse(iso).atZone(ZoneId.systemDefault()) }.getOrNull()
-private fun clock(iso: String) = local(iso)?.format(CLOCK) ?: ""
-private fun day(iso: String): String {
+internal fun runClock(iso: String) = local(iso)?.format(CLOCK) ?: ""
+internal fun runDay(iso: String): String {
     val d = local(iso)?.toLocalDate() ?: return ""
     val today = LocalDate.now()
     return when (d) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> d.format(DATE) }
@@ -95,7 +97,9 @@ private val OUTCOME = mapOf("error" to "failed", "timeout" to "ran out of time",
 
 /** The note's Runs: every run of its cells that called log(), newest first. Nothing when no runs and no Python. */
 @Composable
-fun RunsSection(noteId: String, cellIds: List<String>, hasPython: Boolean, onGoToCell: ((String) -> Unit)? = null) {
+fun RunsSection(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCell: ((String) -> Unit)? = null, onPutBack: (String, String) -> Unit) {
+    val cellIds = cells.map { it.id }
+    val hasPython = cells.any { it.language == "python" }
     val runs by Experiments.runs(noteId).collectAsState()
     LaunchedEffect(noteId) { runCatching { Experiments.refresh(noteId) } }
     val all = runs ?: return
@@ -105,6 +109,7 @@ fun RunsSection(noteId: String, cellIds: List<String>, hasPython: Boolean, onGoT
     var picked by remember(noteId) { mutableStateOf(listOf<String>()) }
     var metric by remember(noteId) { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<ExperimentRun?>(null) }
+    var codeOf by remember { mutableStateOf<ExperimentRun?>(null) }
 
     if (all.isEmpty()) {
         if (!hasPython) return
@@ -164,7 +169,7 @@ fun RunsSection(noteId: String, cellIds: List<String>, hasPython: Boolean, onGoT
                 for (c in columns) HeaderCell(c + arrow(sortBy == c, desc), 104.dp, end = c in numeric, mono = true) {
                     if (sortBy == c) desc = !desc else { sortBy = c; desc = true }
                 }
-                Spacer(Modifier.width(44.dp))
+                Spacer(Modifier.width(88.dp))
             }
             Hairline()
             for ((i, r) in sorted.withIndex()) {
@@ -177,9 +182,9 @@ fun RunsSection(noteId: String, cellIds: List<String>, hasPython: Boolean, onGoT
                         modifier = Modifier.width(48.dp),
                     )
                     Column(Modifier.width(88.dp).padding(horizontal = 6.dp)) {
-                        Text(clock(r.ranAt), style = Type.sm, color = t.fg)
+                        Text(runClock(r.ranAt), style = Type.sm, color = t.fg)
                         Row {
-                            Text(day(r.ranAt), style = Type.xs, color = t.faint)
+                            Text(runDay(r.ranAt), style = Type.xs, color = t.faint)
                             OUTCOME[r.outcome]?.let { Text("  $it", style = Type.xs, color = t.fail) }
                         }
                     }
@@ -203,6 +208,9 @@ fun RunsSection(noteId: String, cellIds: List<String>, hasPython: Boolean, onGoT
                             modifier = Modifier.width(104.dp).padding(horizontal = 6.dp),
                         )
                     }
+                    Box(Modifier.size(44.dp).then(if (cellIdx >= 0) Modifier.clickable { codeOf = r }.semantics { contentDescription = "Code of this run" } else Modifier), contentAlignment = Alignment.Center) {
+                        if (cellIdx >= 0) BjIcon(Icons.Code, tint = t.faint, size = 16.dp)
+                    }
                     Box(Modifier.size(44.dp).clickable { removing = r }, contentAlignment = Alignment.Center) {
                         BjIcon(Icons.Trash, tint = t.faint, size = 16.dp)
                     }
@@ -212,6 +220,10 @@ fun RunsSection(noteId: String, cellIds: List<String>, hasPython: Boolean, onGoT
         }
     }
 
+    codeOf?.let { r ->
+        val i = cellIds.indexOf(r.cellId)
+        cells.getOrNull(i)?.let { c -> RanCodeDialog(c.id, c.filename?.trim()?.ifEmpty { null } ?: "Code ${i + 1}", c.content, r.codeHash, onPutBack = { onPutBack(c.id, it) }, onClose = { codeOf = null }) }
+    }
     removing?.let { r ->
         ConfirmDialog("It goes from the table. The cell and its output stay.", title = "Remove this run?", confirmLabel = "Remove") { ok ->
             removing = null
@@ -305,7 +317,7 @@ private fun MetricChart(runs: List<ExperimentRun>, metric: String, options: List
         }
         val shown = picked?.let { points.getOrNull(it) }
         Text(
-            if (shown != null) "$metric ${formatLogged(kotlinx.serialization.json.JsonPrimitive(shown.second))} · ${day(shown.first)} ${clock(shown.first)}" else "Tap the chart to read a run's value.",
+            if (shown != null) "$metric ${formatLogged(kotlinx.serialization.json.JsonPrimitive(shown.second))} · ${runDay(shown.first)} ${runClock(shown.first)}" else "Tap the chart to read a run's value.",
             style = Type.xs, color = if (shown != null) t.fg else t.faint, modifier = Modifier.padding(top = 6.dp),
         )
     }
