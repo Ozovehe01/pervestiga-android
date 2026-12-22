@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: key
-        run: echo "key=python-sci-${{ matrix.abi }}-$(grep -oE 'version = "3\.[0-9]+"' app/build.gradle.kts | grep -oE '3\.[0-9]+')-${{ hashFiles('scripts/build-python-sci.sh', 'scripts/python-sci-packages.txt', 'gradle/libs.versions.toml') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=python-sci-${{ matrix.abi }}-$(grep -oE 'version = "3\.[0-9]+"' app/build.gradle.kts | grep -oE '3\.[0-9]+')-chaquopy$(grep -m1 '^chaquopy = "' gradle/libs.versions.toml | cut -d'"' -f2)-${{ hashFiles('scripts/build-python-sci.sh', 'scripts/python-sci-packages.txt') }}" >> "$GITHUB_OUTPUT"
       - id: cache
         env:
           GH_TOKEN: ${{ github.token }}

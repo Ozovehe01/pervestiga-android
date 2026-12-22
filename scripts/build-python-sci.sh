@@ -259,6 +259,8 @@ for r in reqs:
     name = re.split(r"[ <>=!~;\[]", r.strip(), 1)[0].lower()
     print(f"{name}=={pins[name]}" if name in pins else r)
 print("build"); print("wheel")
+# Meson 1.13.0 (20 Dec 2026) links matplotlib without its own static libagg (undefined agg:: symbols).
+print("meson<1.13")
 PY
     "$V/bin/pip" install -q -r "$WORK/reqs-$NAME.txt"
     ARGS=()
