@@ -61,11 +61,12 @@ class PhoneMachineTest {
         override fun delete(path: String) { File(root, path).delete(); onChange(PhoneChange("$name/$path", "kept")) }
     }
     private val copies = mapOf("Thesis" to Workspace(File(tmp, "copies/Thesis")), "Photos" to Workspace(File(tmp, "copies/Photos")))
+    private var only: String? = null
     private fun machine(note: String = "n1") = PhoneMachine(box, File(tmp, "notes/$note"), scope, { on ->
         listOf(
             PhoneHome("Photos", true, copies.getValue("Photos"), Disk(photos, "Photos", on)) { photosSmall },
             PhoneHome("Thesis", !readOnly, copies.getValue("Thesis"), Disk(thesis, "Thesis", on)) { true },
-        )
+        ).filter { only == null || it.name == only }
     })
     private val m = machine()
     private fun sh(command: String, on: PhoneMachine = m, mark: String? = null): ShellOutput = runBlocking {
@@ -83,6 +84,19 @@ class PhoneMachineTest {
         // And after the app was closed.
         assertEquals("/work/src\na b\n", sh("pwd; echo \"\$NAME\"", machine()).text)
         assertEquals("/work\n\n", sh("pwd; echo \"\$NAME\"", machine("other")).text) // another note's own
+    }
+
+    @Test fun itStartsInTheOneFolderConnected() {
+        only = "Thesis"
+        File(thesis, "a.txt").writeText("mine\n")
+        val one = machine("one")
+        assertEquals("/work/Thesis", runBlocking { one.jobs() }.cwd)
+        assertEquals("Thesis/a.txt", runBlocking { one.onPhone("a.txt") }) // a file named from there is the user's own
+        assertEquals("/work/Thesis\nmine\n", sh("pwd; cat a.txt; echo more >> a.txt", one).text)
+        assertEquals("mine\nmore\n", File(thesis, "a.txt").readText())
+        // Moved, it stays where it was left.
+        sh("cd /work", one)
+        assertEquals("/work", runBlocking { machine("one").jobs() }.cwd)
     }
 
     @Test fun aConnectedFolderIsThereAndChangesAreSavedToIt() {

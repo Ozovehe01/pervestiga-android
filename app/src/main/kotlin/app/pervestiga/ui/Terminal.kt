@@ -59,15 +59,17 @@ import app.pervestiga.core.Machine
 import app.pervestiga.core.Machines
 import app.pervestiga.core.TerminalJob
 import app.pervestiga.core.commandShown
+import app.pervestiga.core.goTo
 import app.pervestiga.core.plainOutput
 import app.pervestiga.core.shortFolder
 import app.pervestiga.data.Accounts
+import app.pervestiga.data.PhoneStore
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// The workspace's terminal (the web's terminal.tsx): the same shell the Assistant works in, on this phone
-// or on the cloud's computer. Every command is a block of its own, whoever gave it: what was typed, what
+// The terminal, in the user's folder on this phone: the same shell the Assistant works in. Every command is a block of its own, whoever gave it: what was typed, what
 // it printed, how it ended. The folder and the variables carry over from one to the next.
 
 /** How a command ended, in a word or two; nothing when it simply worked. */
@@ -105,35 +107,22 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
     }
 }
 
-private val TRY = listOf("See my files" to "ls -lh", "Check Python" to "python3 --version && pip list | wc -l")
-/** The phone's Linux starts small: Python is one tap away. */
-private val TRY_PHONE = listOf("See my files" to "ls -lh", "Get Python" to "apk add python3 py3-pip")
-
 /** What a phone's keyboard hides away, above the box while something is typed. */
 private val KEYS = listOf("/", "-", "|", ">", "*", "~", "\"", "$", "&&")
 
-/** The user's own terminal, on the note's machine. [busy]: the Assistant is working, so it may be typing here too. */
+/**
+ * The user's own terminal, in their folder on this phone: [machine] is the phone's own Linux, in the shell
+ * the Assistant uses too. [busy]: the Assistant is working, so it may be typing here.
+ */
 @Composable
-fun ColumnScope.Terminal(machines: Machines, busy: Boolean, title: suspend () -> String = { "" }) {
-    val both = machines.phone != null && machines.cloud != null
-    var place by remember { mutableStateOf(if (machines.phone != null) Machines.PHONE else Machines.CLOUD) }
-    if (machines.at(place) == null) place = if (machines.phone != null) Machines.PHONE else Machines.CLOUD
-    val machine = machines.at(place) ?: return
-    if (both) Row(Modifier.fillMaxWidth()) {
-        Segmented(listOf(Machines.PHONE to "This phone", Machines.CLOUD to "Cloud"), place, { place = it }, name = { "Terminal: $it" })
-    }
-    key(place) { Shell(machine, place, busy, title) }
-}
-
-@Composable
-private fun ColumnScope.Shell(machine: Machine, place: String, busy: Boolean, title: suspend () -> String) {
+fun ColumnScope.Terminal(machine: Machine, busy: Boolean, title: suspend () -> String = { "" }) {
+    val folders by PhoneStore.connected.collectAsState()
     /** The GitHub part is open, with the note's title. */
     var github by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var jobs by remember { mutableStateOf<List<TerminalJob>?>(null) }
     var cwd by remember { mutableStateOf("") }
-    var asleep by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf(TextFieldValue()) }
     var sending by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -146,7 +135,6 @@ private fun ColumnScope.Shell(machine: Machine, place: String, busy: Boolean, ti
             val now = machine.jobs()
             jobs = now.jobs
             cwd = now.cwd
-            asleep = now.asleep
             problem = null
         } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
     }
@@ -200,23 +188,34 @@ private fun ColumnScope.Shell(machine: Machine, place: String, busy: Boolean, ti
         input = TextFieldValue(text, TextRange(from + s.length))
     }
 
+    val add = rememberFolderConnector({ problem = it }) { name -> run(goTo(name)) }
+    if (folders.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val here = cwd.removePrefix("/work/").substringBefore('/')
+        Box(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+            Segmented(folders.map { it.name to it.name }, here, { run(goTo(it)) }, name = { "Work in $it" })
+        }
+        TextBtn("Add a folder", add)
+    }
+
     Box(Modifier.fillMaxWidth().weight(1f)) { SelectionContainer {
         Column(Modifier.fillMaxWidth().verticalScroll(scroll).semantics { contentDescription = "Terminal" }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (jobs == null && problem == null) Arc()
             if (jobs?.isEmpty() == true && sending == null) Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (place == Machines.PHONE) "A Linux computer inside this phone" else "A Linux computer for this note", style = Type.xl, color = t.fg)
-                Muted(
-                    (if (place == Machines.PHONE) "The Assistant works in this terminal, and so can you. The folders you connected are here, and what changes in them is saved on the phone."
-                    else "The Assistant works in this terminal, and so can you. Files in this folder are kept.") + if (asleep) " It’s asleep now and wakes with your first command." else "",
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { (if (place == Machines.PHONE) TRY_PHONE else TRY).forEach { (label, c) -> TextBtn(label, { run(c) }) } }
+                if (folders.isEmpty()) {
+                    Text("Choose a folder to work in", style = Type.xl, color = t.fg)
+                    Muted("The Assistant and you work on the files in it, here on this phone. Undo puts back what a request changed.")
+                    Box(Modifier.padding(top = 8.dp)) { FilledBtn("Choose a folder", add, icon = Icons.Folder, small = true) }
+                } else {
+                    Text(folders.singleOrNull()?.name ?: "Your folders on this phone", style = Type.xl, color = t.fg)
+                    Muted("What you or the Assistant change here is saved in ${if (folders.size == 1) "your folder" else "them"}.")
+                }
             }
             jobs?.forEach { j -> key(j.job) { TerminalBlock(j.command, plainOutput(j.text), ended(j.done), live = j.done == null, cut = j.cut, onStop = if (j.done == null) ({ stop(j.job) }) else null) } }
-            sending?.let { TerminalBlock(it, if (asleep) "Waking the computer…" else "", live = true) }
+            sending?.let { TerminalBlock(it, "", live = true) }
         }
     } }
     problem?.let { Notice(it, onDismiss = { problem = null }) }
-    github?.let { GitHubPart(machine, place == Machines.PHONE, cwd, it, { scope.launch { look() } }, { github = null }) }
+    github?.let { GitHubPart(machine, true, cwd, it, { scope.launch { look() } }, { github = null; scope.launch { look() } }, { github = null }) }
         ?: TextBtn("GitHub", { scope.launch { github = runCatching { title() }.getOrDefault("") } })
     if (input.text.isNotEmpty() || typed.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         if (typed.isNotEmpty()) TermKey("↑", "The command before") { recall(1) }

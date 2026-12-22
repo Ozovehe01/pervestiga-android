@@ -152,7 +152,7 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
                                 // The connected folders are seen inside the note's own, and aren't part of it.
                                 val skip = if (phone && folder.isEmpty()) PhoneStore.folders().map { it.name } else emptyList()
                                 val (ok, last) = toEnd(machine, saveCommand(folder, r.repo, message, install = phone, skip = skip)) { doing = it.ifEmpty { "Saving…" } }
-                                if (ok) saved = r else problem = last.ifEmpty { "It wasn’t saved. The terminal says why." }
+                                if (ok) saved = r else problem = last.ifEmpty { "It wasn’t saved. Try again." }
                                 onDone()
                             } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } finally { doing = null }
                         }
@@ -168,7 +168,7 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
 
 /** The user's repositories, to work on one here. */
 @Composable
-private fun OpenRepository(machine: Machine, phone: Boolean, onDone: () -> Unit) {
+private fun OpenRepository(machine: Machine, phone: Boolean, onOpened: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var repos by remember { mutableStateOf<List<String>?>(null) }
     var q by remember { mutableStateOf("") }
@@ -180,7 +180,7 @@ private fun OpenRepository(machine: Machine, phone: Boolean, onDone: () -> Unit)
         scope.launch {
             try {
                 val (ok, last) = toEnd(machine, openCommand(repo, install = phone)) {}
-                if (ok) onDone() else problem = last.ifEmpty { "It wasn’t opened. The terminal says why." }
+                if (ok) onOpened(repo) else problem = last.ifEmpty { "It wasn’t opened. Try again." }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } finally { doing = null }
         }
     }
@@ -198,9 +198,9 @@ private fun OpenRepository(machine: Machine, phone: Boolean, onDone: () -> Unit)
     }
 }
 
-/** The terminal's GitHub part, above where commands are typed. [cwd]: the folder the shell is in; [title]: the note's. */
+/** GitHub, above where commands or requests are typed. [cwd]: the folder the shell is in; [title]: the note's. */
 @Composable
-internal fun GitHubPart(machine: Machine, phone: Boolean, cwd: String, title: String, onDone: () -> Unit, onClose: () -> Unit) {
+internal fun GitHubPart(machine: Machine, phone: Boolean, cwd: String, title: String, onDone: () -> Unit, onOpened: (String) -> Unit, onClose: () -> Unit) {
     var opening by remember { mutableStateOf(false) }
     val hub = rememberGitHub()
     var folders by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -219,7 +219,7 @@ internal fun GitHubPart(machine: Machine, phone: Boolean, cwd: String, title: St
             if (hub.status?.connected == true) TextBtn(if (opening) "Save instead" else "Open a repository", { opening = !opening })
             TextBtn("Close", onClose)
         }
-        if (opening) OpenRepository(machine, phone) { onDone(); onClose() }
+        if (opening) OpenRepository(machine, phone, onOpened)
         else {
             if (choices.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) { Segmented(choices, folder, { folder = it }, name = { "Save $it" }) }
             key(folder) { SaveToGitHub(hub, machine, phone, folder, repoSlug(if (folder.isEmpty()) title else folder.substringAfterLast('/')), "Saved from Pervestiga", onDone) }

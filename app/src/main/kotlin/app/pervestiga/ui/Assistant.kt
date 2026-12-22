@@ -208,9 +208,13 @@ fun AssistantSheet(
     LaunchedEffect(size) { onHeight((screenDp * size).dp) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    /** The conversation, or the terminal the Assistant and the user share. */
+    /** The conversation, or the terminal in the user's folder: only where the phone itself runs commands. */
     var terminal by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableStateOf(false) }
     val place by app.pervestiga.data.WorkPlace.current.collectAsState()
+    val linux = remember { app.pervestiga.run.PhoneMachines.available(context) }
+    val phone = remember(place) { if (linux) agent.note.machines.phone else null }
+    /** The GitHub part is open, above the composer. */
+    var github by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     val top = CutSheet
     Column(
@@ -237,7 +241,8 @@ fun AssistantSheet(
                     BjIcon(Icons.X, tint = t.muted)
                 }
                 Box(Modifier.weight(1f)) {
-                    Segmented(listOf(false to "Assistant", true to "Terminal"), terminal, { terminal = it }, name = { "Show: $it" })
+                    if (phone != null) Segmented(listOf(false to "Assistant", true to "Terminal"), terminal, { terminal = it }, name = { "Show: $it" })
+                    else Text("Assistant", style = Type.body, color = t.fg)
                 }
                 val hasHistory = history.turns.isNotEmpty() || history.summary.isNotEmpty()
                 run {
@@ -248,7 +253,7 @@ fun AssistantSheet(
                             contentAlignment = Alignment.Center,
                         ) { BjIcon(Icons.More, tint = t.muted) }
                         androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = t.bg) {
-                            if (remember { app.pervestiga.run.PhoneMachines.available(context) }) for (c in app.pervestiga.data.WorkPlace.Choice.entries) {
+                            if (linux) for (c in app.pervestiga.data.WorkPlace.Choice.entries) {
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = {
                                         Column {
@@ -260,6 +265,10 @@ fun AssistantSheet(
                                     onClick = { menuOpen = false; app.pervestiga.data.WorkPlace.set(context, c) },
                                 )
                             }
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("GitHub", style = Type.sm, color = t.fg) },
+                                onClick = { menuOpen = false; terminal = false; github = true },
+                            )
                             if (onOpenMemory != null) {
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Assistant memory", style = Type.sm, color = t.fg) },
@@ -276,8 +285,8 @@ fun AssistantSheet(
                     }
                 }
             }
-            if (terminal) Terminal(remember(place) { agent.note.machines }, agent.working) { agent.note.read().first }
-            else Ask(history, language, onInsertCode, agent)
+            if (terminal && phone != null) Terminal(phone, agent.working) { agent.note.read().first }
+            else Ask(history, language, onInsertCode, agent, github) { github = false }
             Gap(8.dp)
         }
     }
@@ -338,7 +347,7 @@ private fun ResizeHandle(onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onTap: 
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryState, language: String, onInsertCode: (String, String) -> Unit, agent: AgentSession) {
+private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryState, language: String, onInsertCode: (String, String) -> Unit, agent: AgentSession, github: Boolean, closeGitHub: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var input by remember { mutableStateOf("") }
     var heardLive by remember { mutableStateOf<String?>(null) } // the words being heard, while the microphone is on
@@ -385,6 +394,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     val ask = remember(lastAnswer) { lastAnswer?.let { app.pervestiga.core.askIn(it) } }
     var hiddenAsk by remember { mutableStateOf<String?>(null) }
     if (ask != null && !agent.working && hiddenAsk != lastAnswer) AskCard(ask, onPick = { send(app.pervestiga.core.pickText(it)) }, onHide = { hiddenAsk = lastAnswer })
+    if (github) {
+        val machines = remember { agent.note.machines }
+        val machine = machines.phone ?: machines.cloud
+        val at by androidx.compose.runtime.produceState<Pair<String, String>?>(null) {
+            value = runCatching { machine?.jobs()?.cwd }.getOrNull().orEmpty() to runCatching { agent.note.read().first }.getOrDefault("")
+        }
+        if (machine == null) closeGitHub()
+        else at?.let { (cwd, title) ->
+            GitHubPart(machine, machines.phone != null, cwd, title, {}, { repo -> closeGitHub(); if (input.isBlank()) input = "In $repo, " }, closeGitHub)
+        } ?: Arc()
+    }
     // The composer: what to ask, with the mic and the actions under it.
     Column(Modifier.fillMaxWidth().background(t.raise, Cut2xl).border(1.dp, t.line, Cut2xl).padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
         val hearing = heardLive

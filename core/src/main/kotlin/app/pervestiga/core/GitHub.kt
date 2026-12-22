@@ -35,7 +35,7 @@ fun gitAsk(method: String, path: String, service: String?): GitAsk? {
 }
 
 /** Said by git to whoever pushed where the user hasn't said yes. */
-fun notAllowed(repo: String) = "The user hasn't said Pervestiga may save to $repo. Ask them with save_to_github, or Save to GitHub in the terminal."
+fun notAllowed(repo: String) = "The user hasn't said Pervestiga may save to $repo. Ask them with save_to_github."
 
 data class GitUser(val login: String, val id: Long? = null)
 
@@ -48,6 +48,9 @@ fun gitConfig(base: String, user: GitUser?): String {
 }
 
 private fun quote(s: String) = "'${s.replace("'", "'\\''")}'"
+
+/** Goes to one of the folders connected on the phone. */
+fun goTo(folder: String) = "cd ${quote("/work/$folder")}"
 
 /** Never saved to GitHub: what tools rebuild, and files that hold passwords or keys. */
 private val NOT_SAVED = listOf("node_modules/", ".venv/", "venv/", "__pycache__/", ".cache/", ".next/", ".gradle/", ".ipynb_checkpoints/", ".DS_Store", "Thumbs.db", ".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12", "*.keystore", "id_rsa*", "id_ed25519*")

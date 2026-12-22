@@ -95,6 +95,11 @@ class PhoneMachine(
 
     private suspend fun homes() = folders(::took).filter { ':' !in it.name }
 
+    /** Until a command has left the shell somewhere, it is in the user's folder when they connected one. */
+    private suspend fun settle() {
+        if (!shellFile.exists()) shell = Shell(homes().singleOrNull()?.let { "${LinuxBox.WORK}/${it.name}" } ?: LinuxBox.WORK)
+    }
+
     // ------------------------------------------------------------------ jobs
 
     override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?): ShellOutput {
@@ -123,6 +128,7 @@ class PhoneMachine(
         awake(true)
         try {
             if (!box.ready) { t.say("Setting up Linux on this phone, once…\n"); box.prepare() }
+            settle()
             val at = shell
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
             try {
@@ -232,6 +238,7 @@ class PhoneMachine(
     }
 
     override suspend fun jobs(): TerminalNow = withContext(Dispatchers.IO) {
+        settle()
         TerminalNow((past + tasks.values.map(::shown)).takeLast(SHOWN_JOBS), shell.cwd)
     }
 
@@ -288,6 +295,7 @@ class PhoneMachine(
             p.takeUnless { p != h.name && leftOut(p.removePrefix("${h.name}/")) } // made by tools: only in the working copy
         }
         if (!path.trim().startsWith("/")) of(named.drop(1))?.let { return it }
+        settle()
         return whole(path).takeIf { it.startsWith("${LinuxBox.WORK}/") }?.let { of(it.removePrefix("${LinuxBox.WORK}/")) }
     }
 
@@ -306,6 +314,7 @@ class PhoneMachine(
     }
 
     override suspend fun read(path: String, line: Int?): MachineText = withContext(Dispatchers.IO) {
+        settle()
         val p = whole(path)
         val t = load(path, place(p, homes()))
         val lines = t.split("\n").let { if (it.last().isEmpty()) it.dropLast(1) else it }
@@ -337,6 +346,7 @@ class PhoneMachine(
 
     override suspend fun write(path: String, text: String): MachineWrote = withContext(Dispatchers.IO) {
         if (!box.ready) box.prepare()
+        settle()
         val p = whole(path)
         val f = place(p, homes())
         if (f.isDirectory) throw FriendlyException("$path is a folder.")
@@ -347,6 +357,7 @@ class PhoneMachine(
     }
 
     override suspend fun edit(path: String, find: String, replace: String, all: Boolean): MachineEdited = withContext(Dispatchers.IO) {
+        settle()
         val p = whole(path)
         val f = place(p, homes())
         val t = load(path, f)
