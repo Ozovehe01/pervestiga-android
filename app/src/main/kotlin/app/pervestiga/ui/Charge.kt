@@ -66,12 +66,10 @@ import androidx.compose.ui.unit.dp
 import app.pervestiga.core.Knot
 import app.pervestiga.core.KnotState
 import app.pervestiga.core.Pt
-import app.pervestiga.core.RowStrand
 import app.pervestiga.core.Strand
 import app.pervestiga.core.Trace
 import app.pervestiga.core.broken
 import app.pervestiga.core.conduct
-import app.pervestiga.core.conductRow
 import app.pervestiga.core.grow
 import app.pervestiga.core.seeded
 import app.pervestiga.core.weightOf
@@ -102,13 +100,6 @@ val Cut3xl = CutCornerShape(16.dp)
 val CutSheet = CutCornerShape(topStart = CornerSize(16.dp), topEnd = CornerSize(16.dp), bottomEnd = CornerSize(0.dp), bottomStart = CornerSize(0.dp))
 /** What elsewhere is a circle or a pill: an even eight-sided stud. */
 val Stud = CutCornerShape(29)
-
-/** Starts `by` further left than its place, and is that much wider: the conductor beside a page's text runs in the page's margin. */
-fun Modifier.outdent(by: Dp): Modifier = layout { m, c ->
-    val px = by.roundToPx()
-    val p = m.measure(c.copy(minWidth = c.minWidth + px, maxWidth = c.maxWidth + px))
-    layout(p.width - px, p.height) { p.place(-px, 0) }
-}
 
 // ------------------------------------------------------------------ motion
 
@@ -165,24 +156,40 @@ fun Ended(worked: Boolean?, modifier: Modifier = Modifier, size: Dp = 14.dp, col
     }
 }
 
-private val STRUCK = path("M10.4 0 9 3 5.8 4 8.4 6.8 7.6 10")
-private val STRUCK_SIDE = path("M9 3 12.4 5 13.2 7.4")
-
-/** Where you are: a branch in from the edge of the screen to the place that is open. It comes in once. */
-fun Modifier.struck(on: Boolean): Modifier = composed {
-    if (!on) return@composed this
+/**
+ * A cell's own edge, in the page's margin from its first line to its last: where one cell ends and the next
+ * begins, and how this one's last run went (the web's cell-edge.tsx). Straight and still; while the cell runs
+ * the charge goes down it, and as it ends it is struck once. The words beside the output say the same.
+ */
+fun Modifier.cellEdge(state: KnotState): Modifier = composed {
     val moves = motionAllowed()
-    val come = remember { Animatable(if (moves) 0f else 1f) }
-    LaunchedEffect(Unit) { come.animateTo(1f, tween(260, easing = Decay)) }
-    val color = t.fg
+    val running = state == KnotState.Running
+    val flash = remember { Animatable(0f) }
+    val was = remember { arrayOf(state) }
+    LaunchedEffect(state) {
+        val ended = was[0] == KnotState.Running && (state == KnotState.Ok || state == KnotState.Failed)
+        was[0] = state
+        if (ended && moves) { flash.snapTo(1f); flash.animateTo(0f, tween(1500, easing = CubicBezierEasing(0.05f, 0.8f, 0.2f, 1f))) }
+    }
+    val live = if (running && moves) rememberInfiniteTransition(label = "edge").animateFloat(0f, 1.2f, infiniteRepeatable(tween(1400, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart), label = "edge") else null
+    val color = when (state) { KnotState.Ok -> t.ok; KnotState.Failed -> t.fail; KnotState.Running -> t.run; KnotState.Stale -> t.faint; KnotState.None -> t.line }
+    val bright = t.fg
+    val way = remember { arrayOfNulls<Any>(2) }
     drawBehind {
-        val k = 11.dp.toPx() / 16
-        drawContext.canvas.save()
-        drawContext.canvas.translate(size.width / 2 - 8 * k, 0f)
-        drawContext.canvas.scale(k, k)
-        drawPath(STRUCK.upTo(come.value), color, style = Stroke(1.9f, join = StrokeJoin.Bevel))
-        drawPath(STRUCK_SIDE.upTo(come.value), color, style = Stroke(1f, join = StrokeJoin.Bevel))
-        drawContext.canvas.restore()
+        val x = -11.dp.toPx()
+        if (running) {
+            if (way[0] != size.height) {
+                way[0] = size.height
+                way[1] = broken(Pt(-11.0, 0.0), Pt(-11.0, (size.height / density).toDouble()), seeded(29), step = 8.0, wild = min(0.12, 14 / max(40.0, (size.height / density).toDouble()))).toPath(density)
+            }
+            val p = way[1] as Path
+            wire(p, color, 2.0)
+            live?.let { wire(p.upTo(it.value, it.value - 0.2f), bright, 2.6) }
+        } else {
+            val dash = if (state == KnotState.Stale) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())) else null
+            drawLine(color, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx(), pathEffect = dash)
+            if (flash.value > 0f) drawLine(bright, Offset(x, 0f), Offset(x, size.height), (3 + 5 * flash.value).dp.toPx(), alpha = flash.value)
+        }
     }
 }
 
@@ -357,55 +364,6 @@ private fun Modifier.touching(tell: (Boolean) -> Unit): Modifier = pointerInput(
             }
         }
     }
-}
-
-/** Which row of a long list is charged, shared by its rows. */
-@Stable
-class RowCharge(private val scope: kotlinx.coroutines.CoroutineScope, private val moves: Boolean) {
-    internal var at by mutableIntStateOf(-1)
-    internal val come = Animatable(0f)
-    internal val light = Animatable(0f)
-    internal fun to(i: Int) { scope.launch { at = i; light.snapTo(1f); come.snapTo(if (moves) 0f else 1f); come.animateTo(1f, tween(170, easing = CubicBezierEasing(0.5f, 0f, 0.9f, 0.6f))) } }
-    internal fun away() { scope.launch { if (moves) { light.snapTo(0.85f); light.animateTo(0f, tween(520, easing = CubicBezierEasing(0.1f, 0.7f, 0.2f, 1f))) } else light.snapTo(0f) } }
-}
-
-@Composable
-fun rememberRowCharge(): RowCharge { val scope = rememberCoroutineScope(); val moves = motionAllowed(); return remember { RowCharge(scope, moves) } }
-
-/**
- * Row `i` of a long list on the same line (only rows in view are drawn, each with its own stretch).
- * `state` null: a heading the line passes. `carries` is how many notes hang from here down, this one included.
- */
-fun Modifier.wired(i: Int, state: KnotState?, carries: Int, charge: RowCharge, indent: Dp = 36.dp, trunk: Dp = 9.dp, line: Dp = 24.dp, top: Dp = 0.dp): Modifier = composed {
-    val ink = ink()
-    val at by rememberUpdatedState(i)
-    val kept = remember { arrayOfNulls<Any>(4) }
-    (if (state != null) touching { on -> if (on) charge.to(at) else charge.away() } else this).drawBehind {
-        val key = listOf(i, state, carries, size.height, density)
-        if (kept[0] != key) {
-            val r: RowStrand = conductRow(i, state, (indent.value - 9).toDouble(), (top.value + line.value / 2).toDouble(), (size.height / density).toDouble(), trunk.value.toDouble(), carries)
-            kept[0] = key
-            kept[1] = r.strand?.let { Drawn(it, density) }
-            kept[2] = if (r.below.isEmpty()) null else r.below.toPath(density)
-            kept[3] = r.carriesBelow
-        }
-        val d = kept[1] as Drawn?
-        val below = kept[2] as Path?
-        if (d != null) wire(d.run, ink.line, weightOf(d.s.carries))
-        if (below != null) wire(below, ink.line, weightOf(kept[3] as Int))
-        // The charge comes down row by row to the one that is touched.
-        if (charge.light.value > 0f && charge.at >= i) {
-            val here = (charge.come.value * (charge.at + 1) - i).coerceIn(0f, 1f)
-            if (here > 0f) {
-                if (charge.at == i && d != null) wire(d.way.upTo(here), ink.fg, 2.2, alpha = charge.light.value)
-                else {
-                    if (d != null) wire(d.run.upTo(min(1f, here * 2)), ink.fg, 2.2, alpha = charge.light.value)
-                    if (below != null) wire(below.upTo(if (d != null) max(0f, here * 2 - 1) else here), ink.fg, 2.2, alpha = charge.light.value)
-                }
-            }
-        }
-        if (d != null) strand(d, ink, null)
-    }.padding(start = indent)
 }
 
 // ------------------------------------------------------------------ a press

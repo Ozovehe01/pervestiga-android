@@ -134,8 +134,8 @@ class Strand(val id: String, val state: KnotState, val run: List<Pt>, val branch
 
 private fun own(i: Int, part: Int) = seeded(i * 7919 + part * 104729 + 13)
 
-/** The line through `knots` (in the order they come down the page), `trunk` dp from the left edge. `first` is where in the whole list the first of them is. */
-fun conduct(knots: List<Knot>, trunk: Double, first: Int = 0): List<Strand> {
+/** The line through `knots` (in the order they come down the page), `trunk` dp from the left edge. */
+fun conduct(knots: List<Knot>, trunk: Double): List<Strand> {
     val at = knots.withIndex().associate { (i, k) -> k.id to i }
     val from = IntArray(knots.size) { i -> knots[i].from?.let(at::get)?.takeIf { it < i } ?: -1 }
     val carries = IntArray(knots.size) { 1 }
@@ -153,8 +153,8 @@ fun conduct(knots: List<Knot>, trunk: Double, first: Int = 0): List<Strand> {
         // Down the line to just above it, then across to it.
         val reach = min(16.0, max(6.0, k.y - p.y - 4))
         val leave = Pt(top.x, max(p.y + 1, k.y - reach))
-        val down = broken(p, leave, own(first + i, 1), step = 17.0, wild = min(0.17, 9 / max(20.0, leave.y - p.y)))
-        val across = broken(leave, Pt(k.x, k.y), own(first + i, 2), step = 8.0, wild = 0.24)
+        val down = broken(p, leave, own(i, 1), step = 17.0, wild = min(0.17, 9 / max(20.0, leave.y - p.y)))
+        val across = broken(leave, Pt(k.x, k.y), own(i, 2), step = 8.0, wild = 0.24)
         val way = last + down.drop(1)
         end[f] = way
         val carried = left.getValue(f)
@@ -165,23 +165,6 @@ fun conduct(knots: List<Knot>, trunk: Double, first: Int = 0): List<Strand> {
         drawn += Strand(k.id, k.state, down, branch, loose = k.state == KnotState.Failed, carries = carried, way = way + branch.drop(1))
     }
     return drawn
-}
-
-/**
- * The line in a list whose rows are drawn on their own (only those in view): row `i` of `count`, its own
- * stretch of the line down to its branch, and on to its foot when more follow. `state` null is a row the
- * line only passes (a heading). In dp from the row's top left; the same row always looks the same.
- */
-class RowStrand(val strand: Strand?, val below: List<Pt>, val carriesBelow: Int)
-
-fun conductRow(i: Int, state: KnotState?, x: Double, y: Double, height: Double, trunk: Double, carries: Int): RowStrand {
-    val foot = Pt(trunk, height)
-    if (state == null) return RowStrand(null, broken(Pt(trunk, 0.0), foot, own(i, 3), step = 17.0, wild = min(0.17, 9 / max(20.0, height))), carries)
-    val s = conduct(listOf(Knot("", state, x, y)), trunk, first = i).single()
-    val leave = s.run.last()
-    val rest = carries - 1
-    val below = if (rest > 0) broken(leave, foot, own(i, 3), step = 17.0, wild = min(0.17, 9 / max(20.0, height - leave.y))) else emptyList()
-    return RowStrand(Strand(s.id, s.state, s.run, s.branch, s.loose, carries, s.way), below, rest)
 }
 
 /** How thick a stretch of the line is for what hangs from it, in dp. */

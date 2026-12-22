@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.stateDescription
-import app.pervestiga.core.KnotState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -334,11 +333,11 @@ fun Finished(
     }
 }
 
-/** What it did, on one line (the web's Told): each branch says how that step went. */
+/** What it said and did, in order (the web's Told). */
 @Composable
 private fun Told(most: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-        Conductor(Modifier.fillMaxWidth(), indent = 24.dp, trunk = 6.dp) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { content() } }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }
 
@@ -354,14 +353,17 @@ private fun Activity(actions: List<app.pervestiga.core.AgentAction>) {
 @Composable
 private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
     var open by androidx.compose.runtime.remember { mutableStateOf(false) }
-    val went = when (a.tone) { "ok" -> KnotState.Ok; "fail" -> KnotState.Failed; else -> KnotState.None }
+    val failed = a.tone == "fail"
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 32.dp).knot(went, line = 32.dp).plainClick(enabled = a.detail != null && a.detail?.kind !in CARDS) { open = !open }
-                .semantics { if (went == KnotState.Failed) stateDescription = "Failed" },
+            Modifier.fillMaxWidth().heightIn(min = 32.dp).plainClick(enabled = a.detail != null && a.detail?.kind !in CARDS) { open = !open }
+                .semantics { if (failed) stateDescription = "Failed" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(a.text, style = Type.code, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(a.text, style = Type.code, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (failed) Ended(false)
+            }
             if (a.detail != null && a.detail?.kind !in CARDS) BjIcon(Icons.Chevron, tint = t.faint, size = 12.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
         }
         val d = a.detail

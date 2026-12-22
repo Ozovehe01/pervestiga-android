@@ -57,16 +57,6 @@ class BoltTest {
         assertEquals(Pt(8.0, 0.0), a.way.first())
     }
 
-    @Test fun rowsOfALongListJoinUp() {
-        val a = conductRow(0, KnotState.Ok, 24.0, 25.0, 70.0, 8.0, carries = 2)
-        val b = conductRow(1, KnotState.Failed, 24.0, 25.0, 70.0, 8.0, carries = 1)
-        assertEquals("it leaves a row where it enters the next", Pt(8.0, 70.0), a.below.last())
-        assertEquals(Pt(8.0, 0.0), b.strand!!.way.first())
-        assertTrue("nothing goes on below the last", b.below.isEmpty())
-        val heading = conductRow(2, null, 0.0, 0.0, 40.0, 8.0, carries = 3)
-        assertTrue(heading.strand == null && heading.below.first() == Pt(8.0, 0.0) && heading.below.last() == Pt(8.0, 40.0))
-    }
-
     @Test fun aStrikeLeavesTheWordsClear() {
         val words = listOf(Clear(10.0, 20.0, 180.0, 60.0), Clear(20.0, 200.0, 380.0, 700.0))
         val f = strikeOn(400.0, 800.0, 0.2, words, 0.42, seed = 4)

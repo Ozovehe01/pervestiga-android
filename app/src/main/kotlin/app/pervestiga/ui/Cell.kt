@@ -297,7 +297,7 @@ fun CellBlock(
         }
     }
 
-    // At a glance, on the line that joins the cells: running, how its last run ended, or that the code changed since (as on the web).
+    // At a glance, on the cell's edge: running, how its last run ended, or that the code changed since (as on the web).
     val ended = result?.outcome ?: if (hideSaved) null else cell.lastRun?.outcome
     val edge = when {
         running -> KnotState.Running
@@ -306,9 +306,9 @@ fun CellBlock(
         ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> KnotState.Failed
         else -> KnotState.None
     }
-    Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 32.dp).cellEdge(edge)) {
         before()
-        CellHeader(cell.filename, knot = edge, language = {
+        CellHeader(index + 1, cell.filename, language = {
             Box {
                 TextBtn(languageConfig(language).label, { picking = true }, style = headerMono)
                 DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, containerColor = t.bg) {
@@ -435,9 +435,10 @@ private val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
  * As the web's cell-header.tsx.
  */
 @Composable
-fun CellHeader(filename: String, /** How its last run went, for the line that joins the cells. */ knot: KnotState? = null, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
+fun CellHeader(/** Its place in the note, from 1: what the Assistant and the messages call it. */ number: Int, filename: String, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).then(if (knot != null) Modifier.knot(knot, line = 48.dp) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Cell $number", style = headerMono, color = t.faint, maxLines = 1)
             if (filename.isNotEmpty()) Text(filename, Modifier.weight(1f, fill = false), style = headerMono, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             language()
         }

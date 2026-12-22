@@ -457,15 +457,14 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                             }
                         }
                     }
-                    // One line joins the cells: each branch says how that cell's last run ended.
-                    Conductor(Modifier.outdent(20.dp), indent = 32.dp) { Column {
+                    Column {
                     shown.forEachIndexed { i, s ->
                         androidx.compose.runtime.key(s.id) {
                             Box(Modifier.bringIntoViewRequester(jumpTo.getOrPut(s.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }))
                             CodeCell(s, i, outcome, registry, preview, notesIndex, ::openNote, { sid, n -> scope.launch { registry.flushAll(); nav.navigate(outputRoute(note.id, sid, n)) } }, onControls, onCellNotes)
                         }
                     }
-                    } }
+                    }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         TextBtn("Add code", { scope.launch { runCatching { Backend.createEmptyCell(note.id, count) }.onFailure { uploadError = Accounts.message(it, "upload") } } })
                         TextBtn("Upload file", upload)

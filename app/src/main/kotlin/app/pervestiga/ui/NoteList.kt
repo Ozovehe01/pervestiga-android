@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +43,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pervestiga.core.CodeFile
-import app.pervestiga.core.KnotState
 import app.pervestiga.core.Outcome
 import app.pervestiga.core.OutcomeFilter
 import app.pervestiga.core.Project
@@ -71,7 +69,6 @@ fun NoteListScreen(
     onOpenRecentlyDeleted: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val charge = rememberRowCharge()
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
     // Shared with me: read when home shows and whenever the notes change (online; nothing offline).
     val version by app.pervestiga.data.Backend.version.collectAsState()
@@ -256,21 +253,11 @@ fun NoteListScreen(
             }
         }
         val sections = if (searching) listOf("" to list.orEmpty()) else app.pervestiga.core.listSections(list.orEmpty())
-        // One line runs down through every note (the web's Conductor), and how its branch ends says how that
-        // note went: reached, broken off, or not said yet. It's as heavy as what still hangs from it.
-        val total = sections.sumOf { it.second.size }
-        var passed = 0
-        var row = 0
-        sections.forEach { (heading, rows) ->
-        val before = passed
+        sections.forEachIndexed { s, (heading, rows) ->
         if (heading.isNotEmpty()) {
-            val i = row++
-            item(key = "heading-$heading") { PageColumn { Eyebrow(heading, Modifier.fillMaxWidth().wired(i, null, total - before, charge).padding(top = if (before == 0) 28.dp else 34.dp, bottom = 6.dp)) } }
+            item(key = "heading-$heading") { PageColumn { Eyebrow(heading, Modifier.fillMaxWidth().padding(top = if (s == 0) 28.dp else 34.dp, bottom = 6.dp)) } }
         }
-        val first = row
-        passed += rows.size
-        row += rows.size
-        itemsIndexed(rows, key = { _, it -> it.id }) { n, e ->
+        items(rows, key = { it.id }) { e ->
             PageColumn {
                 val (excerpt, cellCount) = details[e.id] ?: ("" to 0)
                 val pid = copy.notes[e.id]?.projectId
@@ -278,9 +265,8 @@ fun NoteListScreen(
                 val hit = if (query.isBlank()) null else remember(copy, query, e.id) { copy.searchHit(e.id, searchTerms(query)) }
                 val went = Outcome.of(e.outcome)
                 Column(
-                    Modifier.fillMaxWidth().plainClick { onOpenNoteAt(e.id, hit?.cellId) }
+                    Modifier.fillMaxWidth().chargeClick { onOpenNoteAt(e.id, hit?.cellId) }
                         .semantics(mergeDescendants = true) { went?.let { stateDescription = it.label } } // said in words for TalkBack
-                        .wired(first + n, when (went) { Outcome.Success -> KnotState.Ok; Outcome.Failed -> KnotState.Failed; null -> KnotState.None }, total - before - n, charge, line = 22.dp, top = 16.dp)
                         .padding(vertical = 16.dp),
                 ) {
                     val parent = e.parentId?.let(titleOf::get)

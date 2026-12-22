@@ -40,7 +40,7 @@ fun TabBar(current: String, onTab: (String) -> Unit) {
             for ((id, _) in TABS) {
                 val on = id == current
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().struck(on).semantics { selected = on }.plainClick(role = Role.Tab) { onTab(id) },
+                    Modifier.weight(1f).fillMaxHeight().semantics { selected = on }.plainClick(role = Role.Tab) { onTab(id) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
