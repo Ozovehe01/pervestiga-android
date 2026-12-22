@@ -15,16 +15,21 @@ That file is for 64-bit phones, which is nearly every phone from the last severa
 A note holds what you planned, your code, what it printed and drew, and whether it worked. Notes can sit in projects, nest under other notes and link to each other with `[[links]]`, and each note's Assistant can draw on the others.
 
 - Python runs on the phone, offline: Python 3.13 with numpy, pandas, matplotlib, seaborn, scipy, scikit-learn, Pillow, Plotly, Altair and Bokeh. Code written for a GPU (PyTorch `.cuda()`, CuPy) is moved to the CPU.
-- Anything heavier runs on the server: Python with PyTorch and TensorFlow, R, Julia, Octave, C, C++ and Fortran, with a GPU when the code needs one (20 GPU runs a day).
+- Anything heavier runs on the server: Python with PyTorch and TensorFlow, R, Julia, Octave, C, C++ and Fortran, with a GPU when the code needs one (20 GPU runs a day). **Where it runs**, in a cell's menu, picks the machine and the time limit and says what it costs first.
+- Python cells can run on your own Hugging Face account, paid to Hugging Face, once you allow it. You agree to the most a run can cost before it starts, and the Assistant can't start one.
+- A server run is watched: one whose loss stays NaN or infinite is stopped, and the cell warns about a climbing loss, an idle GPU or no output.
+- Phone files: choose a folder and the Assistant can read, create and change the files in it, and cells can open them. It can't see any other folder and never deletes a file, and Undo puts changed files back. You can also share a file to Pervestiga from any app.
 - Figures, tables and charts each open on their own screen. Charts are interactive, and everything can be downloaded as PNG, JPG, WebP, SVG, PDF, CSV or JSON.
 - Export a whole note as a Jupyter notebook, a web page or Markdown.
 - Experiment tracking: a cell that ends with `log(accuracy=acc, lr=lr)` adds its run to the note's Runs table and chart.
+- Attempts: New attempt copies a note to try one change, and the note shows the family as a tree, each with its score against its parent. Every run keeps the exact code it ran, to compare or put back.
 - The Data library (same as the web's): search Hugging Face, Zenodo, OpenML, Harvard Dataverse and figshare, or add a file by its address. A cell opens a library file by name, on the phone and on the server, and `save_data("file.h5")` keeps a file a cell downloaded or made.
 - Hugging Face can be connected (Data → Sources) for gated and private models and datasets; it opens in your browser to sign in.
 - Models (same as the web's): the models your server runs keep in your lab, a Hugging Face search to get one there, Try it with a prompt, the code that loads one, a private download link, and push to your Hugging Face. A server cell that trains shows its loss curve, progress and GPU use as it runs.
 - Figures gathers every figure from your notes, and a note's Contents lists its headings and cells to jump to.
 - Fix suggests a corrected program after a failed run, as a diff you accept or reject.
-- The Assistant answers questions about a note and can do the work in it: add, change and run cells, find and fetch real datasets, find, get, try, download and push models, and write in the note. Type or speak. It shows each step, and Undo puts everything back.
+- The Assistant answers questions about a note and can do the work in it: add, change and run cells, find and fetch real datasets, find, get, try, download and push models, and write in the note. Type or speak. It shows each step, and Undo puts everything back. Close the app and it keeps going on the server for up to about an hour.
+- It finds papers in OpenAlex, arXiv and Europe PMC, and cites them with links. The Referee, a second AI, reviews serious work before the Assistant can finish.
 - It reads the note's context graph (a card for the note and each cell), sees what figures and animations show, and reaches your other notes: it finds them by words or by meaning, reads them, asks their own agents, and proposes changes you apply with one tap.
 - Share a note with people by username, or with a link anyone can open. When someone shares a note with you, the app notifies you (it checks about every 15 minutes, even when closed; Android picks the exact times).
 - Delete shows Undo for a few seconds, and deleted notes wait in Recently deleted for 30 days. Deleting one for good removes its saved figures and tables too. Notes can be pinned, and the list is grouped by date.
