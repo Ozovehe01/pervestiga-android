@@ -475,3 +475,11 @@ write("lab.json", {
   await ag.undoAgent(note, ag.undoFromKept(kept));
   write("agent_cell_notes.json", { calls: made, kept, undone: shown(), due: ag.NOTE_AFTER_DUE, again: ag.NOTE_AFTER_AGAIN });
 }
+
+// What a run printed, laid out (tests/printed-samples.json: real and made-up outputs): the blocks and the
+// messages the web shows for each.
+{
+  const { layoutPrinted, sortMessages } = await load("src/lib/run/printed.ts");
+  const samples = JSON.parse(readFileSync(join(web, "tests/printed-samples.json"), "utf8"));
+  write("printed.json", JSON.stringify(Object.entries(samples).map(([name, s]) => ({ name, ...s, blocks: layoutPrinted(s.out), messages: sortMessages(s.err) }))) + "\n");
+}

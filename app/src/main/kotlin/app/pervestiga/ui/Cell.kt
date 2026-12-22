@@ -448,7 +448,11 @@ fun CellHeader(filename: String, language: @Composable () -> Unit, actions: (@Co
 @Composable
 fun LanguageLabel(language: String) = Text(languageConfig(language).label, style = headerMono, color = t.muted)
 
-/** Plain monospace output under a code block: stdout, stderr (muted), the error, then the status line. Without `onClear` it is read-only. */
+/**
+ * What a run printed, under a code block. Once it has finished it is laid out to be read (tables, labelled
+ * values, headings; library messages folded; ui/Printed.kt); "As printed" shows the plain text. Then the
+ * error and the status line. Without `onClear` it is read-only.
+ */
 @Composable
 fun RunOutput(
     chunks: List<Chunk>,
@@ -467,8 +471,12 @@ fun RunOutput(
     val error = result?.error?.text
     val text = outputText(chunks, error)
     val maxH = (LocalConfiguration.current.screenHeightDp / 2).dp
+    var asPrinted by remember { mutableStateOf(false) }
+    val layout = remember(chunks, running) { if (running) null else printedLayout(chunks) }
     Column(Modifier.fillMaxWidth().topLine(t.line).padding(top = 8.dp)) {
-        if (chunks.isNotEmpty() || error != null) {
+        if (layout != null && !asPrinted) {
+            if (chunks.isNotEmpty() || error != null) PrintedOutput(layout, error)
+        } else if (chunks.isNotEmpty() || error != null) {
             Text(
                 buildAnnotatedString {
                     chunks.forEach { c -> if (c.stream == Stream.Stderr) withStyle(SpanStyle(color = t.muted)) { append(c.text) } else append(c.text) }
@@ -483,6 +491,7 @@ fun RunOutput(
                 runSummary(result, running, status) + if (stale) " · Output from an earlier version" else "",
                 Modifier.weight(1f), style = TextStyle(fontFamily = Type.mono, fontSize = 12.sp), color = t.faint,
             )
+            if (layout?.differs == true) TextBtn(if (asPrinted) "Laid out" else "As printed", { asPrinted = !asPrinted }, style = Type.xs)
             if (!running && onClear != null) {
                 Box {
                     Box(

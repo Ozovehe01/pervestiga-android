@@ -18,6 +18,7 @@ A note holds what you planned, your code, what it printed and drew, and whether 
 - Anything heavier runs on the server: Python with PyTorch and TensorFlow, R, Julia, Octave, C, C++ and Fortran, with a GPU when the code needs one (20 GPU runs a day). **Where it runs**, in a cell's menu, picks the machine and the time limit and says what it costs first.
 - Python cells can run on your own Hugging Face account, paid to Hugging Face, once you allow it. You agree to the most a run can cost before it starts, and the Assistant can't start one.
 - A server run is watched: one whose loss stays NaN or infinite is stopped, and the cell warns about a climbing loss, an idle GPU or no output.
+- What a run prints is laid out: tables as tables, each value beside its name, long logs and library messages folded. "As printed" shows the exact text.
 - Phone files: choose a folder and the Assistant can read, create and change the files in it, and cells can open them. It can't see any other folder and never deletes a file, and Undo puts changed files back. You can also share a file to Pervestiga from any app.
 - Figures, tables and charts each open on their own screen. Charts are interactive, and everything can be downloaded as PNG, JPG, WebP, SVG, PDF, CSV or JSON.
 - Export a whole note as a Jupyter notebook, a web page or Markdown.
