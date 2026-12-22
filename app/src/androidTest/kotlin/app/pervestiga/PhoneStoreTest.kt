@@ -127,7 +127,10 @@ class PhoneStoreTest {
                 assertEquals("$command\n$text", 0, o.done!!.exit)
                 return text.toString()
             }
-            assertTrue(sh("cd PvTest && cat hosts.txt").contains("127.0.0.1"))
+            // It opens in the one folder connected.
+            assertEquals("/work/PvTest", m.jobs().cwd)
+            val first = sh("pwd && cat hosts.txt")
+            assertTrue(first, first.contains("/work/PvTest\n") && first.contains("127.0.0.1"))
             m.changedOnPhone()
             sh("mkdir -p deep/er && echo made > deep/er/new.txt && printf 'a,b\\n9,9\\n' > data/in.csv && rm hosts.txt")
             assertEquals("made\n", shell("cat $at/deep/er/new.txt"))
