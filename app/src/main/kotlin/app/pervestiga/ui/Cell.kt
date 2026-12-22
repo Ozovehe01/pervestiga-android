@@ -143,6 +143,7 @@ fun CellBlock(
     var picking by remember { mutableStateOf(false) }
     var cellMenu by remember { mutableStateOf(false) }
     var ranCode by remember { mutableStateOf(false) }
+    var placing by remember { mutableStateOf(false) }
     var findOpen by remember(cell.id) { mutableStateOf(false) }
     // Lint starts once the block is touched, so just reading a note never runs Ruff (as the web).
     var touched by remember(cell.id) { mutableStateOf(false) }
@@ -316,7 +317,9 @@ fun CellBlock(
         // A Python cell importing a library only the server has (PyTorch, XGBoost, transformers, …) runs
         // there straight away, for Run, Run all and the Assistant alike (the web's cell-block run()).
         val serverLibs = if (lang == "python" && asked == "browser" && runsOnServer(lang)) app.pervestiga.core.serverOnlyImports(src) else emptyList()
-        val where = if (serverLibs.isNotEmpty()) "server" else asked
+        // The cell says where it runs (Where it runs…): the server, or a GPU, which only the server has.
+        val chosen = runsOnServer(lang) && app.pervestiga.core.readPlace(lang, src).kind != app.pervestiga.core.PlaceKind.Auto
+        val where = if (serverLibs.isNotEmpty() || chosen) "server" else asked
         val onDevice = where == "browser" && runsOnDevice(lang)
         if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
         scope.launch { app.pervestiga.data.RunCode.keep(cell.id, src) }
@@ -452,6 +455,8 @@ fun CellBlock(
                     }
                 }
             }
+            val place = if (serverable) app.pervestiga.core.placeLabel(app.pervestiga.core.readPlace(language, code.text)) else ""
+            if (place.isNotEmpty()) TextBtn(place, { placing = true }, style = headerMono)
         }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (running) {
@@ -469,6 +474,9 @@ fun CellBlock(
                     DropdownMenu(expanded = cellMenu, onDismissRequest = { cellMenu = false }, containerColor = t.bg) {
                         if (!running && serverable && runnable) {
                             DropdownMenuItem(text = { Text("Run on server", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; run("server") })
+                        }
+                        if (!running && serverable) {
+                            DropdownMenuItem(text = { Text("Where it runs…", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; placing = true })
                         }
                         DropdownMenuItem(text = { Text(if (findOpen) "Close find" else "Find & replace", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; findOpen = !findOpen })
                         DropdownMenuItem(text = { Text(if (copied) "Copied" else "Copy code", style = Type.sm, color = t.fg) }, onClick = {
@@ -538,6 +546,7 @@ fun CellBlock(
             }
         }
     }
+    if (placing) RunPlaceDialog(language, code.text, onDevice = runnable, onChange = { editLatest.value(it) }, onClose = { placing = false })
     if (ranCode) RanCodeDialog(cell.id, cell.filename?.trim()?.ifEmpty { null } ?: "Code ${index + 1}", code.text, onPutBack = { editLatest.value(it) }, onClose = { ranCode = false })
     if (confirmRemove) ConfirmDialog("Remove this code?") { ok -> confirmRemove = false; if (ok) remove(cell, saver, onBeforeRemove, handle, savedOutputs) }
 }

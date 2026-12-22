@@ -221,6 +221,12 @@ object WebApi {
     suspend fun dataFiles(source: String, id: String): FoundFiles =
         call(HttpMethod.Get, "/api/data/search?source=$source&id=" + java.net.URLEncoder.encode(id, "UTF-8"), null, FoundFiles.serializer())
 
+    @Serializable private data class PlanBody(val language: String, val code: String)
+
+    /** What a server run of this code would get and cost; starts nothing. */
+    suspend fun runPlan(language: String, code: String): app.pervestiga.core.RunPlan =
+        post("/api/runs/plan", PlanBody(language, code), PlanBody.serializer(), app.pervestiga.core.RunPlan.serializer())
+
     /** Stops a background run; answers the run as it ended. */
     suspend fun stopRun(id: String): BackgroundRun = call(HttpMethod.Delete, "/api/runs/$id", null, BackgroundRun.serializer())
 

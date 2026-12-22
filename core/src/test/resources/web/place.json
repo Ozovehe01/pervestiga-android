@@ -1,0 +1,220 @@
+{
+  "read": [
+    {
+      "language": "python",
+      "code": "print(1)",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "python",
+      "code": "# gpu: t4\n# timeout: 90m\nx",
+      "want": {
+        "kind": "gpu",
+        "gpu": "T4",
+        "minutes": 90
+      }
+    },
+    {
+      "language": "python",
+      "code": "x = 1\n  #GPU: L40S",
+      "want": {
+        "kind": "gpu",
+        "gpu": "L40S",
+        "minutes": null
+      }
+    },
+    {
+      "language": "python",
+      "code": "# where: server\n# gpu: none",
+      "want": {
+        "kind": "server",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "python",
+      "code": "# gpu: none",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "python",
+      "code": "# timeout: 600",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": 10
+      }
+    },
+    {
+      "language": "python",
+      "code": "# timeout: soon",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "python",
+      "code": "# where: the data is\n# gpu:",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "r",
+      "code": "# where: Server\n# gpu: T4",
+      "want": {
+        "kind": "server",
+        "gpu": null,
+        "minutes": null
+      }
+    },
+    {
+      "language": "c",
+      "code": "// timeout: 2h\nint main(){}",
+      "want": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": 120
+      }
+    }
+  ],
+  "write": [
+    {
+      "language": "python",
+      "code": "import torch\n",
+      "place": {
+        "kind": "gpu",
+        "gpu": "T4",
+        "minutes": 180
+      },
+      "want": "# gpu: T4\n# timeout: 3h\nimport torch\n"
+    },
+    {
+      "language": "python",
+      "code": "# gpu: A100\n# pip: rich\n# timeout: 3h\nx",
+      "place": {
+        "kind": "server",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "# where: server\n# gpu: none\n# pip: rich\nx"
+    },
+    {
+      "language": "python",
+      "code": "# where: server\n# gpu: none\nx",
+      "place": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "x"
+    },
+    {
+      "language": "r",
+      "code": "x <- 1",
+      "place": {
+        "kind": "server",
+        "gpu": null,
+        "minutes": 90
+      },
+      "want": "# where: server\n# timeout: 90m\nx <- 1"
+    },
+    {
+      "language": "bash",
+      "code": "#!/bin/bash\nls",
+      "place": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": 60
+      },
+      "want": "#!/bin/bash\n# timeout: 1h\nls"
+    },
+    {
+      "language": "fortran",
+      "code": "end",
+      "place": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": 720
+      },
+      "want": "! timeout: 12h\nend"
+    },
+    {
+      "language": "python",
+      "code": "",
+      "place": {
+        "kind": "gpu",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "# gpu: T4\n"
+    }
+  ],
+  "labels": [
+    {
+      "place": {
+        "kind": "auto",
+        "gpu": null,
+        "minutes": 60
+      },
+      "want": ""
+    },
+    {
+      "place": {
+        "kind": "server",
+        "gpu": null,
+        "minutes": null
+      },
+      "want": "Server"
+    },
+    {
+      "place": {
+        "kind": "gpu",
+        "gpu": "A10G",
+        "minutes": null
+      },
+      "want": "A10G GPU"
+    }
+  ],
+  "gpus": [
+    {
+      "id": "T4",
+      "label": "T4 · 16 GB",
+      "for": "Most training and pretrained models"
+    },
+    {
+      "id": "A10G",
+      "label": "A10G · 24 GB",
+      "for": "Bigger models, about twice as fast"
+    },
+    {
+      "id": "A100",
+      "label": "A100 · 40 GB",
+      "for": "Large models"
+    },
+    {
+      "id": "H100",
+      "label": "H100 · 80 GB",
+      "for": "The largest models, and the fastest"
+    }
+  ],
+  "minutes": [
+    60,
+    180,
+    360,
+    720
+  ]
+}

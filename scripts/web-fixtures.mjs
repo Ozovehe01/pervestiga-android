@@ -100,6 +100,11 @@ write("list_date.json", LIST_DATE_CASES.map(([name, then, now]) => ({ name, then
 const { ATTEMPT_CASES } = await load("tests/fixtures/attempts.ts");
 write("attempts.json", ATTEMPT_CASES);
 
+// Where a cell runs: the shared cases, and what the web offers (core Place.kt must match)
+const place = await load("src/lib/run/place.ts");
+const { PLACE_CASES } = await load("tests/fixtures/place.ts");
+write("place.json", { ...PLACE_CASES, gpus: place.PLACE_GPUS, minutes: place.PLACE_MINUTES });
+
 // List headings: the shared cases with the web's own answers (core listGroupLocal must match)
 const { listGroupLocal } = await load("src/lib/ui/format.ts");
 const { LIST_GROUP_CASES } = await load("tests/fixtures/list-group.ts");
