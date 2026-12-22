@@ -41,6 +41,12 @@ class LinuxBoxTest {
         out.toString() to end
     }
 
+    @Test fun deletesFoldersAProgramLocked() {
+        sh("mkdir -p a/b; echo x > a/b/c; chmod 000 a/b; chmod 000 a")
+        File(work, "a").deleteRecursivelyNoFollow()
+        assertFalse(File(work, "a").exists())
+    }
+
     @Test fun runsCommandsInTheWorkspace() {
         val (out, end) = sh("echo hi > a.txt; cat a.txt; cat /etc/alpine-release; echo oops >&2; exit 3")
         assertTrue(out, out.startsWith("hi\n3.") && out.endsWith("oops\n"))

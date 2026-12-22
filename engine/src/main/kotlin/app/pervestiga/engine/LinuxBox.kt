@@ -92,6 +92,7 @@ class LinuxBox(
         val tmp = File(home, "tmp").apply { mkdirs() }
         val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
         File(after, "shell").writeText(SHELL.trimIndent())
+        File(root, AFTER).mkdirs() // PRoot would make it itself, as a folder nobody can open
         if (kept.isNotEmpty()) File(after, "env").writeText(kept)
         val started = System.nanoTime()
         val stopping = java.util.concurrent.atomic.AtomicBoolean() // PRoot's own words about being stopped aren't the command's
@@ -218,8 +219,13 @@ fun File.deleteRecursivelyNoFollow() {
     val p = toPath()
     if (!java.nio.file.Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
     java.nio.file.Files.walkFileTree(p, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-        override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-            dir.toFile().setWritable(true, true); dir.toFile().setExecutable(true, true); dir.toFile().setReadable(true, true)
+        private fun open(dir: java.nio.file.Path) = dir.toFile().let { it.setReadable(true, true) and it.setWritable(true, true) and it.setExecutable(true, true) }
+        override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes) = java.nio.file.FileVisitResult.CONTINUE.also { open(dir) }
+        // A folder that can't be looked into (a program made it so) fails before preVisitDirectory: opened, then gone through again.
+        override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException): java.nio.file.FileVisitResult {
+            val locked = exc is java.nio.file.AccessDeniedException && java.nio.file.Files.isDirectory(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) && !java.nio.file.Files.isReadable(file)
+            if (!locked || !open(file)) throw exc
+            file.toFile().deleteRecursivelyNoFollow()
             return java.nio.file.FileVisitResult.CONTINUE
         }
         override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes) = java.nio.file.FileVisitResult.CONTINUE.also { java.nio.file.Files.delete(file) }
