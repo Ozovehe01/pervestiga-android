@@ -9,13 +9,19 @@ import android.webkit.MimeTypeMap
 import app.pervestiga.core.AgentFiles
 import app.pervestiga.core.DATA_FILE_MAX
 import app.pervestiga.core.FriendlyException
+import app.pervestiga.core.HomeFolder
 import app.pervestiga.core.PhoneChange
 import app.pervestiga.core.PhoneEntry
 import app.pervestiga.core.PhoneFolder
+import app.pervestiga.core.Stamp
+import app.pervestiga.core.Workspace
 import app.pervestiga.core.cleanDataName
 import app.pervestiga.core.folderOf
+import app.pervestiga.core.leftOut
 import app.pervestiga.core.phonePath
 import app.pervestiga.core.phonePathsIn
+import app.pervestiga.engine.PhoneHome
+import app.pervestiga.engine.deleteRecursivelyNoFollow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -55,6 +61,7 @@ object PhoneStore : AgentFiles {
     private val json = Json { ignoreUnknownKeys = true }
     private val listed = ListSerializer(Kept.serializer())
     private lateinit var app: Context
+    val context: Context get() = app
     private val prefs get() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val resolver get() = app.contentResolver
 
@@ -112,7 +119,7 @@ object PhoneStore : AgentFiles {
     /** Lets go of a folder; nothing in it changes. */
     fun disconnect(name: String) {
         val all = kept()
-        all.firstOrNull { it.name == name }?.let { release(it) }
+        all.firstOrNull { it.name == name }?.let { k -> release(k); synchronized(copies) { copies.remove(k.uri) }; copyDir(k.uri).deleteRecursivelyNoFollow() }
         keep(all.filter { it.name != name })
     }
 
@@ -129,6 +136,8 @@ object PhoneStore : AgentFiles {
         clearPlaced()
         keep(emptyList())
         originals().deleteRecursively()
+        synchronized(copies) { copies.clear() }
+        File(app.filesDir, COPIES).deleteRecursivelyNoFollow()
     }
 
     // ------------------------------------------------------------------ the folder's files
@@ -300,12 +309,93 @@ object PhoneStore : AgentFiles {
     override suspend fun putBack(change: PhoneChange) = withContext(Dispatchers.IO) {
         val f = folder(change.path) ?: return@withContext // the folder was disconnected, or this is another phone
         asked<Unit> {
+            if (change.gone) {
+                // It was deleted: made again as it was, unless there is a file of that name now.
+                if (find(f, change.path) == null) File(originals(), change.original!!).takeIf { it.isFile }?.let { o -> save(change.path, "") { o.inputStream() } }
+                return@asked
+            }
             val uri = find(f, change.path)?.first ?: return@asked
             // Changed since (by the user, or another app): theirs stays.
             if ((resolver.openInputStream(uri) ?: return@asked).use(::markOf) != change.wrote) return@asked
             val original = change.original
             if (original == null) { DocumentsContract.deleteDocument(resolver, uri); ids.remove(change.path) }
             else File(originals(), original).takeIf { it.isFile }?.let { o -> put(uri) { o.inputStream() } }
+        }
+    }
+
+    // ------------------------------------------------------------------ the phone's own machine
+
+    private const val COPIES = "phone-copies"
+    /** The most a folder may hold to be gone through: past it, a smaller folder inside it is what to connect. */
+    private const val HOME_FILES = 20_000
+    private const val SMALL_FILES = 500
+    private const val SMALL_BYTES = 50L * 1024 * 1024
+    private const val COPY_BYTES = 1024L * 1024 * 1024
+
+    /** Each folder's working copy for the machine, by its address: one for all the notes. */
+    private val copies = HashMap<String, Workspace>()
+    private fun copyDir(uri: String) = File(File(app.filesDir, COPIES), mark(uri.toByteArray()).take(24))
+    private val smallness = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Boolean>>()
+
+    /** The connected folders as the phone's machine works in them; what it changes there is told to [onChange]. */
+    suspend fun homes(onChange: (PhoneChange) -> Unit): List<PhoneHome> = withContext(Dispatchers.IO) {
+        open().map { f ->
+            val dir = copyDir(f.tree.toString())
+            val copy = synchronized(copies) { copies.getOrPut(f.tree.toString()) { Workspace(dir, maxTotal = { minOf(COPY_BYTES, app.filesDir.usableSpace / 2) }) } }
+            val home = Home(f, onChange)
+            PhoneHome(f.name, f.canEdit, copy, home) {
+                val key = f.tree.toString()
+                smallness[key]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }?.second ?: home.small().also { smallness[key] = System.currentTimeMillis() to it }
+            }
+        }
+    }
+
+    /** A connected folder, its files by their paths inside it. Every change keeps the original first, as [write] does. */
+    private class Home(private val f: Folder, private val onChange: (PhoneChange) -> Unit) : HomeFolder {
+        /** Goes through its files, folder by folder, for as long as [each] says to go on. */
+        private fun walk(skip: (String, Boolean) -> Boolean, each: (String, PhoneEntry) -> Boolean) = asked<Unit> {
+            val folders = ArrayDeque(listOf(f.name to DocumentsContract.getTreeDocumentId(f.tree)))
+            while (folders.isNotEmpty()) {
+                val (at, id) = folders.removeFirst()
+                for (e in children(f, at, id)) {
+                    val inside = e.path.removePrefix("${f.name}/")
+                    if (skip(inside, e.folder)) continue
+                    if (!e.folder) { if (!each(inside, e)) return@asked } else ids[e.path]?.let { folders += e.path to it }
+                }
+            }
+        }
+
+        fun small(): Boolean {
+            var n = 0
+            var bytes = 0L
+            walk({ p, _ -> leftOut(p) }) { _, e -> bytes += e.size; ++n <= SMALL_FILES && bytes <= SMALL_BYTES }
+            return n <= SMALL_FILES && bytes <= SMALL_BYTES
+        }
+
+        override fun files(skip: (path: String, folder: Boolean) -> Boolean): Map<String, Stamp> {
+            val out = LinkedHashMap<String, Stamp>()
+            walk(skip) { p, e -> out[p] = Stamp(e.size, e.modified); out.size <= HOME_FILES }
+            // Never a part of it as if it were all: the rest would read as deleted.
+            if (out.size > HOME_FILES) throw FriendlyException("it holds more than ${"%,d".format(java.util.Locale.ENGLISH, HOME_FILES)} files. Connect the folder inside it you want to work in")
+            return out
+        }
+
+        override fun open(path: String): InputStream = asked { find(f, "${f.name}/$path")?.let { resolver.openInputStream(it.first) } ?: throw gone("${f.name}/$path") }
+
+        override fun write(path: String, from: File): Stamp {
+            val c = save("${f.name}/$path", from.inputStream().use(::markOf)) { from.inputStream() }
+            onChange(c)
+            return asked { find(f, c.path)?.second }?.let { Stamp(it.size, it.modified) } ?: Stamp(from.length(), 0)
+        }
+
+        override fun delete(path: String) = asked<Unit> {
+            val full = "${f.name}/$path"
+            val (uri, _) = find(f, full) ?: return@asked
+            if (!f.canEdit) throw FriendlyException("${f.name} is connected for reading only.")
+            val id = keepOriginal(uri, full)
+            if (!DocumentsContract.deleteDocument(resolver, uri)) throw java.io.IOException("$full wasn’t deleted")
+            ids.remove(full)
+            onChange(PhoneChange(full, id, ""))
         }
     }
 

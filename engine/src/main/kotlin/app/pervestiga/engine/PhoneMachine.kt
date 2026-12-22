@@ -211,6 +211,12 @@ class PhoneMachine(
     private fun FileChange.said() = when (kind) { ChangeKind.Added -> "added"; ChangeKind.Changed -> "changed"; ChangeKind.Deleted -> "deleted" }
     private fun going() = tasks.values.filter { it.end == null }.map { it.id }
 
+    /** Whether a command is running. */
+    val busy get() = tasks.values.any { it.end == null }
+
+    /** Stops every command that is running. */
+    fun stopAll() { for (t in tasks.values) if (t.end == null) { t.stopped = true; t.work.cancel() } }
+
     override suspend fun stop(job: String): ShellOutput {
         val t = task(job)
         if (t.end == null) { t.stopped = true; t.work.cancel() }

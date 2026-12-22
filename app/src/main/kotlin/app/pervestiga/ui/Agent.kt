@@ -222,8 +222,10 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val actions = s.steps.flatMap { it.actions }
     val said = s.steps.map { it.message.trim() }.filter { it.isNotEmpty() }
+    // What it said and did, in the order it happened; its last words are the answer once it is done.
+    val (told, did) = app.pervestiga.core.toldInOrder(s)
     val answer = if (s is AgentState.Working) "" else said.lastOrNull().orEmpty()
-    val narration = if (s is AgentState.Working) said else said.dropLast(1)
+    val narration = if (s is AgentState.Working || s is AgentState.Done) told else told.dropLast(1)
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(s is AgentState.Working) {
         while (item.state is AgentState.Working) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
@@ -239,9 +241,8 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
         if (s is AgentState.Working) {
             var thoughtsOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
             val cards = actions.filter { it.detail?.kind in CARDS }
-            val steps = actions.filter { it.detail?.kind !in CARDS }
-            val latestThought = narration.lastOrNull()
-            val hasDetails = s.plan != null || latestThought != null || steps.isNotEmpty()
+            val steps = did.filter { it.detail?.kind !in CARDS }
+            val hasDetails = s.plan != null || narration.isNotEmpty() || steps.isNotEmpty()
             val stepBadge = if (steps.isNotEmpty()) " · ${steps.size} ${if (steps.size == 1) "step" else "steps"}" else ""
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 36.dp)
@@ -258,15 +259,16 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
             if (thoughtsOpen && hasDetails) {
                 Told(260.dp) {
                     s.plan?.let { PlanList(it, working = true) }
-                    latestThought?.let { NarrationWithReferee(it) }
-                    Activity(steps)
+                    ToldInOrder(narration, steps)
                 }
             }
+            // The command running now, as the terminal shows it.
+            s.live?.let { TerminalBlock(it.command, it.output.trimEnd().split("\n").takeLast(12).joinToString("\n"), live = true) }
             if (cards.isNotEmpty()) Activity(cards)
             Text("You can leave the app. It keeps going.", style = Type.xs, color = t.faint)
         } else {
             Finished(
-                secs = secs, narration = narration, actions = actions, plan = s.plan, answer = answer,
+                secs = secs, narration = narration, actions = did, plan = s.plan, answer = answer,
                 canUndo = !item.undo.isEmpty || item.undone != null, undone = item.undone,
                 onUndo = { session.undo(item) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) }, onDelete = { session.clear(item) },
             ) {
@@ -314,8 +316,7 @@ fun Finished(
             }
             if (open) Told(320.dp) {
                 plan?.let { PlanList(it, working = false) }
-                narration.forEach { NarrationWithReferee(it) }
-                Activity(actions)
+                ToldInOrder(narration, actions)
             }
         }
         if (answer.isNotEmpty()) AnswerWithReferee(answer)
@@ -333,7 +334,18 @@ fun Finished(
     }
 }
 
-/** What it said and did, in order (the web's Told). */
+/** Its words and what it did after them, each where it happened (the web's toldParts). */
+@Composable
+private fun ToldInOrder(narration: List<String>, actions: List<app.pervestiga.core.AgentAction>) {
+    app.pervestiga.core.toldParts(narration, actions).forEach { p ->
+        when (p) {
+            is app.pervestiga.core.ToldPart.Words -> NarrationWithReferee(p.text)
+            is app.pervestiga.core.ToldPart.Did -> Activity(p.actions)
+        }
+    }
+}
+
+/** What it said and did, in a box of its own that scrolls (the web's Told). */
 @Composable
 private fun Told(most: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -370,6 +382,9 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
         if (d?.kind == "proposal") ProposalCard(app.pervestiga.core.NoteProposal(d.noteId, d.title, d.after, d.text))
         else if (d?.kind == "delete_data") DeleteDataCard(d.text, d.size)
         else if (d?.kind == "connect_folder") ConnectFolderCard(d.text)
+        else if (open && d?.kind == "terminal") Box(Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+            TerminalBlock(d.command.orEmpty(), d.text, d.exit?.takeIf { it != 0 }?.let { "failed ($it)" }.orEmpty())
+        }
         else if (open && d != null) Box(
             Modifier.padding(top = 4.dp, bottom = 8.dp).fillMaxWidth().heightIn(max = 280.dp).leftLine(t.line)
                 .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
@@ -573,7 +588,7 @@ private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
 }
 
 @Composable
-private fun IconTap(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun IconTap(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp).clip(CutLg).chargeClick(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,

@@ -258,6 +258,15 @@ object WebApi {
     suspend fun agentStep(request: AgentRequest): AgentReply =
         call(HttpMethod.Post, "/api/agent", agentJson.encodeToString(AgentRequest.serializer(), request), AgentReply.serializer())
 
+    /** One question to the cloud's machine (core CloudMachine). Its own words come as they are. */
+    suspend fun machine(ask: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement = try {
+        call(HttpMethod.Post, "/api/machine", ask.toString(), kotlinx.serialization.json.JsonElement.serializer())
+    } catch (e: DataError) {
+        throw FriendlyException(Accounts.message(e, "run_server"))
+    } catch (e: java.io.IOException) {
+        throw FriendlyException(Accounts.message(e, "run_server"))
+    }
+
     /**
      * The user's notes closest in meaning (the note-search Edge Function, as the web calls it), closest
      * first: to the words, or with none to [note] itself. Empty when it can't answer within 8 s

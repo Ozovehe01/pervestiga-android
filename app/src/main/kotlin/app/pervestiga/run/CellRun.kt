@@ -139,6 +139,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         status = ""
         result = r
         running = false
+        if (!onDevice) app.pervestiga.ui.AgentSessions.serverRan(noteId)
         val local = if (onDevice) runCatching { LocalOutputs.read(outDir) }.getOrNull() else serverOutputs
         live = local
         loggedNow = LocalOutputs.readLogged(outDir)

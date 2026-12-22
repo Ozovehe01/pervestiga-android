@@ -79,6 +79,7 @@ object Accounts {
     suspend fun signOut() {
         app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context) }
         runCatching { PhoneStore.forget() }
         client.auth.signOut()
     }
@@ -93,6 +94,7 @@ object Accounts {
         deletedNotice.value = true
         app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context) }
         runCatching { PhoneStore.forget() }
         runCatching { client.auth.signOut() }
     }

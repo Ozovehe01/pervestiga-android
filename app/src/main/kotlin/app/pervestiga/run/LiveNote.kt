@@ -5,12 +5,14 @@ import app.pervestiga.core.AgentData
 import app.pervestiga.core.AgentModels
 import app.pervestiga.core.AgentNote
 import app.pervestiga.core.Cell
+import app.pervestiga.core.CloudMachine
 import app.pervestiga.core.CodeFile
 import app.pervestiga.core.DatasetFind
 import app.pervestiga.core.FoundData
 import app.pervestiga.core.FoundRef
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.LabEntry
+import app.pervestiga.core.Machines
 import app.pervestiga.core.Note
 import app.pervestiga.core.OTHER_NOTES_MAX
 import app.pervestiga.core.OtherNote
@@ -33,6 +35,7 @@ import app.pervestiga.data.DataLibrary
 import app.pervestiga.data.OutputStore
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.data.WebApi
+import app.pervestiga.data.WorkPlace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -192,6 +195,9 @@ class LiveNote(private val context: Context, private val noteId: String) : Agent
         override suspend fun push(e: LabEntry, repo: String, private: Boolean) = WebApi.labPush(e, repo, private).let { it.repo to it.url }
     }
     override val files = PhoneStore
+    /** The cloud's computer, and this phone's unless the user chose the cloud only: the same ones the note's terminal shows. */
+    private val cloud = CloudMachine(noteId, WebApi::machine)
+    override val machines get() = Machines(cloud, if (WorkPlace.current.value == WorkPlace.Choice.Both) PhoneMachines.of(context, noteId) else null)
     override val papers: suspend (String, Int?) -> PaperFind = { q, since -> WebApi.papers(q, since) }
     override val data = object : AgentData {
         override suspend fun list(): List<Pair<String, Long>> {

@@ -38,6 +38,8 @@ class LinuxBox(
     private val home: File,
     /** Sends a signal to a process of the app. */
     private val signal: (pid: Int, signal: Int) -> Unit,
+    /** The network's own name servers now, asked before the two that answer everywhere. */
+    private val names: () -> List<String> = { emptyList() },
 ) {
     val root = File(home, "root")
     private val made = File(home, "made")
@@ -55,8 +57,6 @@ class LinuxBox(
         val fresh = File(home, "root.new")
         fresh.deleteRecursivelyNoFollow()
         image.inputStream().use { untar(it, fresh) }
-        // Android has no /etc/resolv.conf to copy; these answer everywhere.
-        File(fresh, "etc/resolv.conf").writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
         File(fresh, "etc/profile.d/pervestiga.sh").writeText("export PS1='\\w \$ '\nexport PIP_BREAK_SYSTEM_PACKAGES=1\n")
         File(fresh, "work").mkdirs()
         root.deleteRecursivelyNoFollow()
@@ -89,6 +89,11 @@ class LinuxBox(
         onOutput: (String) -> Unit,
     ): CommandEnd = withContext(Dispatchers.IO) {
         prepare()
+        // Android has no /etc/resolv.conf to copy. Three are read, so the last always answers anywhere.
+        File(root, "etc/resolv.conf").let { f ->
+            val now = (names().take(2) + "1.1.1.1" + "8.8.8.8").distinct().take(3).joinToString("") { "nameserver $it\n" }
+            if (runCatching { f.readText() }.getOrNull() != now) runCatching { f.writeText(now) }
+        }
         val tmp = File(home, "tmp").apply { mkdirs() }
         val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
         File(after, "shell").writeText(SHELL.trimIndent())
@@ -200,7 +205,7 @@ class LinuxBox(
         private const val WRAPPER = "[ -x /bin/bash ] && s=/bin/bash || s=/bin/sh; exec ${'$'}{s} $AFTER/shell \"${'$'}1\" \"${'$'}2\""
 
         /** Android's: the programs in the app's native library folder. */
-        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit) = LinuxBox(
+        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }) = LinuxBox(
             proot = File(libDir, "libproot.so"),
             prootEnv = buildMap {
                 put("LD_LIBRARY_PATH", libDir.path)
@@ -209,7 +214,7 @@ class LinuxBox(
             },
             // Android doesn't let an app make hard links (git and apk do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),
-            image = File(libDir, "libalpine.so"), home = home, signal = signal,
+            image = File(libDir, "libalpine.so"), home = home, signal = signal, names = names,
         )
     }
 }

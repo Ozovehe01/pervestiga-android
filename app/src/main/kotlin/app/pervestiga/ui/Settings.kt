@@ -71,6 +71,7 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
         }
         Section("AI") { ModelRow() }
         Section("Usage") { UsageBlock() }
+        Section("Where the Assistant works") { WorkPlaceRow() }
         Section("On this phone") {
             NotesFolderRow()
         }
@@ -311,6 +312,19 @@ private fun Meter(label: String, used: Double, limit: Double, note: String?) {
         }
         Channel(fraction, Modifier.padding(top = 4.dp).fillMaxWidth(), color = if (fraction >= 1f) t.fail else t.fg)
         if (note != null) Text(note, Modifier.padding(top = 4.dp), style = Type.xs, color = t.faint)
+    }
+}
+
+/** The Assistant's computers: this phone's own and the cloud's, or the cloud's only (data/WorkPlace.kt). */
+@Composable
+private fun WorkPlaceRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val place by app.pervestiga.data.WorkPlace.current.collectAsState()
+    val can = remember { app.pervestiga.run.PhoneMachines.available(context) }
+    if (!can) { Muted("In the cloud. This phone can’t run a Linux computer of its own.", Modifier.padding(vertical = 14.dp)); return }
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Segmented(app.pervestiga.data.WorkPlace.Choice.entries.map { it to it.label }, place, { app.pervestiga.data.WorkPlace.set(context, it) })
+        Muted(place.what, color = t.faint)
     }
 }
 

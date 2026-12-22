@@ -7,6 +7,7 @@ import app.pervestiga.data.Backend
 import app.pervestiga.run.AgentService
 import app.pervestiga.run.LiveNote
 import app.pervestiga.run.OpenNote
+import app.pervestiga.run.PhoneMachines
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,8 @@ data class AgentWork(val noteId: String, val request: String, val doing: String)
  */
 object AgentSessions {
     private val sessions = LinkedHashMap<String, AgentSession>()
+    /** The notes with a request going. */
+    private val asking = HashSet<String>()
     private val _working = MutableStateFlow<List<AgentWork>>(emptyList())
     /** The requests going now; empty when there is nothing to keep the app awake for. */
     val working: StateFlow<List<AgentWork>> = _working
@@ -36,25 +39,51 @@ object AgentSessions {
         if (s.note.screen == null && !s.working) sessions.remove(noteId)
     }
 
-    fun stop(noteId: String) { sessions[noteId]?.stop() }
+    /** A cell of the note ran on the server: what it saved there is new to the cloud's terminal. */
+    fun serverRan(noteId: String) { sessions[noteId]?.note?.machines?.cloud?.cellRan() }
+
+    fun stop(noteId: String) {
+        sessions[noteId]?.stop()
+        if (noteId in commands) PhoneMachines.stop(noteId)
+    }
+
+    /** The notes whose terminal is running something on this phone. */
+    private val commands = LinkedHashSet<String>()
+
+    /** A command in the note's terminal goes on, on this phone, or none does any more: it keeps the app awake as a request does. */
+    fun commands(context: Context, noteId: String, running: Boolean) {
+        if (!(if (running) commands.add(noteId) else commands.remove(noteId))) return
+        val before = _working.value.any { it.noteId == noteId }
+        _working.value = all()
+        if (running && !before) AgentService.start(context)
+    }
+
+    private fun all(): List<AgentWork> {
+        val asked = sessions.values.mapNotNull { s ->
+            val item = s.items.lastOrNull { it.state is AgentState.Working } ?: return@mapNotNull null
+            AgentWork(s.noteId, item.request, (item.state as AgentState.Working).doing)
+        }
+        return commands.filter { id -> asked.none { it.noteId == id } }.map { AgentWork(it, "Terminal", "Running a command on this phone") } + asked
+    }
 
     /** Signing out: nothing goes on for the account that was here. */
     fun forget() {
         val all = sessions.values.toList()
         sessions.clear()
+        asking.clear()
+        commands.clear()
         _working.value = emptyList()
         all.forEach { it.leave() }
     }
 
     private fun changed(context: Context, session: AgentSession) {
         if (sessions[session.noteId] !== session) return
-        val before = _working.value.any { it.noteId == session.noteId }
-        _working.value = sessions.values.mapNotNull { s ->
-            val item = s.items.lastOrNull { it.state is AgentState.Working } ?: return@mapNotNull null
-            AgentWork(s.noteId, item.request, (item.state as AgentState.Working).doing)
-        }
-        val now = _working.value.any { it.noteId == session.noteId }
-        if (now && !before) AgentService.start(context)
+        val held = _working.value.any { it.noteId == session.noteId }
+        val before = session.noteId in asking
+        val now = session.items.any { it.state is AgentState.Working }
+        if (now) asking += session.noteId else asking -= session.noteId
+        _working.value = all()
+        if (now && !held) AgentService.start(context)
         if (before && !now && session.note.screen?.showing != true) {
             val item = session.items.lastOrNull() ?: return
             awayText(item.request, item.state)?.let { (title, text) -> AgentService.tellDone(context, session.noteId, title, text) }

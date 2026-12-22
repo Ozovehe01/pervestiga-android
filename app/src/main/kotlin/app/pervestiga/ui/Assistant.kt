@@ -208,6 +208,9 @@ fun AssistantSheet(
     LaunchedEffect(size) { onHeight((screenDp * size).dp) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    /** The conversation, or the terminal the Assistant and the user share. */
+    var terminal by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableStateOf(false) }
+    val place by app.pervestiga.data.WorkPlace.current.collectAsState()
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     val top = CutSheet
     Column(
@@ -233,15 +236,11 @@ fun AssistantSheet(
                 Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onDismiss).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                     BjIcon(Icons.X, tint = t.muted)
                 }
-                Column(Modifier.weight(1f)) {
-                    Text("Assistant", style = Type.xl, color = t.fg)
-                    Text(
-                        "Answers about this note and does the work in it",
-                        style = Type.xs, color = t.faint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
+                Box(Modifier.weight(1f)) {
+                    Segmented(listOf(false to "Assistant", true to "Terminal"), terminal, { terminal = it }, name = { "Show: $it" })
                 }
                 val hasHistory = history.turns.isNotEmpty() || history.summary.isNotEmpty()
-                if (onOpenMemory != null || hasHistory) {
+                run {
                     Box {
                         Box(
                             Modifier.size(44.dp).clip(CutLg).chargeClick { menuOpen = true }
@@ -249,6 +248,18 @@ fun AssistantSheet(
                             contentAlignment = Alignment.Center,
                         ) { BjIcon(Icons.More, tint = t.muted) }
                         androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = t.bg) {
+                            if (remember { app.pervestiga.run.PhoneMachines.available(context) }) for (c in app.pervestiga.data.WorkPlace.Choice.entries) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(c.label, style = Type.sm, color = t.fg)
+                                            Text(c.what, style = Type.xs, color = t.muted)
+                                        }
+                                    },
+                                    trailingIcon = { BjIcon(Icons.Check, tint = if (c == place) t.fg else androidx.compose.ui.graphics.Color.Transparent, size = 14.dp) },
+                                    onClick = { menuOpen = false; app.pervestiga.data.WorkPlace.set(context, c) },
+                                )
+                            }
                             if (onOpenMemory != null) {
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Assistant memory", style = Type.sm, color = t.fg) },
@@ -265,7 +276,8 @@ fun AssistantSheet(
                     }
                 }
             }
-            Ask(history, language, onInsertCode, agent)
+            if (terminal) Terminal(remember(place) { agent.note.machines }, agent.working)
+            else Ask(history, language, onInsertCode, agent)
             Gap(8.dp)
         }
     }

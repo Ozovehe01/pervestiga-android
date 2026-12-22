@@ -16,6 +16,7 @@ import app.pervestiga.core.RunResult
 import app.pervestiga.data.DataLibrary
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.run.DeviceRunner
+import app.pervestiga.run.PhoneMachines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -114,6 +115,34 @@ class PhoneStoreTest {
         byRun.reversed().forEach { PhoneStore.putBack(it) }
         assertEquals("a,b\n1,2\n3,4\n", shell("cat $at/data/in.csv"))
         assertEquals(null, PhoneStore.stat("PvTest/results/out.csv"))
+
+        // The phone's own Linux works in the same folder: what a command changes is there afterwards, and can be put back.
+        // (Not on the CI's 32-bit run: ARM code translated on an x86 machine, where one program can't trace another.)
+        if (!(android.os.Build.SUPPORTED_ABIS[0].startsWith("x86") && context.applicationInfo.nativeLibraryDir.endsWith("arm"))) {
+            val m = PhoneMachines.of(context, "test-note")!!
+            suspend fun sh(command: String): String {
+                var o = m.run(command, 20.0)
+                val text = StringBuilder(o.text)
+                while (o.done == null) { o = m.poll(o.job, o.at, 20.0); text.append(o.text) }
+                assertEquals("$command\n$text", 0, o.done!!.exit)
+                return text.toString()
+            }
+            assertTrue(sh("cd PvTest && cat hosts.txt").contains("127.0.0.1"))
+            m.changedOnPhone()
+            sh("mkdir -p deep/er && echo made > deep/er/new.txt && printf 'a,b\\n9,9\\n' > data/in.csv && rm hosts.txt")
+            assertEquals("made\n", shell("cat $at/deep/er/new.txt"))
+            assertEquals("a,b\n9,9\n", shell("cat $at/data/in.csv"))
+            assertEquals(null, PhoneStore.stat("PvTest/hosts.txt"))
+            val changes = m.changedOnPhone()
+            assertEquals(setOf("PvTest/deep/er/new.txt", "PvTest/data/in.csv", "PvTest/hosts.txt"), changes.map { it.path }.toSet())
+            changes.reversed().forEach { PhoneStore.putBack(it) }
+            assertEquals("a,b\n1,2\n3,4\n", shell("cat $at/data/in.csv"))
+            assertEquals(hosts, shell("cat $at/hosts.txt"))
+            assertEquals(null, PhoneStore.stat("PvTest/deep/er/new.txt"))
+            // The next command finds the folder as it is on the phone now.
+            assertTrue(sh("cat data/in.csv; ls hosts.txt; ls deep/er").contains("3,4"))
+            PhoneMachines.forget(context)
+        }
 
         // Let go: nothing is reachable.
         PhoneStore.disconnect("PvTest")
