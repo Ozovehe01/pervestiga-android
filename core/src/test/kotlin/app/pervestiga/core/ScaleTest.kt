@@ -3,6 +3,7 @@ package app.pervestiga.core
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -20,6 +21,8 @@ class ScaleTest {
         val cells = (0 until n).flatMap { i -> (0 until 5).map { c -> Cell("s${i}_$c", "u", "e$i", content = "import numpy as np\n# ${text(80, c)} $i\n", position = c, createdAt = t0, updatedAt = t0) } }
         LocalData().withServerAccount(notes, cells, listOf(Project("p", "Project")), t0)
     }
+    /** The account is made first: the budgets are for the work on it. */
+    @Before fun made() { d }
     private fun ms(f: () -> Unit): Double { val t = System.nanoTime(); f(); return (System.nanoTime() - t) / 1e6 }
     private fun within(budget: Double, f: () -> Unit) = ms(f).let { assertTrue("took $it ms, budget $budget", it < budget) }
 
