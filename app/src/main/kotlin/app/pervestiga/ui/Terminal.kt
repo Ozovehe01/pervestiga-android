@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -356,8 +357,6 @@ private fun ending(b: Ran): String {
     return listOf(how, time).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
-private val LINK = Regex("https?://[^\\s\"'<>`]+[^\\s\"'<>`.,;:!?)\\]}]")
-
 /** Output in its colours, its links to be opened. */
 private fun dressed(lines: List<List<TextRun>>, t: Tokens): AnnotatedString = buildAnnotatedString {
     lines.forEachIndexed { i, l -> if (i > 0) append('\n'); append(dressed(l, t)) }
@@ -365,13 +364,10 @@ private fun dressed(lines: List<List<TextRun>>, t: Tokens): AnnotatedString = bu
 @JvmName("dressedLine")
 private fun dressed(line: List<TextRun>, t: Tokens): AnnotatedString = buildAnnotatedString {
     for (r in line) withStyle(r.style.span(t)) {
-        var from = 0
-        if ("://" in r.text) for (m in LINK.findAll(r.text)) {
-            append(r.text.substring(from, m.range.first))
-            withLink(LinkAnnotation.Url(m.value, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(m.value) }
-            from = m.range.last + 1
+        when (val url = r.style.link) {
+            null -> append(r.text)
+            else -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(r.text) }
         }
-        append(r.text.substring(from))
     }
 }
 
@@ -498,6 +494,15 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusReque
 
     LaunchedEffect(whole) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
 
+    live?.screen?.asked?.let { url ->
+        val browser = LocalUriHandler.current
+        Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Muted("It asks you to open ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
+            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(url) }; term.opened(live) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
+            }
+        }
+    }
     if (signIn) Muted("Sign in with the link above. If it ends on a page that doesn’t open, paste that page’s address here.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Type.xs)
     if (options.isNotEmpty()) Row(Modifier.fillMaxWidth().topLine(t.line).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         options.forEach { o ->

@@ -225,6 +225,9 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         }
     }
 
+    /** The page it asked for is open. */
+    fun opened(b: Ran) { b.screen.asked = null; changed() }
+
     /** What ended is put away, as `clear` does. */
     fun clear() {
         blocks = blocks.filter { it.going }

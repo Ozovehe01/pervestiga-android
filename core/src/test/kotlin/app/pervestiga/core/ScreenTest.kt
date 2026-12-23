@@ -9,7 +9,7 @@ import org.junit.Test
 // The terminal's screen, on the web's own cases (tests/screen.test.ts).
 class ScreenTest {
     @Serializable private data class Place(val row: Int, val column: Int)
-    @Serializable private data class Case(val name: String, val columns: Int, val lines: Int, val feed: List<String>, val whole: Boolean, val cursor: Place, val show: List<List<TextRun>>, val caret: List<List<TextRun>>, val fit: List<Int>? = null)
+    @Serializable private data class Case(val name: String, val columns: Int, val lines: Int, val feed: List<String>, val whole: Boolean, val asked: String?, val cursor: Place, val show: List<List<TextRun>>, val caret: List<List<TextRun>>, val fit: List<Int>? = null)
     private val cases: List<Case> = Json.decodeFromString(ScreenTest::class.java.getResource("/web/screen.json")!!.readText())
 
     @Test fun everyCaseShowsAsOnTheWeb() {
@@ -20,6 +20,7 @@ class ScreenTest {
             c.fit?.let { s.resize(it[0], it[1]) }
             assertEquals(c.name, c.show, s.show())
             assertEquals(c.name, c.caret, s.show(true))
+            assertEquals(c.name, c.asked, s.asked)
             assertEquals(c.name, c.whole to c.cursor, s.whole to Place(s.cursorRow, s.cursorColumn))
         }
     }

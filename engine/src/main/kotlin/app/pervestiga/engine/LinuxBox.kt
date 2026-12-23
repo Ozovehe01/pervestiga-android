@@ -253,7 +253,7 @@ class LinuxBox(
         private val BASE_ENV = linkedMapOf(
             "HOME" to "/root", "USER" to "root", "SHELL" to "/bin/bash", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin:$TOOLS",
             "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat",
-            "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "xdg-open",
+            "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "open",
         )
         /** The self-installing commands, after everything else on PATH. */
         private const val TOOLS = "/usr/local/lib/pervestiga/bin"

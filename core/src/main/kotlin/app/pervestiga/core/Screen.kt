@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 
 /** How a stretch of text looks. Colours: 0–255 a terminal colour, 0x1000000 + rgb an exact one; null the page's own. */
 @Serializable
-data class TextLook(val fg: Int? = null, val bg: Int? = null, val bold: Boolean = false, val dim: Boolean = false, val italic: Boolean = false, val underline: Boolean = false, val inverse: Boolean = false)
+data class TextLook(val fg: Int? = null, val bg: Int? = null, val bold: Boolean = false, val dim: Boolean = false, val italic: Boolean = false, val underline: Boolean = false, val inverse: Boolean = false, /** The web address it opens. */ val link: String? = null)
 @Serializable
 data class TextRun(val text: String, val style: TextLook = TextLook())
 
@@ -25,6 +25,58 @@ private fun cells(cp: Int): Int = when {
     else -> 1
 }
 
+private val ADDRESS = Regex("https?://[^\\s\"'<>`]+")
+private val REST = Regex("[\\w\\-.~:/?#\\[\\]@!\$&()*+,;=%]+")
+private val ENDING = Regex("[.,;:!?)\\]}]+$")
+private fun wide(text: String): Int = text.codePoints().map(::cells).sum()
+
+/**
+ * The addresses in what was printed, as links. A program that breaks its own lines (Rich, Ink) breaks a long
+ * address too: one that ends at the last column goes on in a next line that has nothing else.
+ */
+private fun linked(lines: List<List<TextRun>>, columns: Int): List<List<TextRun>> {
+    if (lines.none { l -> l.any { "://" in it.text } }) return lines
+    class Part(val line: Int, val from: Int, val text: String)
+    val out = lines.toMutableList()
+    fun words(i: Int) = lines[i].joinToString("") { it.text }
+    for (i in lines.indices) {
+        if (lines[i].none { "://" in it.text }) continue
+        val text = words(i)
+        for (m in ADDRESS.findAll(text)) {
+            val parts = mutableListOf(Part(i, m.range.first, m.value))
+            if (m.range.last + 1 == text.length) {
+                var k = i
+                var last = text
+                while (k + 1 < lines.size && last.isNotEmpty() && wide(last) % columns == 0) {
+                    last = words(++k)
+                    val rest = last.trimEnd()
+                    if (!REST.matches(rest) || "://" in rest) break
+                    parts += Part(k, 0, rest)
+                }
+            }
+            val url = parts.joinToString("") { it.text }.replace(ENDING, "")
+            var left = url.length
+            for (p in parts) {
+                out[p.line] = marked(out[p.line], p.from, p.from + minOf(left, p.text.length), url)
+                left -= p.text.length
+                if (left <= 0) break
+            }
+        }
+    }
+    return out
+}
+/** A line with its letters [from] until [to] linking to [url], where they don't link already. */
+private fun marked(line: List<TextRun>, from: Int, to: Int, url: String): List<TextRun> {
+    var at = 0
+    return line.flatMap { r ->
+        val a = maxOf(0, from - at)
+        val b = minOf(r.text.length, to - at)
+        at += r.text.length
+        if (a >= b || r.style.link != null) listOf(r)
+        else listOf(TextRun(r.text.substring(0, a), r.style), TextRun(r.text.substring(a, b), r.style.copy(link = url)), TextRun(r.text.substring(b), r.style)).filter { it.text.isNotEmpty() }
+    }
+}
+
 class Screen(columns: Int = 80, lines: Int = 24) {
     var columns = columns; private set
     var lines = lines; private set
@@ -33,7 +85,12 @@ class Screen(columns: Int = 80, lines: Int = 24) {
     private class Kept(val x: Int, val y: Int, val look: TextLook)
     private class Main(val rows: MutableList<Row>, val x: Int, val y: Int)
 
+    /** What the codes say is written with. */
     private var look = PLAIN
+        set(v) { field = v; pen = if (href == null) v else v.copy(link = href) }
+    /** That, with the link being written (OSC 8). */
+    private var pen = PLAIN
+    private var href: String? = null
     private var past = ArrayDeque<Row>()
     private var rows: MutableList<Row> = MutableList(lines) { blank() }
     private var x = 0
@@ -56,6 +113,8 @@ class Screen(columns: Int = 80, lines: Int = 24) {
     var cursorShown = true; private set
     /** A whole-screen program is on: it draws the screen itself, and wants each key as it is pressed. */
     val whole get() = main != null
+    /** The page the program asked to have opened (the machine's `open`), until it is. */
+    var asked: String? = null
     val cursorRow get() = y
     val cursorColumn get() = x
 
@@ -102,8 +161,8 @@ class Screen(columns: Int = 80, lines: Int = 24) {
             down()
         }
         val row = rows[y]
-        row.ch[x] = ch; row.st[x] = look
-        if (w == 2) { row.ch[x + 1] = ""; row.st[x + 1] = look }
+        row.ch[x] = ch; row.st[x] = pen
+        if (w == 2) { row.ch[x + 1] = ""; row.st[x + 1] = pen }
         if (x + w >= columns) { x = columns - 1; full = true } else x += w
     }
 
@@ -155,8 +214,10 @@ class Screen(columns: Int = 80, lines: Int = 24) {
             }
             ']', 'P', '_', '^', 'X' -> {
                 for (j in i + 2 until s.length) {
-                    if (s[j] == '\u0007') return j + 1
-                    if (s[j] == '\u001b') return if (j + 1 >= s.length) -1 else if (s[j + 1] == '\\') j + 2 else j
+                    if (s[j] != '\u0007' && s[j] != '\u001b') continue
+                    if (s[j] == '\u001b' && j + 1 >= s.length) return -1
+                    if (kind == ']') told(s.substring(i + 2, j))
+                    return if (s[j] == '\u0007') j + 1 else if (s[j + 1] == '\\') j + 2 else j
                 }
                 return -1
             }
@@ -176,8 +237,16 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         return i + 2
     }
 
+    /** Said to the terminal itself: a link's address, or a page to open. */
+    private fun told(said: String) {
+        val m = TOLD.matchEntire(said) ?: return
+        val url = m.groupValues[2].takeIf { WEB.matches(it) }
+        if (m.groupValues[1].isNotEmpty()) { if (url != null) asked = url } else { href = url; look = look }
+    }
+
     private fun restore() { go(kept.x, kept.y); look = kept.look }
     private fun reset() {
+        href = null
         look = PLAIN
         main = null
         rows = MutableList(lines) { blank() }
@@ -388,7 +457,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
     /** Every line there is to see, earlier ones first; [caret]: with the cursor drawn, for a program that waits. */
     fun show(caret: Boolean = false): List<List<TextRun>> {
         val drawn = caret && cursorShown
-        if (main != null) return rows.mapIndexed { k, r -> line(listOf(r), if (drawn && k == y) x else -1) }
+        if (main != null) return linked(rows.mapIndexed { k, r -> line(listOf(r), if (drawn && k == y) x else -1) }, columns)
         var last = rows.size - 1
         while (last >= 0 && (!drawn || last != y) && rows[last].let { r -> r.ch.indices.all { r.ch[it] == " " && r.st[it] == PLAIN } }) last--
         val all = past + rows.subList(0, last + 1)
@@ -401,13 +470,17 @@ class Screen(columns: Int = 80, lines: Int = 24) {
             out += line(all.subList(from, i + 1), if (drawn && caretRow in from..i) (caretRow - from) * columns + x else -1)
             i++
         }
-        return out
+        return linked(out, columns)
     }
 
     /** The same as plain words. */
     fun text() = show().joinToString("\n") { l -> l.joinToString("") { it.text } }
 
-    private companion object { val PLAIN = TextLook() }
+    private companion object {
+        val PLAIN = TextLook()
+        val TOLD = Regex("(?s)(?:8;[^;]*;|(777;open;))(.*)")
+        val WEB = Regex("https?://[^\\s\\u0000-\\u001f]+")
+    }
 }
 
 /** A whole output as it reads. [columns] as wide as its terminal was; without one it is never broken. */

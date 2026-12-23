@@ -7,6 +7,7 @@
    "\u001b[1;32mok\u001b[0m plain \u001b[38;5;208morange\u001b[39m \u001b[48;2;1;2;3mexact\u001b[m\r\n\u001b[2;3;4mx\u001b[22;23;24my"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 1,
    "column": 2
@@ -117,6 +118,7 @@
    "\r\n\u001b[Ka\rb"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 1
@@ -178,6 +180,7 @@
    "\u001b[2A\u001b[Ka 100%\r\n\u001b[Kb 100%\r\n"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 0
@@ -227,6 +230,7 @@
    "abcdefghijklmnopqrstuvwxy\r\nnext"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 3,
    "column": 4
@@ -274,6 +278,7 @@
    "abcde\r\nfghij\r\nk"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 1
@@ -333,6 +338,7 @@
    "1\r\n2\r\n3\r\n4\r\n5"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 1
@@ -421,6 +427,7 @@
    "\ude00."
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 0,
    "column": 7
@@ -476,6 +483,7 @@
    "$ vim\r\n\u001b[?1049h\u001b[H\u001b[2Jhello\u001b[4;1H\u001b[7m-- INSERT --\u001b[0m\u001b[1;3H"
   ],
   "whole": true,
+  "asked": null,
   "cursor": {
    "row": 0,
    "column": 2
@@ -536,6 +544,7 @@
    "\u001b[?1049lafter"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 1,
    "column": 5
@@ -583,6 +592,7 @@
    "a\r\nb\r\nc\r\nd\r\ne\u001b[2;4r\u001b[4;1H\nX\u001b[r\u001b[1;1H\u001b[Lnew\u001b[3;1H\u001b[Mz\u001b[5;1H12345\u001b[1;2H\u001b[2P\u001b[@"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 0,
    "column": 1
@@ -666,6 +676,7 @@
    "aaaaaaaa\r\nbbbbbbbb\r\ncccccccc\u001b[2;4H\u001b[1K\u001b[1;4H\u001b[K\u001b[3;2H\u001b[3X\u001b[3;7H\u001b[J"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 6
@@ -725,6 +736,7 @@
    "\u001b[44m\u001b[2K\u001b[0m"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 0,
    "column": 0
@@ -766,6 +778,7 @@
    "語x"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 1,
    "column": 3
@@ -801,6 +814,7 @@
    "a\tb\tc\b\bX"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 0,
    "column": 16
@@ -836,6 +850,7 @@
    "\u001b[3;5Hx\u001b[A\u001b[2Dy\u001b[Bz\u001b[Gq\u001b[4dw\u001b[99Cr\u001b7\u001b[H1\u001b82"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 3,
    "column": 9
@@ -911,6 +926,7 @@
    3
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 2
@@ -962,6 +978,7 @@
    6
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 0
@@ -1015,6 +1032,7 @@
    3
   ],
   "whole": true,
+  "asked": null,
   "cursor": {
    "row": 2,
    "column": 5
@@ -1052,6 +1070,185 @@
   ]
  },
  {
+  "name": "links: named, broken by the program, and plain",
+  "columns": 24,
+  "lines": 9,
+  "feed": [
+   "\u001b]8;id=1;https://a.co/flow/tf-123\u001b\\\u001b[4;94mhttps://a.co/fl\u001b[0m\u001b]8;;\u001b\\ x\r\nhttps://example.com/abcd\r\nefgh?i=\u001b[1mj\u001b[0mk.\r\nsee (http://b.co/x), and\r\nhttps://example.com/1234\r\nis next\u001b]777;open;https://c.co/\u001b",
+   "\\"
+  ],
+  "whole": false,
+  "asked": "https://c.co/",
+  "cursor": {
+   "row": 5,
+   "column": 7
+  },
+  "show": [
+   [
+    {
+     "text": "https://a.co/fl",
+     "style": {
+      "underline": true,
+      "fg": 12,
+      "link": "https://a.co/flow/tf-123"
+     }
+    },
+    {
+     "text": " x",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "https://example.com/abcd",
+     "style": {
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    }
+   ],
+   [
+    {
+     "text": "efgh?i=",
+     "style": {
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    },
+    {
+     "text": "j",
+     "style": {
+      "bold": true,
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    },
+    {
+     "text": "k",
+     "style": {
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    },
+    {
+     "text": ".",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "see (",
+     "style": {}
+    },
+    {
+     "text": "http://b.co/x",
+     "style": {
+      "link": "http://b.co/x"
+     }
+    },
+    {
+     "text": "), and",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "https://example.com/1234",
+     "style": {
+      "link": "https://example.com/1234"
+     }
+    }
+   ],
+   [
+    {
+     "text": "is next",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "https://a.co/fl",
+     "style": {
+      "underline": true,
+      "fg": 12,
+      "link": "https://a.co/flow/tf-123"
+     }
+    },
+    {
+     "text": " x",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "https://example.com/abcd",
+     "style": {
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    }
+   ],
+   [
+    {
+     "text": "efgh?i=",
+     "style": {
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    },
+    {
+     "text": "j",
+     "style": {
+      "bold": true,
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    },
+    {
+     "text": "k",
+     "style": {
+      "link": "https://example.com/abcdefgh?i=jk"
+     }
+    },
+    {
+     "text": ".",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "see (",
+     "style": {}
+    },
+    {
+     "text": "http://b.co/x",
+     "style": {
+      "link": "http://b.co/x"
+     }
+    },
+    {
+     "text": "), and",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "https://example.com/1234",
+     "style": {
+      "link": "https://example.com/1234"
+     }
+    }
+   ],
+   [
+    {
+     "text": "is next",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
   "name": "bash's own prompt line",
   "columns": 20,
   "lines": 3,
@@ -1059,6 +1256,7 @@
    "\u001b[?2004h$ lx\b\u001b[Ks\r\n\u001b[?2004la b"
   ],
   "whole": false,
+  "asked": null,
   "cursor": {
    "row": 1,
    "column": 3

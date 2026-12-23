@@ -63,11 +63,19 @@ NAMES="git adb fastboot gh node npm npx yarn pnpm tsc ts-node vercel gcc g++ cc 
 me=$(readlink -f "$0")
 if [ "${1:-}" = --setup ]; then
   mkdir -p "$2"
-  for n in $NAMES; do ln -sf "$me" "$2/$n"; done
+  for n in $NAMES open xdg-open sensible-browser www-browser x-www-browser; do ln -sf "$me" "$2/$n"; done
   exit 0
 fi
 
 name=${0##*/}
+# A page a program wants opened: the terminal is told, and opens it where the person is.
+case "$name" in
+  open|xdg-open|*-browser)
+    case "${1:-}" in
+      http://*|https://*) url=$(printf %s "$1" | tr -d '\000-\037'); { printf '\033]777;open;%s\007' "$url" >/dev/tty; } 2>/dev/null || echo "Open this page in a browser: $url"; exit 0 ;;
+      *) echo "$name: only web addresses open from here" >&2; exit 1 ;;
+    esac ;;
+esac
 here=$(cd "$(dirname "$0")" && pwd)
 # Everything on PATH but this folder: where the real one is, once it is there.
 rest=""
