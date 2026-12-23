@@ -27,7 +27,7 @@ object MachineLimits {
 }
 
 /** The size of the terminal a command runs in. */
-data class Tty(val columns: Int, val lines: Int)
+data class Tty(val columns: Int, val lines: Int, /** It is drawn on a light ground, for a program that asks. */ val light: Boolean = false)
 
 /** How a command ended. [why]: "" by itself, "stopped", "limit" (out of time), "output" (it printed too much), or words. */
 @Serializable
@@ -48,6 +48,9 @@ data class ShellOutput(
     val running: List<String> = emptyList(),
     /** Once it is over: every file changed since the mark it was given. */
     val files: List<MachineFileChange>? = null,
+    /** The terminal it runs in, as large as it is now. */
+    val columns: Int? = null,
+    val lines: Int? = null,
 )
 
 /** One command in the terminal, the user's or the agent's: the end of what it printed, and how it ended. */
@@ -121,7 +124,7 @@ class CloudMachine(private val note: String, private val post: suspend (JsonObje
 
     override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?) = ask("run", ShellOutput.serializer()) {
         put("command", command); put("wait", wait); limit?.let { put("limit", it) }; mark?.let { put("mark", it) }
-        tty?.let { put("tty", buildJsonObject { put("columns", it.columns); put("lines", it.lines) }) }
+        tty?.let { put("tty", buildJsonObject { put("columns", it.columns); put("lines", it.lines); if (it.light) put("light", true) }) }
         if (tab != 1) put("tab", tab)
         gpuOk?.let { put("gpuOk", it) }
     }.also(::elsewhere)

@@ -9,6 +9,7 @@ PATH=${PATH/"$pv_py:$pv_npm"/"$pv_npm:$pv_py"}
 # The user's own settings, read again when they change (an installer that adds itself there, say).
 pv_rc=$(stat -c %Y ~/.bashrc 2>/dev/null)
 if [ -n "$pv_rc" ] && [ "${PERVESTIGA_RC:-}" != "$pv_rc" ]; then PERVESTIGA_RC=$pv_rc; PS1='$ '; . ~/.bashrc >/dev/null 2>&1; fi
+[ -n "${PV_OPEN:-}" ] && PATH=$PV_OPEN:${PATH//"$PV_OPEN:"/}
 pv_at=$(cat "$PV_HOME/cwd" 2>/dev/null)
 # An empty name would leave it where it is, which must never be anywhere but the workspace.
 { [ -n "$pv_at" ] && cd "$pv_at" 2>/dev/null; } || cd "$PV_WORKDIR" || exit 1

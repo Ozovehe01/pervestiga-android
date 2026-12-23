@@ -83,7 +83,7 @@ Fonts: Archivo and JetBrains Mono, under the SIL Open Font License. Libraries ar
 
 - Not on the Play Store; you install the APK yourself.
 - The download is large because Python and its science packages are built in, so everything works offline.
-- Android ends a command on the phone that needs too much memory or starts many programs at once (32 across all apps, from Android 12). The terminal says so, and the cloud machine has no such limit.
+- Android ends a command on the phone that needs too much memory or starts many programs at once (32 across all apps, from Android 12). The terminal says so. `phone control`, once you pair it, lifts the limit on programs (`phone control off` puts it back); the cloud machine has neither.
 - AI is limited per account to 100 requests a day (each Assistant step, Fix or look at a figure is one) and 1,000 credits a month (a credit is one US cent of what Claude charged).
 
 ## License

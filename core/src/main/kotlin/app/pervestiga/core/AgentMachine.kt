@@ -118,8 +118,21 @@ private fun lastLine(output: String) = output.split("\n").lastOrNull { it.isNotB
 
 /** What each named key sends. */
 private val KEYS = mapOf("enter" to "\r", "tab" to "\t", "esc" to "\u001b", "backspace" to "\u007f", "delete" to "\u001b[3~", "up" to "A", "down" to "B", "right" to "C", "left" to "D", "home" to "H", "end" to "F", "pageup" to "\u001b[5~", "pagedown" to "\u001b[6~", "space" to " ")
-/** The keys as a terminal sends them; [app]: the program asked for the arrows in their other form. */
-fun typed(text: String, keys: List<String> = emptyList(), app: Boolean = false): String = text.replace("\r\n", "\n").replace('\n', '\r') + keys.joinToString("") { k ->
+/** How far one scroll goes, in lines. */
+private const val SCROLL = 10
+private val SCROLLS = Regex("(?i)^scroll[-_ ]?(up|down)$")
+private val CLICKS = Regex("(?is)^click:\\s*(.+)$")
+/** The keys as a terminal sends them; [app]: the program asked for the arrows in their other form. [screen]: what it shows, to scroll and click in. */
+fun typed(text: String, keys: List<String> = emptyList(), app: Boolean = false, screen: Screen? = null): String = text.replace("\r\n", "\n").replace('\n', '\r') + keys.joinToString("") { k ->
+    SCROLLS.find(k.trim())?.let { m ->
+        val way = m.groupValues[1].lowercase()
+        return@joinToString screen?.wheel(if (way == "up") -SCROLL else SCROLL) ?: KEYS.getValue("page$way")
+    }
+    CLICKS.find(k.trim())?.let { m ->
+        val words = m.groupValues[1]
+        val (row, column) = screen?.find(words) ?: throw FriendlyException("“$words” isn’t on its screen. Copy the words exactly as they show there.")
+        return@joinToString screen.click(row, column) ?: throw FriendlyException("This program doesn’t take clicks. Use the keys.")
+    }
     val name = k.trim().lowercase().replace(Regex("^(?:ctrl|control|c)[-+ ]"), "ctrl-")
     val ctrl = Regex("^ctrl-([a-z\\\\\\[\\]])$").find(name)?.groupValues?.get(1)
     if (ctrl != null) (ctrl.uppercase()[0].code and 31).toChar().toString()
@@ -136,6 +149,9 @@ private suspend fun watch(m: Machine, first: ShellOutput, command: String, scree
     val until = System.nanoTime() + 60_000_000_000L
     var last = first
     suspend fun take() {
+        // The user's own terminal shows it too, and may have made it another size.
+        val (columns, lines) = last.columns to last.lines
+        if (columns != null && lines != null) screen.resize(columns, lines)
         screen.feed(last.text)
         onLive?.invoke(LiveCommand(command, screen.text().takeLast(LIVE_CHARS)))
         if (screen.replies.isEmpty() || last.done != null) return
@@ -152,12 +168,24 @@ private suspend fun watch(m: Machine, first: ShellOutput, command: String, scree
     return last
 }
 
+/** What a person at the screen sees that its words alone don't say. */
+private fun beside(screen: Screen): String {
+    val said = mutableListOf<String>()
+    val bright = screen.highlighted.distinct().take(6).map { "\"${headCut(it, 90)}\"" }
+    if (bright.isNotEmpty()) said += "Highlighted: ${bright.joinToString(", ")}"
+    if (screen.whole && screen.cursorShown) said += "Cursor: line ${screen.cursorRow + 1}, column ${screen.cursorColumn + 1}"
+    screen.asked?.let { said += "It asks to open $it. You can't: the user has the button for it in Terminal, so finish and tell them." }
+    screen.copied?.let { said += "It copied: ${headCut(it, 500)}" }
+    screen.copied = null
+    return if (said.isEmpty()) "" else "\n" + said.joinToString("\n")
+}
+
 /** A command's outcome: for the agent in full, for the user as one line that opens to the terminal. */
-private fun told(job: String, command: String, about: String, last: ShellOutput, output: String, fresh: List<MachineFileChange>, background: Boolean, open: Boolean = false): Pair<String, AgentAction> {
+private fun told(job: String, command: String, about: String, last: ShellOutput, output: String, fresh: List<MachineFileChange>, background: Boolean, open: Screen? = null): Pair<String, AgentAction> {
     val d = last.done
     val ok = d?.exit == 0
     val how = when {
-        d == null && open -> "Open in a terminal as job $job. Its screen is below. Type to it with shell_type; shell_stop ends it."
+        d == null && open != null -> "Open in a terminal as job $job. Its screen is below. Type to it with shell_type; shell_stop ends it.${beside(open)}"
         d == null -> "${if (background) "Running in the background" else "Still running"} as job $job. Its output so far is below; call shell_more with job $job for the rest, or shell_stop."
         d.why == "stopped" -> "Stopped after ${timeText(d.seconds)}."
         d.why == "limit" -> "Ended at its time limit, after ${timeText(d.seconds)}. Give minutes for longer work, or run it with background."
@@ -204,7 +232,7 @@ internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, und
                 val first = m.run(command, 1.0, MachineLimits.COMMAND_MAX_S, mark, AGENT_TTY, gpuOk = gpuOk)
                 val last = watch(m, first, command, screen, mark, onLive)
                 if (last.done == null) jobs[first.job] = Left(command, call.about.orEmpty(), last.at, screen)
-                return told(first.job, command, call.about.orEmpty(), last, screen.text().trimEnd(), changed(last.files), background = false, open = true)
+                return told(first.job, command, call.about.orEmpty(), last, screen.text().trimEnd(), changed(last.files), background = false, open = screen)
             }
             (m as? PhoneShell)?.changedOnPhone() // the user's own commands', not this request's
             val first = m.run(command, if (background) BACKGROUND_S else FIRST_S, call.minutes?.let { Math.ceil(it * 60).toInt() } ?: if (background) MachineLimits.COMMAND_MAX_S else null, mark, gpuOk = gpuOk)
@@ -218,10 +246,10 @@ internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, und
             if (call.tool == "shell_type" || known.screen != null) {
                 val screen = known.screen ?: Screen(AGENT_TTY.columns, AGENT_TTY.lines)
                 if (stop) m.stop(job)
-                if (call.tool == "shell_type") typed(call.text.orEmpty(), call.keys.orEmpty(), screen.appKeys).takeIf { it.isNotEmpty() }?.let { m.type(job, it) }
+                if (call.tool == "shell_type") typed(call.text.orEmpty(), call.keys.orEmpty(), screen.appKeys, screen).takeIf { it.isNotEmpty() }?.let { m.type(job, it) }
                 val last = watch(m, m.poll(job, known.at, if (call.tool == "shell_more") 20.0 else 1.0, keep.mark), known.command, screen, keep.mark, onLive)
                 if (last.done != null) jobs.remove(job) else jobs[job] = Left(known.command, known.about, last.at, screen)
-                return told(job, known.command, known.about, last, screen.text().trimEnd(), changed(last.files), background = false, open = true)
+                return told(job, known.command, known.about, last, screen.text().trimEnd(), changed(last.files), background = false, open = screen)
             }
             if (stop) m.stop(job)
             val first = m.poll(job, known.at, if (stop) 0.0 else 20.0, keep.mark)

@@ -69,6 +69,37 @@ class AgentMachineTest {
         assertTrue("type p1 Ada\r" in phone.asked)
         assertEquals("a\rb\r\u0003\u001b[A\tx", typed("a\nb", listOf("enter", "Ctrl+C", "up", "tab", "x")))
         assertEquals("\u001bOB\u001b", typed("", listOf("down", "Esc"), true))
+        // Scrolled and clicked as the program takes it.
+        val s = Screen(20, 5)
+        fun of(key: String) = typed("", listOf(key), false, s)
+        fun refused(key: String) = runCatching { of(key) }.exceptionOrNull()?.message.orEmpty()
+        assertEquals("\u001b[5~", of("scroll-up"))
+        s.feed("\u001b[?1049h\u001b[2;3H日 Yes, go")
+        assertEquals("\u001b[B".repeat(10), of("Scroll-Down"))
+        assertTrue("doesn’t take clicks" in refused("click:Yes, go"))
+        s.feed("\u001b[?1000h\u001b[?1006h")
+        assertEquals("\u001b[<0;6;2M\u001b[<0;6;2m", of("click:Yes, go"))
+        assertTrue("isn’t on its screen" in refused("click:No"))
+    }
+
+    @Test fun whatAPersonWouldSeeIsTold() = runBlocking {
+        val undo = AgentUndo()
+        // The user's own terminal made it 30 wide: the picture is that wide too.
+        phone.out = ShellOutput("p1", "\u001b[?1049h\u001b[1;29Hab\u001b[3;1H\u001b[7m Yes \u001b[m No\u001b]777;open;https://example.com/a\u0007\u001b]52;c;aGVsbG8=\u0007", 6, null, "/work", listOf("p1"), columns = 30, lines = 10)
+        phone.more = ShellOutput("p1", "", 6, null, "/work", listOf("p1"))
+        val opened = makeCall(AgentCall("shell", command = "ask", about = "Asking", where = "phone", interactive = true), both, undo).first
+        assertTrue(opened, "Highlighted: \"Yes\"" in opened && "It asks to open https://example.com/a." in opened && "It copied: hello" in opened && "Cursor: line 3, column 9" in opened)
+    }
+
+    @Test fun aProgramThatAsksItsTerminalIsAnswered() {
+        val a = TerminalAnswers()
+        val size = Tty(80, 24)
+        assertEquals("\u001b[?1;2c\u001b[>0;277;0c\u001b[0n\u001b[8;24;80t", a.to("x\u001b[c\u001b[>c\u001b[5n\u001b[18t", size))
+        assertEquals("\u001bP>|Pervestiga\u001b\\\u001b[?1000;2\$y\u001b[?999;0\$y", a.to("\u001b[>q\u001b[?1000\$p\u001b[?999\$p", size))
+        assertEquals("", a.to("half \u001b]1", size))
+        assertEquals("\u001b]11;rgb:0808/0a0a/0b0b\u001b\\", a.to("1;?\u001b\\", size))
+        assertEquals("\u001b]11;rgb:e3e3/e9e9/ecec\u001b\\", a.to("\u001b]11;?\u0007", size.copy(light = true)))
+        assertEquals("", a.to("\u001b[6n\u001b[31mred\u001b[m", size))
     }
 
     @Test fun aCommandGoesWhereItIsAsked() = runBlocking {

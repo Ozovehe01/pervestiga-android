@@ -56,6 +56,20 @@ class TerminalTest {
         assertNull(t.live); assertEquals("name? Ada\nhi", a.screen.text()); assertEquals(0, b.done?.exit); assertEquals("/work", t.cwd)
     }
 
+    @Test fun aWholeScreenProgramIsScrolledAndTapped() = test { t ->
+        val b = t.run("ask"); runCurrent()
+        t.wheel(-3, 1, 1); runCurrent()
+        assertTrue(f.asked.none { it.startsWith("type") }) // its own lines are scrolled by the app
+        f.say("1", ShellOutput("1", "\u001b[?1049h\u001b[?1000h\u001b[?1006h\u001b]52;c;aGk=\u0007", 60)); runCurrent()
+        t.wheel(-2, 1, 2); runCurrent()
+        assertEquals("type 1 \u001b[<64;3;2M\u001b[<64;3;2M", f.asked.last())
+        t.click(0, 4); runCurrent()
+        assertEquals("type 1 \u001b[<0;5;1M\u001b[<0;5;1m", f.asked.last())
+        assertEquals("hi", b.screen.copied)
+        t.copied(b)
+        assertNull(b.screen.copied)
+    }
+
     @Test fun aWholeScreenProgramComesBackAsItWas() = test { t ->
         f.now = TerminalNow(listOf(TerminalJob("5", "codex", "\u001b[?1049hhalf", true, null, 90_000, 57, 20)), "/work")
         backgroundScope.launch { t.look() }; runCurrent()

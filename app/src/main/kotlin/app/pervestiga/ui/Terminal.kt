@@ -57,6 +57,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -65,6 +67,12 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -99,6 +107,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.pervestiga.core.drawn
+import app.pervestiga.core.legible
 import app.pervestiga.core.HELD
 import app.pervestiga.core.KeyPress
 import app.pervestiga.core.Machine
@@ -305,28 +315,49 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     val pad = with(LocalDensity.current) { 32.dp.toPx() }
     val density = LocalDensity.current
     val letter = remember(density) { measurer.measure("M".repeat(20), MONO).size }
-    val line = with(density) { (MONO.fontSize.toPx() * 1.5f) }
+    val line = letter.height.toFloat()
     val lines = with(density) { (full.toPx() / line).toInt() }.coerceIn(5, 200)
+    val light = t.shell.luminance() > 0.5f
+    val scroll = rememberScrollState()
+    /** The cell of a whole-screen program that is at a point of the view. */
+    fun cellAt(at: Offset) = ((at.y + scroll.value) / line).toInt().coerceIn(0, lines - 1) to ((at.x - pad / 2) / (letter.width / 20f)).toInt().coerceAtLeast(0)
+    val pan = remember(term, line, letter) { Pan(line) { n, at -> cellAt(at).let { (row, column) -> term.wheel(n, row, column) } } }
+    // Text a program copied goes on the clipboard.
+    val clipboard = LocalClipboardManager.current
+    LaunchedEffect(seen, term) { term.blocks.firstOrNull { it.screen.copied != null }?.let { b -> clipboard.setText(AnnotatedString(b.screen.copied.orEmpty())); term.copied(b) } }
     LaunchedEffect(whole) { up = false }
     Box(
         Modifier.fillMaxWidth().weight(1f)
-            .onSizeChanged { tabs.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), lines) }
-            .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() }; keyboard?.show() } },
+            .onSizeChanged { tabs.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), lines, light) }
+            .pointerInput(term, line) { detectTapGestures {
+                // The program hears of a tap on its screen, and typing goes there.
+                if (term.live?.screen?.whole == true) cellAt(it).let { (row, column) -> term.click(row, column) }
+                runCatching { focus.requestFocus() }; keyboard?.show()
+            } },
     ) {
         val blocks = seen.let { term.blocks }
-        if (whole && live != null) BoxWithConstraints { val view = constraints.maxHeight; val scroll = rememberScrollState()
-            // What is typed in stays in view, with the lines under it, unless the user went to read elsewhere.
-            var read by remember { mutableStateOf(false) }
-            LaunchedEffect(scroll) { scroll.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) read = true } }
-            LaunchedEffect(seen, view) {
+        if (whole && live != null) BoxWithConstraints {
+            val view = constraints.maxHeight
+            /** Where the view was put; away from there, the user went to read. */
+            val put = remember(live) { mutableIntStateOf(-1) }
+            LaunchedEffect(live, seen, view, up) {
+                if (up) return@LaunchedEffect
+                // Moved only when what is typed in, or the little under it, is out of view: programs hide the cursor
+                // and show it again as they draw, and lines under it come and go.
                 val (caret, last) = live.screen.places
-                val to = ((if (caret < 0) last else minOf(last, caret + 4)) + 1) * line - view + 4
-                if (read && kotlin.math.abs(scroll.value - to.coerceIn(0f, scroll.maxValue.toFloat())) < line && !scroll.isScrollInProgress) read = false
-                if (!read) scroll.scrollTo(to.toInt().coerceAtLeast(0))
+                val first = put.intValue < 0
+                if (caret < 0 && !first) return@LaunchedEffect
+                val under = ((if (caret < 0) last else minOf(last, caret + 4)) + 1) * line - view + 4
+                if (first || under > scroll.value) scroll.scrollTo(under.toInt().coerceAtLeast(0))
+                if (caret >= 0 && caret * line < scroll.value) scroll.scrollTo((caret * line).toInt())
+                put.intValue = scroll.value
             }
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
-            live.screen.show(true).forEach { l -> Text(dressed(l, t), style = MONO, color = t.fg, softWrap = false, maxLines = 1) }
-            }
+            LaunchedEffect(live) { snapshotFlow { scroll.isScrollInProgress to scroll.value }.collect { (moving, at) -> if (moving && put.intValue >= 0) up = kotlin.math.abs(at - put.intValue) > 2 } }
+            Column(
+                Modifier.fillMaxSize()
+                    .pointerInput(pan) { pan.follow(this) { live.screen.mouse && !scroll.canScrollBackward && !scroll.canScrollForward } }
+                    .nestedScroll(pan).verticalScroll(scroll).padding(horizontal = 16.dp),
+            ) { live.screen.show(true).forEach { l -> Text(dressed(l, t), style = MONO, color = t.fg, softWrap = false, maxLines = 1) } }
         }
         else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (!ready) Arc()
@@ -342,6 +373,34 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     }
 
     Typing(term, live, whole, phone, focus, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
+}
+
+/**
+ * A finger, or the wheel, over a program that has the whole screen. What the drawer covers of that screen is moved
+ * into view first; the rest of the way goes to [turn], for the program to scroll what it shows, in whole lines,
+ * and so does what the finger threw.
+ */
+private class Pan(private val line: Float, private val turn: (Int, Offset) -> Unit) : NestedScrollConnection {
+    private var at = Offset.Zero
+    private var left = 0f
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        left -= available.y // down the text is more than 0
+        val lines = (left / line).toInt()
+        if (lines != 0) { left -= lines * line; turn(lines, at) }
+        return Offset(0f, available.y)
+    }
+
+    /** Where it is. [notches]: a notch of a mouse's wheel is one turn, for the program to decide how far that goes. */
+    suspend fun follow(scope: PointerInputScope, notches: () -> Boolean) = scope.awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val c = e.changes.firstOrNull() ?: continue
+            at = c.position
+            if (e.type == PointerEventType.Press) left = 0f
+            if (e.type == PointerEventType.Scroll && c.scrollDelta.y != 0f && notches()) { c.consume(); turn(if (c.scrollDelta.y > 0) 1 else -1, at) }
+        }
+    }
 }
 
 /** One terminal's name in the bar: what runs in it, or the folder it is in. */
@@ -434,7 +493,7 @@ private fun dressed(lines: List<List<TextRun>>, t: Tokens): AnnotatedString = bu
 }
 @JvmName("dressedLine")
 private fun dressed(line: List<TextRun>, t: Tokens): AnnotatedString = buildAnnotatedString {
-    for (r in line) withStyle(r.style.span(t)) {
+    for (r in line) withStyle(r.style.span(t, r.text)) {
         when (val url = r.style.link) {
             null -> append(r.text)
             else -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(r.text) }
@@ -450,17 +509,20 @@ private fun colour(c: Int, t: Tokens): Color = when {
     else -> Color(step((c - 16) / 36), step((c - 16) / 6 % 6), step((c - 16) % 6))
 }
 private fun step(v: Int) = if (v == 0) 0 else 55 + v * 40
-private fun TextLook.span(t: Tokens): SpanStyle {
+private fun TextLook.span(t: Tokens, text: String): SpanStyle {
     // Bold in the eight plain colours is the bright one, as terminals have always shown it.
     val front = fg?.let { colour(if (bold && it < 8) it + 8 else it, t) }
     // A program that paints its ground black means the terminal's own.
     val back = bg?.takeIf { it != 0 }?.let { colour(it, t) }
-    val ink = if (inverse) back ?: t.shell else front ?: Color.Unspecified
+    val ground = if (inverse) front ?: t.fg else back
+    val ink = (if (inverse) back ?: t.shell else front ?: if (back != null) t.fg else null)?.let { c ->
+        if (drawn(text)) c else legible(c.toArgb() and 0xffffff, (ground ?: t.shell).toArgb() and 0xffffff).let { if (it == c.toArgb() and 0xffffff) c else Color(0xFF000000 or it.toLong()) }
+    } ?: Color.Unspecified
     return SpanStyle(
         color = if (dim && ink != Color.Unspecified) ink.copy(alpha = 0.65f) else if (dim) t.faint else ink,
-        background = if (inverse) front ?: t.fg else back ?: Color.Unspecified,
+        background = ground ?: Color.Unspecified,
         fontWeight = if (bold) FontWeight.Medium else null, fontStyle = if (italic) FontStyle.Italic else null,
-        textDecoration = if (underline) TextDecoration.Underline else null,
+        textDecoration = listOfNotNull(TextDecoration.Underline.takeIf { underline }, TextDecoration.LineThrough.takeIf { strike }).takeIf { it.isNotEmpty() }?.let(TextDecoration::combine),
     )
 }
 

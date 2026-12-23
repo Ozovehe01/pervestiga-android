@@ -14,6 +14,7 @@ import app.pervestiga.core.MachineWrote
 import app.pervestiga.core.PhoneChange
 import app.pervestiga.core.PhoneShell
 import app.pervestiga.core.ShellOutput
+import app.pervestiga.core.TerminalAnswers
 import app.pervestiga.core.TerminalJob
 import app.pervestiga.core.TerminalNow
 import app.pervestiga.core.TerminalTab
@@ -78,7 +79,7 @@ class PhoneMachine(
     @Serializable
     private data class Past(val jobs: List<TerminalJob> = emptyList())
 
-    private class Task(val id: String, val command: String, val out: File, val tty: Tty?, val tab: Int, /** Typed by the user, not run by the Assistant. */ val own: Boolean) {
+    private class Task(val id: String, val command: String, val out: File, /** As large as it is now. */ @Volatile var tty: Tty?, val tab: Int, /** Typed by the user, not run by the Assistant. */ val own: Boolean) {
         /** What is typed to it; a command without a terminal reads nothing. */
         val keys = if (tty == null) null else Channel<String>(Channel.UNLIMITED)
         @Volatile var end: JobEnd? = null
@@ -133,6 +134,7 @@ class PhoneMachine(
     override suspend fun type(job: String, text: String) {
         val t = task(job)
         if (t.end != null) return
+        LinuxBox.SIZE.matchEntire(text)?.let { m -> t.tty = t.tty?.copy(columns = m.groupValues[2].toInt(), lines = m.groupValues[1].toInt()) }
         (t.keys ?: throw FriendlyException("That command isn’t waiting for typing.")).trySend(text)
     }
 
@@ -162,10 +164,12 @@ class PhoneMachine(
             // Someone at the terminal decides how long their own command goes on.
             val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
             val bridge = phone?.let { PhoneBridge(it, asked = t.tty != null) { p -> place(whole(p), here) } }
+            // An answer goes in two pieces: whole, one about its size would be taken for a new size (LinuxBox.SIZE).
+            val answers = TerminalAnswers()
             try {
                 val end = box.run(
                     t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
-                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), input = t.keys, tty = t.tty, onOutput = { t.put(it) },
+                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), input = t.keys, tty = t.tty, onOutput = { text -> t.put(text); t.tty?.let { answers.to(text, it) }?.takeIf { it.isNotEmpty() }?.let { said -> said.chunked(maxOf(2, said.length - 1)).forEach { t.keys?.trySend(it) } } },
                 )
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
@@ -253,7 +257,7 @@ class PhoneMachine(
         val raw = part(t.out, from, CHUNK, whole = end != null)
         val done = end.takeIf { from + raw.size >= size }
         val files = if (done != null && mark != null) mark.toLongOrNull()?.let { work.changedSince(it) }?.take(400)?.map { MachineFileChange(it.path, it.said()) } else null
-        ShellOutput(t.id, String(raw), from + raw.size, done, shell(t.tab).cwd, going(), files)
+        ShellOutput(t.id, String(raw), from + raw.size, done, shell(t.tab).cwd, going(), files, t.tty?.columns, t.tty?.lines)
     }
 
     private fun FileChange.said() = when (kind) { ChangeKind.Added -> "added"; ChangeKind.Changed -> "changed"; ChangeKind.Deleted -> "deleted" }
@@ -465,7 +469,7 @@ class PhoneMachine(
         private const val TAIL = 12_000L
         private val json = Json { ignoreUnknownKeys = true }
         /** Android ends an app's programs when they are many (32 across the phone, from Android 12) or take much memory; it doesn't say so itself. */
-private const val ENDED_BY_PHONE = "\nProcess killed, most likely by Android's memory or process limit. Run it in the cloud or in smaller parts.\n"
+private const val ENDED_BY_PHONE = "\nProcess killed, most likely by Android's memory or process limit. Run it in the cloud or in smaller parts, or lift the process limit with: phone control\n"
 
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }
@@ -483,7 +487,7 @@ private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1"
         private val SCREENS = setOf("1049", "1047", "47")
         /**
          * What a program had told its terminal in the first [end] bytes that still holds, told again: that it has
-         * the whole screen, whether the cursor shows, how keys and pastes come (as pv_machine.py modes()).
+         * the whole screen, whether the cursor shows, how keys, pastes and the mouse come (as pv_machine.py modes()).
          */
         internal fun modesIn(f: File, end: Long): String {
             val on = HashMap<String, String>()
@@ -504,7 +508,7 @@ private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1"
                     before = s.substring(maxOf(past, s.length - 32)) // one that goes on in the next part
                 }
             }
-            return listOf("1049" to "h", "1" to "h", "25" to "l", "2004" to "h").filter { (n, to) -> on[n] == to }.joinToString("") { (n, to) -> "\u001b[?$n$to" }
+            return listOf("1049" to "h", "1" to "h", "7" to "l", "25" to "l", "1000" to "h", "1002" to "h", "1003" to "h", "1006" to "h", "1007" to "l", "2004" to "h").filter { (n, to) -> on[n] == to }.joinToString("") { (n, to) -> "\u001b[?$n$to" }
         }
 
         private fun part(f: File, from: Long, max: Long, whole: Boolean): ByteArray = RandomAccessFile(f, "r").use { r ->

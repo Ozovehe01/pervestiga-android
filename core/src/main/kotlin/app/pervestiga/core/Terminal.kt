@@ -85,6 +85,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
             if (starting > 0) continue // one of these is the command just given
             val b = Ran(next++, j.job, j.command, screenOf(j.text, j.columns, j.lines), j.size, j.cut, j.columns != null, j.done)
             b.screen.replies = ""
+            b.screen.copied = null // copied when it was printed
             if (b.done != null) b.screen.asked = null // a page from another time
             all.add(after++, b)
             if (b.going) {
@@ -184,6 +185,10 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     /** Typed to the program that is being typed to, exactly as given. */
     fun type(text: String) { given = System.nanoTime(); live?.let { send(it, text) } }
 
+    /** A finger went over the program's screen: [lines] turns of the wheel (up: less than 0) over a cell. */
+    fun wheel(lines: Int, row: Int, column: Int) { live?.screen?.wheel(lines, row, column)?.let(::type) }
+    fun click(row: Int, column: Int) { live?.screen?.click(row, column)?.let(::type) }
+
     /** Text put in at once: marked as pasted when the program asks for that. */
     fun paste(text: String) {
         val t = text.replace("\r\n", "\r").replace('\n', '\r')
@@ -207,10 +212,10 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     }
 
     /** The window is another size now: what runs in it is told, once it settles. */
-    fun resize(columns: Int, lines: Int) {
-        if (sized && columns == size.columns && lines == size.lines) return
+    fun resize(columns: Int, lines: Int, light: Boolean = false) {
+        if (sized && size == Tty(columns, lines, light)) return
         sized = true
-        size = Tty(columns, lines)
+        size = Tty(columns, lines, light)
         settling?.cancel()
         settling = scope.launch {
             delay(250)
@@ -254,6 +259,8 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         }
     }
 
+    /** The text it gave is on the clipboard. */
+    fun copied(b: Ran) { b.screen.copied = null; changed() }
     /** The page it asked for is open. */
     fun opened(b: Ran) { b.screen.asked = null; b.toOpen = null; changed() }
 
@@ -288,7 +295,7 @@ class Terminals(private val machine: Machine, private val scope: CoroutineScope,
 
     private fun changed() { changes.value++ }
     private var sized = false
-    private fun add(tab: Int) = Terminal(machine, scope, size, tab, ::changed, words).also { t -> all = (all + t).sortedBy { it.tab }; if (sized) t.resize(size.columns, size.lines) }
+    private fun add(tab: Int) = Terminal(machine, scope, size, tab, ::changed, words).also { t -> all = (all + t).sortedBy { it.tab }; if (sized) t.resize(size.columns, size.lines, size.light) }
 
     suspend fun look() {
         val now = machine.jobs()
@@ -327,10 +334,11 @@ class Terminals(private val machine: Machine, private val scope: CoroutineScope,
         try { machine.clear(t.tab, close = true) } finally { closing -= t.tab }
     }
 
-    fun resize(columns: Int, lines: Int) {
-        size = Tty(columns, lines)
+    /** [light]: it is drawn on a light ground, which a program can ask. */
+    fun resize(columns: Int, lines: Int, light: Boolean = false) {
+        size = Tty(columns, lines, light)
         sized = true
-        all.forEach { it.resize(columns, lines) }
+        all.forEach { it.resize(columns, lines, light) }
     }
 }
 

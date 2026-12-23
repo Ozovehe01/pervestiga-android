@@ -250,6 +250,40 @@ class PhoneMachineTest {
         assertEquals(3, machine().jobs().jobs.size) // the terminal reads the same when the app is opened again
     }
 
+    @Test fun aPairedPhoneRunsAnyNumberOfPrograms() {
+        // adb stands in for the phone: it says it is there, which Android it is, and writes down what it was told.
+        sh("mkdir -p /work/bin /root/.android; echo 5 > /root/.android/pervestiga-port; cat > /work/bin/adb <<'E'\n#!/bin/bash\n[ \"$1\" = -s ] && shift 2\ncase \"$*\" in get-state) echo device ;; *getprop*) cat /work/sdk ;; shell*) echo \"$*\" >> /work/told ;; esac\nE\nchmod +x /work/bin/adb")
+        fun control(sdk: Int, how: String = "") = sh("rm -f /work/told; echo $sdk > /work/sdk; PV_PHONE=1:x PATH=/work/bin:\$PATH phone control $how; cat /work/told 2>/dev/null").text
+        assertTrue(control(30).trim().endsWith("ends it."))
+        val on = control(34)
+        assertTrue(on, on.endsWith("Android's limit of 32 programs at once is lifted too.\nshell settings put global settings_enable_monitor_phantom_procs false\n"))
+        assertFalse("lifted" in control(34)) // done once
+        val off = control(34, "off")
+        assertTrue(off, "shell settings delete global settings_enable_monitor_phantom_procs\nshell settings put global adb_wifi_enabled 0" in off)
+        sh("echo 5 > /root/.android/pervestiga-port")
+        assertTrue("max_phantom_processes 2147483647" in control(31))
+        assertTrue("delete activity_manager max_phantom_processes" in control(31, "off"))
+    }
+
+    @Test fun aProgramIsAnsweredAtOnceAndItsScreenComesBack() = runBlocking {
+        val size = app.pervestiga.core.Tty(80, 24)
+        // Raw, as such programs read: what this terminal is, its size once it was changed, its ground.
+        val first = m.run("stty raw -echo; printf '\\033[c'; head -c 7 | od -An -c; printf '\\033[18t'; head -c 10 | od -An -c; echo ready; read -n 1; printf '\\033[18t'; head -c 10 | od -An -c; printf '\\033[?1049h\\033[?1000h\\033[?1006h\\033[?1007l'; head -c 40000 /dev/zero | tr '\\0' x; sleep 30", 1.0, tty = size)
+        var said = first.text
+        var at = first.at
+        suspend fun until(what: String) { repeat(60) { if (what in said) return; m.poll(first.job, at, 0.5).let { said += it.text; at = it.at } }; throw AssertionError("$what: ${said.take(2_000)}") }
+        until("ready")
+        assertTrue(said, "[   ?   1   ;   2   c" in said && "8   ;   2   4   ;   8   0   t" in said)
+        m.type(first.job, "\u001b[8;12;40t"); delay(300)
+        m.type(first.job, "k")
+        until("8   ;   1   2   ;   4   0   t")
+        repeat(40) { if (m.jobs().jobs.last().cut) return@repeat; delay(100) }
+        val now = m.jobs().jobs.last()
+        assertEquals(40 to 12, now.columns to now.lines)
+        assertTrue(now.text.take(60), now.text.startsWith("\u001b[?1049h\u001b[?1000h\u001b[?1006h\u001b[?1007l"))
+        m.stop(first.job); Unit
+    }
+
     @Test fun whatThePhoneEndsIsSaid() = runBlocking {
         val o = sh("sh -c 'kill -9 $$'")
         assertEquals(137, o.done?.exit)

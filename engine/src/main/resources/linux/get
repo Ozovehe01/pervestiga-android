@@ -69,7 +69,10 @@ if [ "${1:-}" = --setup ]; then
   mkdir -p "$2"
   # A copy that may be run: this file may have been put here as plain text, and nothing finds a command in that.
   cp -f "$me" "$2/.get" && chmod 755 "$2/.get" || exit 1
-  for n in $NAMES open xdg-open sensible-browser www-browser x-www-browser; do ln -sf .get "$2/$n"; done
+  for n in $NAMES; do ln -sf .get "$2/$n"; done
+  # What opens a page comes before any other of its name: the others look for a screen on this machine (pv_shell.sh).
+  mkdir -p "$2/.open"
+  for n in open xdg-open sensible-browser www-browser x-www-browser; do ln -sf ../.get "$2/.open/$n"; done
   exit 0
 fi
 

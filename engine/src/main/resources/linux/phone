@@ -1,7 +1,7 @@
 #!/bin/bash
 # The phone itself, from its own Linux: asks the app (engine/PhoneBridge.kt), which answers on this run's own port.
 name=${0##*/}
-case "$name" in xdg-open|open|sensible-browser|www-browser) set -- open "$@" ;; esac
+case "$name" in open|xdg-open|*-browser) set -- open "$@" ;; esac
 if [ -z "${PV_PHONE:-}" ]; then
   if [ "${1:-}" = open ]; then echo "Open this on the phone: ${*:2}"; exit 0; fi
   echo "phone works in the terminal you type in yourself." >&2; exit 1
@@ -38,6 +38,20 @@ reach() {
   mkdir -p "${at%/*}"; echo "$port" > "$at"; to=127.0.0.1:$port
 }
 on() { adb -s "$to" "$@"; }
+# Android 12 and later end an app's programs once there are 32 across the phone. Said to it over adb, it doesn't.
+many=/root/.android/pervestiga-many
+free() {
+  local v; v=$(on shell getprop ro.build.version.sdk | tr -d '\r')
+  [ "${v:-0}" -ge 31 ] && [ ! -e "$many" ] || return 0
+  if [ "$v" = 31 ]; then on shell device_config put activity_manager max_phantom_processes 2147483647
+  else on shell settings put global settings_enable_monitor_phantom_procs false; fi >/dev/null 2>&1 || return 0
+  : > "$many"; echo "Android's limit of 32 programs at once is lifted too."
+}
+bound() {
+  [ -e "$many" ] || return 0
+  if [ "$(on shell getprop ro.build.version.sdk | tr -d '\r')" = 31 ]; then on shell device_config delete activity_manager max_phantom_processes
+  else on shell settings delete global settings_enable_monitor_phantom_procs; fi >/dev/null 2>&1 && rm -f "$many"
+}
 # What is on the screen, a line for each thing that says something or can be tapped: its middle, what it is, its words.
 seen() {
   local n
@@ -79,17 +93,17 @@ case "${1:-help}" in
   control)
     adb version >/dev/null || exit 1
     if [ "${2:-}" = off ]; then
-      reach 2>/dev/null && on shell settings put global adb_wifi_enabled 0
+      if reach 2>/dev/null; then bound; on shell settings put global adb_wifi_enabled 0; fi
       rm -f "$at"; echo "Off: the terminal and the Assistant can't use the screen any more."; exit 0
     fi
-    if reach 2>/dev/null; then echo "On. phone help shows what it can do; phone control off ends it."; exit 0; fi
+    if reach 2>/dev/null; then echo "On. phone help shows what it can do; phone control off ends it."; free; exit 0; fi
     echo "On the page that opens: turn on Wireless debugging, tap Pair device with pairing code, then type the code in Pervestiga's notification."
     said=$(app pairing) || { echo "$said"; exit 1; }
     read -r port code <<< "$said"
     adb pair "127.0.0.1:$port" "$code" 2>&1 | grep -v "^$"
     for n in 1 2 3; do reach && break; sleep 1; done
     [ -n "${to:-}" ] || exit 1
-    echo "On. phone help shows what it can do; phone control off ends it."
+    echo "On. phone help shows what it can do; phone control off ends it."; free
     ;;
   screen) reach && seen ;;
   shot) reach && on exec-out screencap -p > "${2:-screen.png}" && echo "Saved as ${2:-screen.png}" ;;
