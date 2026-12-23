@@ -2,7 +2,10 @@
 # there first, and kept again at the end. The phone's Linux and the cloud machine both use it.
 # $PV_HOME/{cwd,env}: what is kept. $PV_RUN/{command,size}: the command, and the terminal's size when it has one.
 shopt -s expand_aliases
+pv_py=${VIRTUAL_ENV:-}/bin pv_npm=${NPM_CONFIG_PREFIX:-}/bin
 [ -f "$PV_HOME/env" ] && . "$PV_HOME/env" 2>/dev/null
+# A shell from before npm's programs came first keeps the old order.
+PATH=${PATH/"$pv_py:$pv_npm"/"$pv_npm:$pv_py"}
 # The user's own settings, read again when they change (an installer that adds itself there, say).
 pv_rc=$(stat -c %Y ~/.bashrc 2>/dev/null)
 if [ -n "$pv_rc" ] && [ "${PERVESTIGA_RC:-}" != "$pv_rc" ]; then PERVESTIGA_RC=$pv_rc; PS1='$ '; . ~/.bashrc >/dev/null 2>&1; fi
@@ -35,7 +38,13 @@ pv_etc=${PV_ETC:-/etc}
 if [ -t 0 ] && [ -w "$pv_etc" ] && { [ ! -e "$pv_etc/codex/config.toml" ] || [[ $(<"$pv_etc/codex/config.toml") == "# Kept by Pervestiga."* && $(<"$pv_etc/codex/config.toml") != "$pv_codex" ]]; }; then
   mkdir -p "$pv_etc/codex" && printf '%s\n' "$pv_codex" > "$pv_etc/codex/config.toml"
 fi 2>/dev/null
-command_not_found_handle() { echo "$1: command not found. To look for it: apt search $1" >&2; return 127; }
+command_not_found_handle() {
+  # A phone's keyboard writes the first letter large.
+  local pv_l=${1,,}
+  if [ "$pv_l" != "$1" ] && type -P "$pv_l" >/dev/null; then shift; exec "$pv_l" "$@"; fi
+  if [ "$pv_l" != "$1" ] && type -t "$pv_l" >/dev/null; then echo "$1: command not found. It is written $pv_l" >&2; return 127; fi
+  echo "$1: command not found. To look for it: apt search $1" >&2; return 127
+}
 pv_keep() {
   pwd > "$PV_HOME/cwd.$$" && mv "$PV_HOME/cwd.$$" "$PV_HOME/cwd"
   {
