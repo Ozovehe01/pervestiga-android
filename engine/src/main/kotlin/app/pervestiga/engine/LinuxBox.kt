@@ -73,7 +73,7 @@ class LinuxBox(
         File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
         // What the user keeps in their home there (sign-ins, settings, keys) outlives a new system; what was built for the old one doesn't.
         val before = File(root, "root")
-        if (before.isDirectory) for (f in before.listFiles().orEmpty()) if (f.name !in setOf(".cache", ".local", ".npm", ".cargo", ".rustup")) {
+        if (before.isDirectory) for (f in before.listFiles().orEmpty()) if (f.name !in BUILT) {
             val to = File(fresh, "root/${f.name}")
             to.deleteRecursivelyNoFollow()
             f.renameTo(to)
@@ -81,6 +81,25 @@ class LinuxBox(
         root.deleteRecursivelyNoFollow()
         check(fresh.renameTo(root)) { "Couldn't set up Linux on this phone" }
         made.writeText(version)
+    }
+
+    /**
+     * A note's own home folder ([at], given to [run] as /root), so a sign-in made in one note is not in the
+     * others; what is installed with apt, pip and npm is still shared. The notes had one between them before:
+     * the first to run something keeps it.
+     */
+    @Synchronized
+    fun homeAt(at: File): File {
+        prepare()
+        val madeFor = File("${at.path}.made")
+        if (!at.isDirectory) {
+            at.parentFile?.mkdirs()
+            val shared = File(root, "root")
+            if (shared.list().orEmpty().any { it !in setOf(".bashrc", ".profile", ".wget-hsts") } && shared.renameTo(at)) shared.mkdirs() else at.mkdirs()
+            for (name in listOf(".bashrc", ".profile")) if (!File(at, name).exists()) runCatching { File(root, "usr/share/base-files/dot$name").copyTo(File(at, name)) }
+        } else if (madeFor.takeIf { it.isFile }?.readText() != version) for (name in BUILT) File(at, name).deleteRecursivelyNoFollow()
+        madeFor.writeText(version)
+        return at
     }
 
     /** A new machine: everything installed in it goes; workspaces aren't in it. */
@@ -251,6 +270,8 @@ class LinuxBox(
         private const val SIGKILL = 9
         /** Raise when what [prepare] writes changes, so phones set the machine up again. */
         private const val LAYOUT = 2
+        /** In a home folder, what was built for the system it is in. */
+        private val BUILT = setOf(".cache", ".local", ".npm", ".cargo", ".rustup")
         private val BASE_ENV = linkedMapOf(
             "HOME" to "/root", "USER" to "root", "SHELL" to "/bin/bash", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin:$TOOLS",
             "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat",

@@ -102,6 +102,16 @@ class PhoneMachineTest {
         assertEquals(listOf("false say|two\nlines|it's 5", "false read|here.txt", "false read|/sdcard/a.txt", "false open|https://example.com", "false no"), asked)
     }
 
+    @Test fun aSignInIsInTheNoteItWasMadeIn() {
+        File(box.root, "root/.codex").mkdirs(); File(box.root, "root/.codex/auth").writeText("from before\n") // when the notes shared one
+        val one = machine("one"); val two = machine("two")
+        assertEquals("from before\n", sh("cat ~/.codex/auth; mkdir -p ~/.config/gh; echo ada > ~/.config/gh/hosts.yml", one).text)
+        assertEquals("none\n.bashrc\n", sh("cat ~/.codex/auth ~/.config/gh/hosts.yml 2>/dev/null || echo none; ls -A ~ | head -1", two).text)
+        assertTrue("ada" in runBlocking { one.read("~/.config/gh/hosts.yml") }.text)
+        // The same one when the app is opened again.
+        assertEquals("ada\n", sh("cat ~/.config/gh/hosts.yml", machine("one")).text)
+    }
+
     @Test fun whatTheUserRunsHasTheirOwnSignInAndCodexTheInternet() = runBlocking {
         suspend fun end(command: String, gpuOk: Boolean?): String { var r = m.run(command, 10.0, tty = app.pervestiga.core.Tty(80, 24), gpuOk = gpuOk); while (r.done == null) r = m.poll(r.job, 0, 10.0); return r.text.trim() }
         assertTrue("name = Ada" in end("cat \"\$GIT_CONFIG_SYSTEM\"", null))

@@ -54,7 +54,7 @@ class PhoneHome(
 /**
  * The phone's own machine for one note (core Machine.kt), answering as the cloud's does (the web's
  * pv_machine.py): lasting shells in the Linux inside the app, one for each of its terminals (the first is
- * the Assistant's too). The note's folder is /work, and each
+ * the Assistant's too). The note's folder is /work, its home folder (sign-ins, settings) is its own, and each
  * folder the user connected is in it under its own name, as a working copy: what is new in the user's
  * folder is there before a command runs, and what the command changed is saved to it afterwards, each
  * original kept first. Something changed on both sides is never written over; it is said.
@@ -91,6 +91,7 @@ class PhoneMachine(
     }
 
     private val work = Workspace(File(dir, "work"))
+    private val own = File(dir, "home")
     private val jobsDir = File(dir, "jobs").apply { deleteRecursively(); mkdirs() } // their programs ended with the app
     private val pastFile = File(dir, "terminal.json")
     @Volatile private var past = runCatching { json.decodeFromString(Past.serializer(), pastFile.readText()).jobs }.getOrDefault(emptyList())
@@ -164,7 +165,7 @@ class PhoneMachine(
             try {
                 val end = box.run(
                     t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
-                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), input = t.keys, tty = t.tty, onOutput = { t.put(it) },
+                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), input = t.keys, tty = t.tty, onOutput = { t.put(it) },
                 )
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
@@ -303,7 +304,7 @@ class PhoneMachine(
         settle(tab)
         val at = shell(tab)
         val said = StringBuilder()
-        val end = box.run(COMPLETE, work.files, at.cwd, 6_000, ENV + mapOf("PV_LINE" to line), at.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), onOutput = { said.append(it) })
+        val end = box.run(COMPLETE, work.files, at.cwd, 6_000, ENV + mapOf("PV_LINE" to line), at.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), onOutput = { said.append(it) })
         if (end.timedOut) return@withContext Completion()
         said.split("\n").let { Completion(it[0], it.drop(1).filter(String::isNotEmpty)) }
     }
@@ -338,6 +339,7 @@ class PhoneMachine(
         fun host(p: String): File {
             homes.firstOrNull { p == "${LinuxBox.WORK}/${it.name}" || p.startsWith("${LinuxBox.WORK}/${it.name}/") }?.let { return File(it.workspace.files, p.removePrefix("${LinuxBox.WORK}/${it.name}")) }
             more().entries.firstOrNull { (at, _) -> p == at || p.startsWith("$at/") }?.let { (at, f) -> return File(f, p.removePrefix(at)) }
+            if (p == "/root" || p.startsWith("/root/")) return File(own, p.removePrefix("/root"))
             return if (p == LinuxBox.WORK || p.startsWith("${LinuxBox.WORK}/")) File(work.files, p.removePrefix(LinuxBox.WORK)) else File(box.root, p)
         }
         var at = ""
