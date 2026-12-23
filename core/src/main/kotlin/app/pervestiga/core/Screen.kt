@@ -25,7 +25,9 @@ private fun cells(cp: Int): Int = when {
     else -> 1
 }
 
-class Screen(val columns: Int = 80, val lines: Int = 24) {
+class Screen(columns: Int = 80, lines: Int = 24) {
+    var columns = columns; private set
+    var lines = lines; private set
     /** [on]: goes on in the next row, broken only for lack of width. */
     private class Row(var ch: Array<String>, var st: Array<TextLook>, var on: Boolean = false)
     private class Kept(val x: Int, val y: Int, val look: TextLook)
@@ -322,6 +324,65 @@ class Screen(val columns: Int = 80, val lines: Int = 24) {
         }
         close()
         return out
+    }
+
+    /** The terminal is another size now (a phone turned, the keyboard): lines are broken anew, and the cursor stays by its letter. */
+    fun resize(columns: Int, lines: Int) {
+        if (columns == this.columns && lines == this.lines) return
+        val old = this.columns
+        val drawn = if (main != null) rows else null
+        val under = main ?: Main(rows, x, y)
+        val at = under.x + if (main == null && full) 1 else 0
+        var last = under.rows.size - 1
+        while (last > under.y && under.rows[last].let { r -> r.ch.indices.all { r.ch[it] == " " && r.st[it] == PLAIN } }) last--
+        val all = past + under.rows.subList(0, last + 1)
+        val row = past.size + under.y
+        this.columns = columns
+        this.lines = lines
+        val style = look
+        look = PLAIN
+        val made = mutableListOf<Row>()
+        var cx = 0
+        var cy = 0
+        var i = 0
+        while (i < all.size) {
+            val from = i
+            while (all[i].on && i + 1 < all.size) i++
+            val ch = all.subList(from, i + 1).flatMap { it.ch.asList() }
+            val st = all.subList(from, i + 1).flatMap { it.st.asList() }
+            val caret = if (row in from..i) (row - from) * old + at else -1
+            var end = ch.size
+            while (end > maxOf(caret, 0) && ch[end - 1] == " " && st[end - 1] == PLAIN) end--
+            var k = 0
+            do {
+                var to = minOf(k + columns, end)
+                if (to < end && ch[to] == "" && to > k + 1) to-- // a wide letter goes whole to the next line
+                val r = blank()
+                for (j in k until to) { r.ch[j - k] = ch[j]; r.st[j - k] = st[j] }
+                r.on = to < end
+                if (caret >= k && (caret < to || to == end)) { cx = minOf(caret - k, columns - 1); cy = made.size }
+                made += r
+                k = to
+            } while (k < end)
+            i++
+        }
+        val first = maxOf(0, minOf(made.size - lines, cy))
+        past = ArrayDeque(made.subList(0, first))
+        val now = made.subList(first, minOf(made.size, first + lines)).toMutableList()
+        while (now.size < lines) now += blank()
+        if (drawn != null) {
+            // The program draws its own screen again as soon as it hears of the new size.
+            main = Main(now, cx, cy - first)
+            rows = drawn.take(lines).mapTo(mutableListOf()) { r -> blank().also { n -> for (j in 0 until minOf(old, columns)) { n.ch[j] = r.ch[j]; n.st[j] = r.st[j] } } }
+            while (rows.size < lines) rows += blank()
+            go(x, y)
+        } else {
+            rows = now
+            go(cx, cy - first)
+        }
+        top = 0
+        bottom = lines - 1
+        look = style
     }
 
     /** Every line there is to see, earlier ones first; [caret]: with the cursor drawn, for a program that waits. */

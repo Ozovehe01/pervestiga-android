@@ -1,6 +1,7 @@
 package app.pervestiga.engine
 
 import app.pervestiga.core.ChangeKind
+import app.pervestiga.core.Completion
 import app.pervestiga.core.FileChange
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.HomeFolder
@@ -233,7 +234,7 @@ class PhoneMachine(
             // In a terminal someone is watching: at once.
             val news = t.size > from && if (t.tty != null) quiet > 0.03 else waited() > 1.5 && (quiet > 0.15 || waited() > 3)
             if (t.end != null || t.size - from >= CHUNK || waited() >= wait.coerceIn(0.0, 50.0) || news) break
-            delay(if (t.tty != null) 15 else 40)
+            delay(if (t.tty == null) 40 else if (quiet < 3) 15 else 60)
         }
         val end = t.end
         val size = t.size
@@ -268,6 +269,15 @@ class PhoneMachine(
     override suspend fun jobs(): TerminalNow = withContext(Dispatchers.IO) {
         settle()
         TerminalNow((past + tasks.values.map(::shown)).takeLast(SHOWN_JOBS), shell.cwd)
+    }
+
+    override suspend fun complete(line: String): Completion = withContext(Dispatchers.IO) {
+        if (!box.available || !box.ready) return@withContext Completion()
+        settle()
+        val said = StringBuilder()
+        val end = box.run(COMPLETE, work.files, shell.cwd, 6_000, ENV + mapOf("PV_LINE" to line), shell.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), onOutput = { said.append(it) })
+        if (end.timedOut) return@withContext Completion()
+        said.split("\n").let { Completion(it[0], it.drop(1).filter(String::isNotEmpty)) }
     }
 
     private fun keep(s: Shell) { shell = s; put(shellFile, json.encodeToString(Shell.serializer(), s)) }
@@ -427,6 +437,8 @@ class PhoneMachine(
         /** Android ends an app's programs when they are many (32 across the phone, from Android 12) or take much memory; it doesn't say so itself. */
 private const val ENDED_BY_PHONE = "\nThis was ended from outside. On a phone that is nearly always Android, when a command starts many programs at once or needs more memory than there is. Run it in the cloud, or in smaller parts.\n"
 
+/** What Tab offers (the web's pv_complete.sh). */
+private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }
 private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1", "PYTHONDONTWRITEBYTECODE" to "1", "CI" to "1")
 
         private fun put(f: File, text: String) {

@@ -169,6 +169,9 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     val formatBar = remember { FormatBarController() }
     var sheetFor by remember { mutableStateOf<MarkdownBlockState?>(null) }
     var assistant by remember { mutableStateOf(false) }
+    /** The terminal is open under the cells. */
+    var terminal by androidx.compose.runtime.saveable.rememberSaveable(note.id) { mutableStateOf(false) }
+    val terminalAt = remember(note.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     var preview by remember { mutableStateOf(false) }
     var projectId by remember(note.id) { mutableStateOf(note.projectId) }
     var parentId by remember(note.id) { mutableStateOf(note.parentId) }
@@ -315,7 +318,10 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
 
     CompositionLocalProvider(LocalCodeKeys provides keys, LocalFormatBar provides formatBar) {
         var assistantHeight by remember { mutableStateOf(0.dp) }
-        Box(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val room = maxHeight
+            Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
             // Room at the end for the Assistant's panel while it's open, so nothing stays hidden under it.
             PageColumn(Modifier.fillMaxSize().verticalScroll(rememberRestoredScrollState(note.id)).padding(bottom = 96.dp + if (assistant) assistantHeight else 0.dp)) {
                 var isShared by remember(note.id) { mutableStateOf(false) }
@@ -467,6 +473,11 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         TextBtn("Add code", { scope.launch { runCatching { Backend.createEmptyCell(note.id, count) }.onFailure { uploadError = Accounts.message(it, "upload") } } })
+                        TextBtn("Terminal", {
+                            terminal = !terminal
+                            // What it opened under stays in view above it.
+                            if (terminal) scope.launch { kotlinx.coroutines.delay(80); terminalAt.bringIntoView() }
+                        }, Modifier.bringIntoViewRequester(terminalAt))
                         TextBtn("Upload file", upload)
                     }
                     ErrorLine(uploadError, onDismiss = { uploadError = null })
@@ -556,6 +567,9 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                 } else if (!assistant) {
                     AgentBar(agent, onOpen = { assistant = true })
                 }
+            }
+            }
+            if (terminal && !assistant) TerminalDock({ agent.note.machines }, agent.working, room, { title }, onClose = { terminal = false })
             }
             sheetFor?.let { b ->
                 FormatSheet(

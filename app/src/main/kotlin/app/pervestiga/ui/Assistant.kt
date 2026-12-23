@@ -206,11 +206,8 @@ fun AssistantSheet(
     LaunchedEffect(size) { onHeight((screenDp * size).dp) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    /** The conversation, or the terminal in the user's folder: only where the phone itself runs commands. */
-    var terminal by androidx.compose.runtime.saveable.rememberSaveable(noteId) { mutableStateOf(false) }
     val place by app.pervestiga.data.WorkPlace.current.collectAsState()
     val linux = remember { app.pervestiga.run.PhoneMachines.available(context) }
-    val phone = remember(place) { if (linux) agent.note.machines.phone else null }
     /** The GitHub part is open, above the composer. */
     var github by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
@@ -238,10 +235,7 @@ fun AssistantSheet(
                 Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onDismiss).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                     BjIcon(Icons.X, tint = t.muted)
                 }
-                Box(Modifier.weight(1f)) {
-                    if (phone != null) Segmented(listOf(false to "Assistant", true to "Terminal"), terminal, { terminal = it }, name = { "Show: $it" })
-                    else Text("Assistant", style = Type.body, color = t.fg)
-                }
+                Text("Assistant", Modifier.weight(1f), style = Type.body, color = t.fg)
                 val hasHistory = history.turns.isNotEmpty() || history.summary.isNotEmpty()
                 run {
                     Box {
@@ -265,7 +259,7 @@ fun AssistantSheet(
                             }
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("GitHub", style = Type.sm, color = t.fg) },
-                                onClick = { menuOpen = false; terminal = false; github = true },
+                                onClick = { menuOpen = false; github = true },
                             )
                             if (onOpenMemory != null) {
                                 androidx.compose.material3.DropdownMenuItem(
@@ -283,8 +277,7 @@ fun AssistantSheet(
                     }
                 }
             }
-            if (terminal && phone != null) Terminal(phone, agent.working) { agent.note.read().first }
-            else Ask(history, language, onInsertCode, agent, github) { github = false }
+            Ask(history, language, onInsertCode, agent, github) { github = false }
             Gap(8.dp)
         }
     }

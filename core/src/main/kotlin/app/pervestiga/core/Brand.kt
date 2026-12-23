@@ -36,6 +36,8 @@ data class Palette(
     val raise: String,
     /** The sidebar / app chrome: a step below the work, so the note leads. */
     val shell: String,
+    /** A terminal's sixteen colours. */
+    val terminal: List<String>,
 )
 
 /** The web's depth tokens that are CSS shadows and translucent light, drawn natively on Android (no colour of their own here). */
@@ -46,6 +48,7 @@ val DARK = Palette(
     ok = "#5cc48c", fail = "#ea7466", run = "#8fc1ff",
     hlKeyword = "#dfe5e8", hlString = "#9fb4c4", hlNumber = "#c3ccd1", hlComment = "#828d94", hlType = "#b2bdc3",
     raise = "#12161a", shell = "#080a0b",
+    terminal = listOf("#3a444a", "#ea7466", "#5cc48c", "#d8b566", "#8fc1ff", "#c9a3dc", "#7fc9d2", "#c9d1d5", "#828d94", "#ff9384", "#7fdba8", "#ecd08a", "#b3d5ff", "#dcbfea", "#a3dfe6", "#f3f6f7"),
 )
 
 val LIGHT = Palette(
@@ -53,6 +56,7 @@ val LIGHT = Palette(
     ok = "#176a40", fail = "#a5372a", run = "#1757b0",
     hlKeyword = "#0b0d0f", hlString = "#3a5468", hlNumber = "#333c42", hlComment = "#545f66", hlType = "#2c353a",
     raise = "#f7f9fa", shell = "#e3e9ec",
+    terminal = listOf("#2b3338", "#a5372a", "#176a40", "#76540a", "#1757b0", "#7a3f96", "#17626d", "#545f66", "#545f66", "#a5372a", "#176a40", "#76540a", "#1757b0", "#7a3f96", "#17626d", "#0b0d0f"),
 )
 
 // ------------------------------------------------------------------ contrast (WCAG 2.x)

@@ -1,0 +1,306 @@
+package app.pervestiga.core
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+
+// The note's terminal: the commands of its lasting shell (the user's and the Assistant's), each with its
+// screen, and what is typed to the ones still going. The web's lib/run/terminal.ts is the same; what it
+// shows: ui/Terminal.kt.
+
+class Ran internal constructor(
+    val key: Int,
+    /** Its number on the machine; null until it has started. */
+    job: String?,
+    val command: String,
+    val screen: Screen,
+    /** Read up to here, in bytes. */
+    at: Long = 0,
+    /** Earlier output is not here any more. */
+    val cut: Boolean = false,
+    /** It runs in a terminal, so it can be typed to. */
+    val open: Boolean = true,
+    done: JobEnd? = null,
+) {
+    var job = job; internal set
+    var at = at; internal set
+    var done = done; internal set
+    /** It never started, or can't be followed: why. */
+    var problem: String? = null; internal set
+    /** Still going, or about to. */
+    val going get() = done == null && problem == null
+}
+
+/** Everything here is called on one thread, [scope]'s; what runs goes on when the scope ends. [words]: an error as it is said. */
+class Terminal(private val machine: Machine, private val scope: CoroutineScope, size: Tty = Tty(80, 24), private val words: (Throwable) -> String = { it.message ?: "The machine didn’t answer." }) {
+    var blocks: List<Ran> = emptyList(); private set
+    var cwd = ""; private set
+    /** The program being typed to; null: the next line is a new command. */
+    var live: Ran? = null; private set
+    private val changes = MutableStateFlow(0)
+    /** Goes up with every change, for whoever draws it. */
+    val version: StateFlow<Int> = changes
+    private var size = size
+    private var next = 1
+    /** Commands start one after another, as in any shell. */
+    private var line: Job? = null
+    private var freed: CompletableDeferred<Unit>? = null
+    private val keys = HashMap<String, StringBuilder>()
+    private val sending = HashSet<String>()
+    private val following = HashMap<Ran, Job>()
+    private var starting = 0
+    private var settling: Job? = null
+
+    private fun changed() { changes.value++ }
+
+    /** The shell as it stands on the machine: what ran before, or was run by the Assistant, shows too. */
+    suspend fun look() {
+        val now = machine.jobs()
+        if (now.cwd.isNotEmpty()) cwd = now.cwd
+        val all = blocks.toMutableList()
+        var after = 0
+        for (j in now.jobs) {
+            val known = all.indexOfFirst { it.job == j.job && it.command == j.command }
+            if (known >= 0) {
+                after = known + 1
+                if (all[known].going) follow(all[known])
+                continue
+            }
+            if (starting > 0) continue // one of these is the command just given
+            val b = Ran(next++, j.job, j.command, screenOf(j.text, j.columns, j.lines), j.size, j.cut, j.columns != null, j.done)
+            b.screen.replies = ""
+            all.add(after++, b)
+            if (b.going) {
+                if (b.open && live == null) live = b
+                follow(b)
+            }
+        }
+        blocks = all
+        changed()
+    }
+
+    /** A command of the user's: after the one before it, unless that one was left running. */
+    fun run(command: String): Ran {
+        val b = Ran(next++, null, command, Screen(size.columns, size.lines))
+        blocks = blocks + b
+        val before = line
+        line = scope.launch { before?.join(); start(b) }
+        changed()
+        return b
+    }
+
+    private suspend fun start(b: Ran) {
+        if (b.problem != null) return // taken back while it waited
+        starting++
+        try {
+            b.screen.resize(size.columns, size.lines)
+            val r = machine.run(b.command, wait = 1.0, limit = MachineLimits.TERMINAL_S, tty = size)
+            b.job = r.job
+            blocks = blocks.filter { it === b || it.job != b.job || it.command != b.command }
+            take(b, r)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            b.problem = words(e)
+        } finally { starting-- }
+        changed()
+        if (!b.going) return
+        live = b
+        changed()
+        val left = CompletableDeferred<Unit>().also { freed = it }
+        val end = follow(b)
+        select { left.onAwait {}; end.onJoin {} }
+        freed = null
+    }
+
+    private fun take(b: Ran, r: ShellOutput) {
+        b.screen.feed(r.text)
+        b.at = r.at
+        b.done = r.done
+        val back = b.screen.replies
+        b.screen.replies = ""
+        if (r.done == null) send(b, back)
+        else {
+            if (r.cwd.isNotEmpty()) cwd = r.cwd
+            if (live === b) live = null
+        }
+    }
+
+    private fun follow(b: Ran): Job = following[b]?.takeIf { it.isActive } ?: scope.launch {
+        var missed = 0
+        while (b.going) {
+            try {
+                take(b, machine.poll(b.job!!, b.at, 25.0))
+                missed = 0
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (++missed > 4 || e is FriendlyException) {
+                    b.problem = words(e)
+                    if (live === b) live = null
+                } else delay(missed * 800L)
+            }
+            changed()
+        }
+        following.remove(b)
+    }.also { if (it.isActive) following[b] = it }
+
+    /**
+     * A sign-in in the browser that ended on this computer's own address (http://localhost:…), which only a
+     * program here can hear: the address, pasted, is passed on to it.
+     */
+    fun handBack(address: String) {
+        scope.launch {
+            try { machine.run("curl -sS -o /dev/null -- '${address.trim().replace("'", "%27")}'", wait = 10.0, limit = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        }
+    }
+
+    /** Typed to the program that is being typed to, exactly as given. */
+    fun type(text: String) { live?.let { send(it, text) } }
+
+    /** Text put in at once: marked as pasted when the program asks for that. */
+    fun paste(text: String) {
+        val t = text.replace("\r\n", "\r").replace('\n', '\r')
+        type(if (live?.screen?.marksPaste == true) "\u001b[200~$t\u001b[201~" else t)
+    }
+
+    /** In order, whatever is typed while the last of it is still on its way going together. */
+    private fun send(b: Ran, text: String) {
+        val job = b.job ?: return
+        if (text.isEmpty()) return
+        keys.getOrPut(job) { StringBuilder() }.append(text)
+        if (!sending.add(job)) return
+        scope.launch {
+            try {
+                while (true) {
+                    val t = keys.remove(job)?.toString() ?: break
+                    try { machine.type(job, t) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+            } finally { sending.remove(job) }
+        }
+    }
+
+    /** The window is another size now: what runs in it is told, once it settles. */
+    fun resize(columns: Int, lines: Int) {
+        if (columns == size.columns && lines == size.lines) return
+        size = Tty(columns, lines)
+        settling?.cancel()
+        settling = scope.launch {
+            delay(250)
+            for (b in blocks) {
+                val job = b.job ?: continue
+                if (!b.open || !b.going) continue
+                b.screen.resize(columns, lines)
+                launch { try { machine.type(job, "\u001b[8;$lines;${columns}t") } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+            }
+            changed()
+        }
+    }
+
+    /** The program goes on by itself, and the next line is a new command. */
+    fun leave() {
+        live = null
+        freed?.complete(Unit)
+        changed()
+    }
+
+    /** Back to a program that was left running. */
+    fun returnTo(b: Ran) {
+        if (b.going && b.open && b.job != null) live = b
+        changed()
+    }
+
+    fun stop(b: Ran) {
+        val job = b.job
+        if (job == null) {
+            // Not started yet: it never is.
+            b.problem = ""
+            return changed()
+        }
+        scope.launch {
+            try { machine.stop(job) } catch (e: CancellationException) { throw e } catch (e: Exception) { b.problem = words(e) }
+            changed()
+        }
+    }
+
+    /** What ended is put away, as `clear` does. */
+    fun clear() {
+        blocks = blocks.filter { it.going }
+        changed()
+    }
+
+    /** The commands given here, the latest first, each once. */
+    fun history(): List<String> = blocks.filter { it.open }.map { it.command }.reversed().distinct()
+
+    /** Tab: the line with what could only follow filled in, and the choices when there are several. */
+    suspend fun complete(line: String): Pair<String, List<String>> = machine.complete(line).let { completed(line, it.word, it.options) }
+}
+
+internal fun completed(line: String, word: String, options: List<String>): Pair<String, List<String>> {
+    if (options.isEmpty() || !line.endsWith(word)) return line to emptyList()
+    val same = options.reduce { a, b -> a.commonPrefixWith(b) }
+    val one = options.size == 1
+    return line.dropLast(word.length) + (if (same.length >= word.length) same else word) + (if (one && !same.endsWith("/")) " " else "") to if (one) emptyList() else options
+}
+
+private val ARROWS = mapOf("ArrowUp" to "A", "ArrowDown" to "B", "ArrowRight" to "C", "ArrowLeft" to "D", "Home" to "H", "End" to "F")
+private val NAMED = mapOf(
+    "Enter" to "\r", "Tab" to "\t", "Escape" to "\u001b", "Backspace" to "\u007f", "Delete" to "\u001b[3~", "Insert" to "\u001b[2~", "PageUp" to "\u001b[5~", "PageDown" to "\u001b[6~",
+    "F1" to "\u001bOP", "F2" to "\u001bOQ", "F3" to "\u001bOR", "F4" to "\u001bOS", "F5" to "\u001b[15~", "F6" to "\u001b[17~", "F7" to "\u001b[18~", "F8" to "\u001b[19~", "F9" to "\u001b[20~", "F10" to "\u001b[21~", "F11" to "\u001b[23~", "F12" to "\u001b[24~",
+)
+
+/** A key pressed: the character it writes, or its name (the web's KeyboardEvent.key). */
+data class KeyPress(val key: String, val ctrl: Boolean = false, val alt: Boolean = false, val shift: Boolean = false)
+
+/** What a key press sends to a program in a terminal; null when it is only text. */
+fun keyBytes(k: KeyPress, app: Boolean = false): String? {
+    ARROWS[k.key]?.let { a ->
+        val held = 1 + (if (k.shift) 1 else 0) + (if (k.alt) 2 else 0) + (if (k.ctrl) 4 else 0)
+        return if (held > 1) "\u001b[1;$held$a" else "\u001b" + (if (app) "O" else "[") + a
+    }
+    NAMED[k.key]?.let { n -> return (if (k.alt) "\u001b" else "") + if (k.key == "Tab" && k.shift) "\u001b[Z" else n }
+    if (k.key.length != 1) return null
+    if (k.ctrl) {
+        val c = k.key.uppercase()[0]
+        return if (k.key == " " || k.key == "@") "\u0000" else if (c in '@'..'_') (c.code and 31).toChar().toString() else null
+    }
+    return if (k.alt) "\u001b${k.key}" else null
+}
+
+private val SECRET = Regex("(?:pass(?:word|phrase|code)|token|secret|api key|pin)[^\\n:?]*[:?]\\s*$", RegexOption.IGNORE_CASE)
+/** The program asks for something that shouldn't show while it is typed. */
+fun asksSecret(b: Ran?) = b != null && SECRET.containsMatchIn(b.screen.text().takeLast(300))
+
+private val BACK = Regex("https?://(?:localhost|127\\.0\\.0\\.1|\\[::1]):\\d+/\\S*[?&]\\S*")
+private val ASKS_BACK = Regex("https://[^\\s]*(?:localhost|127\\.0\\.0\\.1)(?::|%3A)\\d+", RegexOption.IGNORE_CASE)
+/** The address a sign-in in the browser ended on, meant for a program on the machine. */
+fun isHandBack(text: String) = BACK.matches(text.trim())
+/** The program waits for a sign-in that will end on such an address. */
+fun awaitsHandBack(b: Ran?) = b != null && b.going && ASKS_BACK.containsMatchIn(b.screen.text().takeLast(3_000).replace("\n", ""))
+
+/** A folder as said in few words: the note's own is nothing, then a folder in it, or its path. */
+fun folderName(cwd: String): String = shortFolder(cwd).replace(Regex("^/lab/env/[^/]+/home"), "home").replace(Regex("^/root(?=/|$)"), "home")
+
+private val HERE = Regex("<<-?\\s*(['\"]?)([A-Za-z_]\\w*)\\1")
+/** The command goes on in another line: an open quote, a line that ends in \ or |, a here-document without its end. */
+fun unfinished(command: String): Boolean {
+    var quote = ' '
+    val plain = StringBuilder()
+    var i = 0
+    while (i < command.length) {
+        val c = command[i]
+        if (c == '\\' && quote != '\'') {
+            if (i + 1 == command.length) return true
+            i++
+            plain.append('x')
+        } else if (quote != ' ') { if (c == quote) quote = ' ' }
+        else if (c == '\'' || c == '"') quote = c
+        else if (c == '#' && (plain.isEmpty() || plain.last().isWhitespace())) { while (i + 1 < command.length && command[i + 1] != '\n') i++ }
+        else plain.append(c)
+        i++
+    }
+    HERE.find(command)?.let { return !Regex("\\n\\s*${it.groupValues[2]}\\s*(\\n|$)").containsMatchIn(command) }
+    return quote != ' ' || Regex("(\\||&&)\\s*$").containsMatchIn(plain)
+}

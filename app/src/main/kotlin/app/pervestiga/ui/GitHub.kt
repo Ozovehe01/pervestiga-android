@@ -162,19 +162,30 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
             }
             if (!known && doing == null) Text("The Assistant can save there from then on.", style = Type.xs, color = t.faint)
         }
-        problem?.let { Notice(it, onDismiss = { problem = null }) }
+        problem?.let { Notice(it, onDismiss = { problem = null }); if ("Choose repositories" in it) ChooseRepositories(status?.choose) }
     }
+}
+
+/** GitHub's own page, to add or take away repositories Pervestiga may open. */
+@Composable
+private fun ChooseRepositories(page: String?) {
+    val uri = LocalUriHandler.current
+    if (page != null) TextBtn("Choose repositories on GitHub", { uri.openUri(page) }, underline = true)
 }
 
 /** The user's repositories, to work on one here. */
 @Composable
-private fun OpenRepository(machine: Machine, phone: Boolean, onOpened: (String) -> Unit) {
+private fun OpenRepository(machine: Machine, phone: Boolean, choose: String?, onOpened: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var repos by remember { mutableStateOf<List<String>?>(null) }
     var q by remember { mutableStateOf("") }
     var doing by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { repos = try { GitHub.repos() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load"); emptyList() } }
+    // Read again on coming back from picking them on GitHub.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val read = scope.launch { repos = try { GitHub.repos() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load"); repos.orEmpty() } }
+        onPauseOrDispose { read.cancel() }
+    }
     fun open(repo: String) {
         doing = repo; problem = null
         scope.launch {
@@ -194,6 +205,7 @@ private fun OpenRepository(machine: Machine, phone: Boolean, onOpened: (String) 
                 if (doing == r) Arc(t.run, 14.dp)
             }
         }
+        ChooseRepositories(choose)
         problem?.let { Notice(it, Modifier.padding(top = 8.dp), onDismiss = { problem = null }) }
     }
 }
@@ -219,7 +231,7 @@ internal fun GitHubPart(machine: Machine, phone: Boolean, cwd: String, title: St
             if (hub.status?.connected == true) TextBtn(if (opening) "Save instead" else "Open a repository", { opening = !opening })
             TextBtn("Close", onClose)
         }
-        if (opening) OpenRepository(machine, phone, onOpened)
+        if (opening) OpenRepository(machine, phone, hub.status?.choose, onOpened)
         else {
             if (choices.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) { Segmented(choices, folder, { folder = it }, name = { "Save $it" }) }
             key(folder) { SaveToGitHub(hub, machine, phone, folder, repoSlug(if (folder.isEmpty()) title else folder.substringAfterLast('/')), "Saved from Pervestiga", onDone) }
@@ -259,6 +271,7 @@ internal fun GitHubRow(row: @Composable (status: String, action: @Composable () 
         { if (status?.connected == true) TextBtn("Disconnect", { act("GitHub disconnected. What you saved there stays.") { GitHub.disconnect() } }, enabled = !busy) },
         {
             if (status != null && !status.connected) ConnectGitHub(status) { hub.status = it; said = "GitHub connected." }
+            ChooseRepositories(status?.choose)
             status?.repos?.forEach { r ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(r, Modifier.weight(1f), style = Type.code, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)

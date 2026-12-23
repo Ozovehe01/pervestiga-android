@@ -146,7 +146,7 @@ class LinuxBox(
                     if (p.exitValue() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
                 }
                 val writer = async {
-                    runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) { w.write(line); w.flush() } } }
+                    runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) SIZE.matchEntire(line)?.let { m -> fit(after, tmp, m.groupValues[2], m.groupValues[1]) } ?: run { w.write(line); w.flush() } } }
                 }
                 val inTime = try {
                     if (timeoutMs == null) { ended.await(); true } else withTimeoutOrNull(timeoutMs) { ended.await() } != null
@@ -171,6 +171,15 @@ class LinuxBox(
             if (runCatching { p.exitValue() }.getOrNull() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
             after.deleteRecursivelyNoFollow()
         }
+    }
+
+    /** The terminal's new size, told to the program in it by another of this Linux's own. */
+    private fun fit(run: File, tmp: File, columns: String, lines: String) {
+        File(run, "size").writeText("cols $columns rows $lines")
+        val at = File(run, "tty").takeIf { it.exists() } ?: return // it is only starting: the shell reads the size itself
+        ProcessBuilder(listOf(proot.path) + prootArgs + listOf("-0", "-r", root.path, "-b", "/dev", "-b", "/proc", "-w", "/", "/usr/bin/stty", "-F", at.readText().trim(), "cols", columns, "rows", lines))
+            .redirectErrorStream(true).apply { environment().clear(); environment()["PROOT_TMP_DIR"] = tmp.path; environment().putAll(prootEnv) }
+            .start().run { outputStream.close(); if (!waitFor(5, TimeUnit.SECONDS)) destroyForcibly() }
     }
 
     /** What Linux programs expect and Android keeps from an app: memory shared between programs, and a few files about the machine. */
@@ -231,6 +240,8 @@ class LinuxBox(
     }
 
     companion object {
+        /** Among the typed keys, alone: the terminal is this many lines and columns now. */
+        private val SIZE = Regex("\u001b\\[8;(\\d{1,3});(\\d{1,3})t")
         const val WORK = "/work"
         private const val AFTER = "/run/pv"
         /** How a shell says a program was ended from outside (128 + SIGKILL). */

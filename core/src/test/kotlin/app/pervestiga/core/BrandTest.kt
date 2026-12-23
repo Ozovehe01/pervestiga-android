@@ -31,7 +31,7 @@ class BrandTest {
                 "tint" to palette.tint, "ok" to palette.ok, "fail" to palette.fail, "hl-keyword" to palette.hlKeyword,
                 "hl-string" to palette.hlString, "hl-number" to palette.hlNumber, "hl-comment" to palette.hlComment, "hl-type" to palette.hlType,
                 "raise" to palette.raise, "run" to palette.run, "shell" to palette.shell,
-            )
+            ) + palette.terminal.mapIndexed { i, c -> "t$i" to c }
             assertEquals(name, t, mine)
         }
     }

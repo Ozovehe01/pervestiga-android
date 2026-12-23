@@ -38,13 +38,15 @@ data class Tokens(
     val run: Color = fg,
     /** App chrome a step below the work. */
     val shell: Color = bg,
+    /** A terminal's sixteen colours. */
+    val terminal: List<Color> = emptyList(),
 )
 
 internal fun hex(s: String) = Color(0xFF000000 or s.removePrefix("#").toLong(16))
 
 private fun Palette.tokens(dark: Boolean) = Tokens(
     hex(bg), hex(fg), hex(muted), hex(faint), hex(line), hex(tint), hex(ok), hex(fail),
-    hex(hlKeyword), hex(hlString), hex(hlNumber), hex(hlComment), hex(hlType), dark, hex(raise), hex(run), hex(shell),
+    hex(hlKeyword), hex(hlString), hex(hlNumber), hex(hlComment), hex(hlType), dark, hex(raise), hex(run), hex(shell), terminal.map(::hex),
 )
 
 val DarkTokens = DARK.tokens(true)

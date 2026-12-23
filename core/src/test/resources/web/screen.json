@@ -900,6 +900,158 @@
   ]
  },
  {
+  "name": "made narrower",
+  "columns": 12,
+  "lines": 4,
+  "feed": [
+   "one two three four\r\nab"
+  ],
+  "fit": [
+   5,
+   3
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 2
+  },
+  "show": [
+   [
+    {
+     "text": "one two three four",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "ab",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "one two three four",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "ab",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "made wider",
+  "columns": 5,
+  "lines": 3,
+  "feed": [
+   "0\r\nabcdefghijklm\r\n"
+  ],
+  "fit": [
+   20,
+   6
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 0
+  },
+  "show": [
+   [
+    {
+     "text": "0",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "abcdefghijklm",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "0",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "abcdefghijklm",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "made smaller, in a whole-screen program",
+  "columns": 10,
+  "lines": 4,
+  "feed": [
+   "shell line\r\n$ vim\u001b[?1049h\u001b[Hhello you\u001b[4;8Hend"
+  ],
+  "fit": [
+   6,
+   3
+  ],
+  "whole": true,
+  "cursor": {
+   "row": 2,
+   "column": 5
+  },
+  "show": [
+   [
+    {
+     "text": "hello",
+     "style": {}
+    }
+   ],
+   [],
+   []
+  ],
+  "caret": [
+   [
+    {
+     "text": "hello",
+     "style": {}
+    }
+   ],
+   [],
+   [
+    {
+     "text": "     ",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
   "name": "bash's own prompt line",
   "columns": 20,
   "lines": 3,

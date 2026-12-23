@@ -9,7 +9,7 @@ if [ -n "$pv_rc" ] && [ "${PERVESTIGA_RC:-}" != "$pv_rc" ]; then PERVESTIGA_RC=$
 pv_at=$(cat "$PV_HOME/cwd" 2>/dev/null)
 # An empty name would leave it where it is, which must never be anywhere but the workspace.
 { [ -n "$pv_at" ] && cd "$pv_at" 2>/dev/null; } || cd "$PV_WORKDIR" || exit 1
-[ -t 0 ] && [ -f "$PV_RUN/size" ] && stty $(cat "$PV_RUN/size") 2>/dev/null
+[ -t 0 ] && [ -f "$PV_RUN/size" ] && { stty $(cat "$PV_RUN/size"); tty > "$PV_RUN/tty"; } 2>/dev/null
 command_not_found_handle() { echo "$1: command not found. To look for it: apt search $1" >&2; return 127; }
 pv_keep() {
   pwd > "$PV_HOME/cwd.$$" && mv "$PV_HOME/cwd.$$" "$PV_HOME/cwd"
@@ -24,7 +24,8 @@ pv_keep() {
     alias -p
   } > "$PV_HOME/env.$$" 2>/dev/null && mv "$PV_HOME/env.$$" "$PV_HOME/env"
 }
-trap 'pv_c=$?; pv_keep; exit $pv_c' EXIT
+# $PV_LINE: only looking (pv_complete.sh), so nothing changes.
+[ -n "${PV_LINE+x}" ] || trap 'pv_c=$?; pv_keep; exit $pv_c' EXIT
 eval "$(cat "$PV_RUN/command")"
 pv_c=$?
 # In a terminal, what was left running with & goes on for as long as this one does.

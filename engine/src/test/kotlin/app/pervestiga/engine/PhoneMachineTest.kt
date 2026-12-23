@@ -112,6 +112,19 @@ class PhoneMachineTest {
         assertTrue(runCatching { m.type(m.run("sleep 3", 0.1).job, "x") }.isFailure)
     }
 
+    @Test fun tabAndANewSize() = runBlocking {
+        sh("cd /tmp && mkdir -p tab && cd tab && touch 'data one.csv' other && PV_LINE_KEPT=1")
+        assertEquals(app.pervestiga.core.Completion("da", listOf("data\\ one.csv")), m.complete("cat da"))
+        assertTrue("python3" in m.complete("sudo pyth").options)
+        assertEquals("/tmp/tab", m.jobs().cwd)
+        val first = m.run("trap 'stty size; exit' WINCH; echo ready; while :; do sleep 0.1; done", 0.5, tty = app.pervestiga.core.Tty(80, 24))
+        var o = first
+        while ("ready" !in o.text) o = m.poll(first.job, 0, 5.0)
+        m.type(first.job, "\u001b[8;12;40t")
+        while (o.done == null) o = m.poll(first.job, 0, 10.0)
+        assertTrue(o.text, "12 40" in o.text)
+    }
+
     @Test fun itStartsInTheOneFolderConnected() {
         only = "Thesis"
         File(thesis, "a.txt").writeText("mine\n")

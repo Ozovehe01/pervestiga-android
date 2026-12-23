@@ -22,6 +22,8 @@ object MachineLimits {
     /** A command's own time limit unless it asks for longer, in seconds. */
     const val COMMAND_S = 30 * 60
     const val COMMAND_MAX_S = 4 * 3600
+    /** A command the user gave in the terminal: they decide when it has gone on too long. */
+    const val TERMINAL_S = 24 * 3600
 }
 
 /** The size of the terminal a command runs in. */
@@ -66,6 +68,10 @@ data class MachineWrote(val path: String, val made: Boolean, val before: String 
 @Serializable
 data class MachineEdited(val path: String, val count: Int, val line: Int, val before: String = "", val after: String = "")
 
+/** What Tab offers for a line: the word it is about, and each way it could go on. */
+@Serializable
+data class Completion(val word: String = "", val options: List<String> = emptyList())
+
 /** The machine, for one note. Every question throws with words for whoever asked when it can't be done. */
 interface Machine {
     /** Starts a command; its first output within [wait] seconds. [limit]: its own time limit in seconds. [mark]: say what changed since. [tty]: in a terminal, for a person to type in ([type]). */
@@ -77,6 +83,8 @@ interface Machine {
     suspend fun stop(job: String): ShellOutput
     /** Looking never starts the machine or keeps it awake. */
     suspend fun jobs(): TerminalNow
+    /** What Tab offers for a line being typed. Nothing runs or starts for it. */
+    suspend fun complete(line: String): Completion = Completion()
     suspend fun read(path: String, line: Int? = null): MachineText
     suspend fun write(path: String, text: String): MachineWrote
     suspend fun edit(path: String, find: String, replace: String, all: Boolean = false): MachineEdited
@@ -110,6 +118,7 @@ class CloudMachine(private val note: String, private val post: suspend (JsonObje
     override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = ask("poll", ShellOutput.serializer()) { put("job", job); put("at", at); put("wait", wait); mark?.let { put("mark", it) } }
     override suspend fun stop(job: String) = ask("stop", ShellOutput.serializer()) { put("job", job) }
     override suspend fun jobs() = ask("jobs", TerminalNow.serializer())
+    override suspend fun complete(line: String) = ask("complete", Completion.serializer()) { put("line", line) }
     override suspend fun read(path: String, line: Int?) = ask("read", MachineText.serializer()) { put("path", path); line?.let { put("line", it) } }
     override suspend fun write(path: String, text: String) = ask("write", MachineWrote.serializer()) { put("path", path); put("text", text) }
     override suspend fun edit(path: String, find: String, replace: String, all: Boolean) = ask("edit", MachineEdited.serializer()) { put("path", path); put("find", find); put("replace", replace); if (all) put("all", true) }

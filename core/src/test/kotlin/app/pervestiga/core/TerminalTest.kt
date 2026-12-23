@@ -1,0 +1,117 @@
+package app.pervestiga.core
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The same cases as the web's tests/terminal.test.ts. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class TerminalTest {
+    private class Fake : Machine {
+        val asked = mutableListOf<String>()
+        val polls = HashMap<String, CompletableDeferred<ShellOutput>>()
+        private var n = 0
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?): ShellOutput {
+            asked += "run $command"
+            val job = "${++n}"
+            return if (command.startsWith("quick")) ShellOutput(job, "ok\r\n", 4, JobEnd(0, "", 0.1), "/work") else ShellOutput(job, "name? ", 6)
+        }
+        override suspend fun type(job: String, text: String) { asked += "type $job $text" }
+        override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = CompletableDeferred<ShellOutput>().also { polls[job] = it }.await()
+        override suspend fun stop(job: String) = ShellOutput(job).also { asked += "stop $job" }
+        override suspend fun jobs() = TerminalNow(listOf(TerminalJob("90", "ls", "a  b\n", false, JobEnd(0, "", 1.0)), TerminalJob("91", "top", "", false, null, 4, 80, 24)), "/work/repo")
+        override suspend fun read(path: String, line: Int?) = error("")
+        override suspend fun write(path: String, text: String) = error("")
+        override suspend fun edit(path: String, find: String, replace: String, all: Boolean) = error("")
+        override suspend fun mark(label: String) = error("")
+        override suspend fun undo(mark: String, only: List<String>) {}
+        fun say(job: String, r: ShellOutput) = polls.getValue(job).complete(r)
+    }
+    private val f = Fake()
+    private fun test(body: TestScope.(Terminal) -> Unit) = runTest { body(Terminal(f, backgroundScope, Tty(60, 20))) }
+
+    @Test fun oneAfterAnother() = test { t ->
+        val a = t.run("ask")
+        val b = t.run("quick")
+        runCurrent()
+        assertSame(a, t.live); assertNull(b.job); assertEquals("name?", a.screen.text().trim())
+        t.type("Ad"); t.type("a\r")
+        runCurrent()
+        assertEquals("type 1 Ada\r", f.asked.last())
+        f.say("1", ShellOutput("1", "Ada\r\nhi\r\n", 20, JobEnd(0, "", 1.0), "/tmp"))
+        runCurrent()
+        assertNull(t.live); assertEquals("name? Ada\nhi", a.screen.text()); assertEquals(0, b.done?.exit); assertEquals("/work", t.cwd)
+    }
+
+    @Test fun leftRunningAndReturnedTo() = test { t ->
+        val a = t.run("serve"); runCurrent()
+        t.leave()
+        val b = t.run("quick"); runCurrent()
+        assertEquals(0, b.done?.exit); assertTrue(a.going); assertNull(t.live)
+        t.returnTo(a)
+        assertSame(a, t.live)
+    }
+
+    @Test fun whatRanBefore() = test { t ->
+        backgroundScope.launch { t.look(); t.look() }
+        runCurrent()
+        assertEquals(listOf("ls" to false, "top" to true), t.blocks.map { it.command to it.open })
+        assertEquals("top", t.live?.command); assertEquals("~/repo", folderName(t.cwd)); assertEquals(listOf("top"), t.history())
+        f.say("91", ShellOutput("91", "bye", 7, JobEnd(1, "", 1.0))); runCurrent()
+        assertEquals(1, t.blocks[1].done?.exit)
+    }
+
+    @Test fun answersAndIsToldItsSize() = test { t ->
+        val a = t.run("vim"); runCurrent()
+        f.say("1", ShellOutput("1", "\u001b[6n", 10)); runCurrent()
+        assertTrue(f.asked.toString(), "type 1 \u001b[1;7R" in f.asked)
+        t.resize(50, 10); t.resize(40, 12)
+        advanceTimeBy(400)
+        assertEquals(listOf("type 1 \u001b[8;12;40t"), f.asked.filter { "[8;" in it })
+        assertEquals(40, a.screen.columns)
+    }
+
+    @Test fun takenBackBeforeItStarts() = test { t ->
+        t.run("ask")
+        val b = t.run("rm -rf x"); runCurrent()
+        t.stop(b)
+        f.say("1", ShellOutput("1", "", 6, JobEnd(0))); runCurrent()
+        assertTrue(!b.going && f.asked.none { "rm" in it })
+    }
+
+    @Test fun aSignInIsPassedOn() = test { t ->
+        assertEquals(listOf(true, true, false, false, false), listOf("http://localhost:8976/oauth/callback?code=a&state=b", " http://127.0.0.1:5000/?code=x\n", "http://localhost:3000/", "https://example.com/?code=1", "curl http://localhost:1/?a").map(::isHandBack))
+        t.run("wrangler login"); runCurrent()
+        assertTrue(!awaitsHandBack(t.live))
+        f.say("1", ShellOutput("1", "Open https://x.com/oauth?redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Fcb\r\n", 90)); runCurrent()
+        assertTrue(awaitsHandBack(t.live))
+        t.handBack("http://localhost:8976/cb?code=it's"); runCurrent()
+        assertEquals("run curl -sS -o /dev/null -- 'http://localhost:8976/cb?code=it%27s'", f.asked.last())
+    }
+
+    @Test fun tab() {
+        assertEquals("cat data." to listOf("data.csv", "data.json"), completed("cat da", "da", listOf("data.csv", "data.json")))
+        assertEquals("cat x\\ y.txt " to emptyList<String>(), completed("cat x", "x", listOf("x\\ y.txt")))
+        assertEquals("cd src/" to emptyList<String>(), completed("cd s", "s", listOf("src/")))
+        assertEquals("cd s" to emptyList<String>(), completed("cd s", "s", emptyList()))
+    }
+
+    @Test fun keys() {
+        fun k(key: String, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false, app: Boolean = false) = keyBytes(KeyPress(key, ctrl, alt, shift), app)
+        assertEquals(listOf("\u001b[A", "\u001bOA", "\u0003", "\u001b[1;5D", "\u001b[Z", null, "\u001bb"), listOf(k("ArrowUp"), k("ArrowUp", app = true), k("c", ctrl = true), k("ArrowLeft", ctrl = true), k("Tab", shift = true), k("a"), k("b", alt = true)))
+    }
+
+    @Test fun goesOnInAnotherLine() {
+        for (c in listOf("echo 'a", "ls |", "make &&", "a \\", "cat <<E\nx", "echo \"it's")) assertTrue(c, unfinished(c))
+        for (c in listOf("echo 'a'", "ls | wc", "cat <<E\nx\nE", "echo it # don't", "echo \\'", "cat <<'E'\nx\nE\nls")) assertTrue(c, !unfinished(c))
+    }
+}

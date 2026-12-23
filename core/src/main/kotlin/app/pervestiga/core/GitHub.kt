@@ -112,7 +112,9 @@ fun commandShown(command: String): String = NAMED.find(command)?.let { "${it.gro
 
 /** What the server says of the connection; never the key. [signIn]: connecting with one tap is set up there; without it, a token is pasted. */
 @Serializable
-data class GitHubStatus(val connected: Boolean = false, val login: String? = null, val repos: List<String> = emptyList(), val signIn: Boolean = false)
+data class GitHubStatus(val connected: Boolean = false, val login: String? = null, val repos: List<String> = emptyList(), val signIn: Boolean = false,
+    /** GitHub's own page where the user picks the repositories Pervestiga may open; null when it may open all of theirs. */
+    val choose: String? = null)
 
 /** A repository made ready to be saved to. */
 @Serializable

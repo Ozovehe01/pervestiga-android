@@ -1,84 +1,121 @@
 package app.pervestiga.ui
 
+import android.content.Context
+import android.view.KeyEvent as AndroidKey
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.pervestiga.core.JobEnd
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import app.pervestiga.core.KeyPress
 import app.pervestiga.core.Machine
 import app.pervestiga.core.Machines
-import app.pervestiga.core.TerminalJob
+import app.pervestiga.core.Ran
+import app.pervestiga.core.Terminal
+import app.pervestiga.core.TextLook
+import app.pervestiga.core.TextRun
+import app.pervestiga.core.asksSecret
+import app.pervestiga.core.awaitsHandBack
 import app.pervestiga.core.commandShown
+import app.pervestiga.core.folderName
 import app.pervestiga.core.goTo
-import app.pervestiga.core.plainOutput
-import app.pervestiga.core.shortFolder
+import app.pervestiga.core.isHandBack
+import app.pervestiga.core.keyBytes
+import app.pervestiga.core.unfinished
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.PhoneStore
-import androidx.compose.runtime.collectAsState
+import app.pervestiga.data.WorkPlace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// The terminal, in the user's folder on this phone: the same shell the Assistant works in. Every command is a block of its own, whoever gave it: what was typed, what
-// it printed, how it ended. The folder and the variables carry over from one to the next.
-
-/** How a command ended, in a word or two; nothing when it simply worked. */
-private fun ended(done: JobEnd?): String = when {
-    done == null -> ""
-    done.why.isNotEmpty() -> when (done.why) { "stopped" -> "stopped"; "limit" -> "out of time"; else -> "ended" }
-    done.exit == 0 -> ""
-    else -> "failed (${done.exit})"
-}
+// The note's terminal, under its cells (the web's components/notes/terminal-dock.tsx): one shell, the
+// Assistant's too, on this phone or on the cloud's computer. What it knows: core/Terminal.kt.
 
 /** One command and what it printed. [live]: still going. */
 @Composable
@@ -87,7 +124,7 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
     Column(Modifier.fillMaxWidth().leftLine(t.line).padding(start = 12.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                buildAnnotatedString { withStyle(SpanStyle(color = faint)) { append("$ ") }; append(commandShown(command)) },
+                buildAnnotatedString { withStyle(SpanStyle(color = faint)) { append("❯ ") }; append(commandShown(command)) },
                 Modifier.weight(1f), style = Type.code, color = t.fg,
             )
             if (live) Arc(t.run, 14.dp, Modifier.padding(top = 2.dp))
@@ -107,151 +144,441 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
     }
 }
 
-/** What a phone's keyboard hides away, above the box while something is typed. */
-private val KEYS = listOf("/", "-", "|", ">", "*", "~", "\"", "$", "&&")
+/** The keys a phone's keyboard doesn't have, and the marks it hides. */
+private val KEYS = listOf("esc", "tab", "ctrl", "^C", "↑", "↓", "←", "→", "|", "/", "-", "~", "$", "&", ">", "*", "'", "\"", "\\")
+private val NAMED = mapOf("esc" to KeyPress("Escape"), "tab" to KeyPress("Tab"), "^C" to KeyPress("c", ctrl = true), "↑" to KeyPress("ArrowUp"), "↓" to KeyPress("ArrowDown"), "←" to KeyPress("ArrowLeft"), "→" to KeyPress("ArrowRight"))
+private val SPOKEN = mapOf("↑" to "Up", "↓" to "Down", "←" to "Left", "→" to "Right", "^C" to "Control C")
 
-/**
- * The user's own terminal, in their folder on this phone: [machine] is the phone's own Linux, in the shell
- * the Assistant uses too. [busy]: the Assistant is working, so it may be typing here.
- */
+private val MONO = TextStyle(fontFamily = Type.mono, fontSize = 13.sp, lineHeight = 1.5.em, fontFeatureSettings = "calt 0, liga 0")
+/** Lines of output drawn as one piece: only the last piece is drawn again as more comes. */
+private const val PIECE = 30
+private const val LEAST = 0.22f
+private const val MOST = 0.92f
+
+/** What the user chose last: its height, as a share of the screen, and which computer. */
+private object TerminalKept {
+    private fun prefs(c: Context) = c.getSharedPreferences("pervestiga", Context.MODE_PRIVATE)
+    fun height(c: Context) = prefs(c).getFloat("terminal_height", 0.48f).coerceIn(LEAST, MOST)
+    fun height(c: Context, v: Float) = prefs(c).edit().putFloat("terminal_height", v).apply()
+    fun place(c: Context) = prefs(c).getString("terminal_place", Machines.PHONE) ?: Machines.PHONE
+    fun place(c: Context, v: String) = prefs(c).edit().putString("terminal_place", v).apply()
+}
+
+/** [machines]: where commands can run now. [working]: the Assistant is at it, so its commands show as they come. [room]: the height there is. */
 @Composable
-fun ColumnScope.Terminal(machine: Machine, busy: Boolean, title: suspend () -> String = { "" }) {
-    val folders by PhoneStore.connected.collectAsState()
-    /** The GitHub part is open, with the note's title. */
-    var github by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-    var jobs by remember { mutableStateOf<List<TerminalJob>?>(null) }
-    var cwd by remember { mutableStateOf("") }
-    var input by remember { mutableStateOf(TextFieldValue()) }
-    var sending by remember { mutableStateOf<String?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val typed = remember { mutableStateListOf<String>() }
-    var at by remember { mutableIntStateOf(-1) }
-    fun set(text: String) { input = TextFieldValue(text, TextRange(text.length)) }
+fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, title: suspend () -> String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val chosen by WorkPlace.current.collectAsState()
+    val all = remember(chosen) { machines() }
+    var place by remember { mutableStateOf(TerminalKept.place(context)) }
+    val at = if (all?.phone != null && (place == Machines.PHONE || all.cloud == null)) Machines.PHONE else Machines.CLOUD
+    val machine = all?.at(at)
+    if (machine == null) return Row(Modifier.fillMaxWidth().background(t.shell).topLine(t.line).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("The terminal isn’t available right now.", Modifier.weight(1f), style = Type.sm, color = t.muted)
+        IconTap(Icons.X, "Close the terminal", onClick = onClose)
+    }
+    val both = all?.phone != null && all?.cloud != null
 
-    suspend fun look() {
-        try {
-            val now = machine.jobs()
-            jobs = now.jobs
-            cwd = now.cwd
-            problem = null
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
-    }
-
-    val going = sending != null || jobs?.any { it.done == null } == true
-    // Read again while something runs, and less often while the Assistant works; still otherwise.
-    LaunchedEffect(going, busy) {
-        look()
-        while (going || busy) { delay(if (going) 1_000 else 3_000); look() }
-    }
-    val scroll = rememberScrollState()
-    val last = jobs?.lastOrNull()
-    LaunchedEffect(jobs?.size, last?.text?.length, sending) { delay(30); scroll.animateScrollTo(scroll.maxValue) }
-
-    fun run(command: String) {
-        val c = command.trim()
-        if (c.isEmpty() || sending != null) return
-        set("")
-        problem = null
-        typed.remove(c); typed += c
-        if (typed.size > 50) typed.removeAt(0)
-        at = -1
-        sending = c
-        scope.launch {
-            try {
-                machine.run(c, wait = 0.3)
-                look()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                set(c) // not lost: it can be sent again
-                problem = Accounts.message(e, "run_server")
-            } finally { sending = null }
-        }
-    }
-    fun stop(job: String) {
-        scope.launch {
-            try { machine.stop(job) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
-            look()
-        }
-    }
-    /** Up and down go through what was typed, as in any terminal. */
-    fun recall(by: Int): Boolean {
-        val n = at + by
-        if (n < -1 || n >= typed.size) return false
-        at = n
-        set(if (n < 0) "" else typed[typed.size - 1 - n])
-        return true
-    }
-    fun put(s: String) {
-        val from = input.selection.min
-        val text = input.text.replaceRange(from, input.selection.max, s)
-        input = TextFieldValue(text, TextRange(from + s.length))
-    }
-
-    val add = rememberFolderConnector({ problem = it }) { name -> run(goTo(name)) }
-    if (folders.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val here = cwd.removePrefix("/work/").substringBefore('/')
-        Box(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
-            Segmented(folders.map { it.name to it.name }, here, { run(goTo(it)) }, name = { "Work in $it" })
-        }
-        TextBtn("Add a folder", add)
-    }
-
-    Box(Modifier.fillMaxWidth().weight(1f)) { SelectionContainer {
-        Column(Modifier.fillMaxWidth().verticalScroll(scroll).semantics { contentDescription = "Terminal" }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (jobs == null && problem == null) Arc()
-            if (jobs?.isEmpty() == true && sending == null) Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (folders.isEmpty()) {
-                    Text("Choose a folder to work in", style = Type.xl, color = t.fg)
-                    Muted("The Assistant and you work on the files in it, here on this phone. Undo puts back what a request changed.")
-                    Box(Modifier.padding(top = 8.dp)) { FilledBtn("Choose a folder", add, icon = Icons.Folder, small = true) }
-                } else {
-                    Text(folders.singleOrNull()?.name ?: "Your folders on this phone", style = Type.xl, color = t.fg)
-                    Muted("What you or the Assistant change here is saved in ${if (folders.size == 1) "your folder" else "them"}.")
-                }
-            }
-            jobs?.forEach { j -> key(j.job) { TerminalBlock(j.command, plainOutput(j.text), ended(j.done), live = j.done == null, cut = j.cut, onStop = if (j.done == null) ({ stop(j.job) }) else null) } }
-            sending?.let { TerminalBlock(it, "", live = true) }
-        }
-    } }
-    problem?.let { Notice(it, onDismiss = { problem = null }) }
-    github?.let { GitHubPart(machine, true, cwd, it, { scope.launch { look() } }, { github = null; scope.launch { look() } }, { github = null }) }
-        ?: TextBtn("GitHub", { scope.launch { github = runCatching { title() }.getOrDefault("") } })
-    if (input.text.isNotEmpty() || typed.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        if (typed.isNotEmpty()) TermKey("↑", "The command before") { recall(1) }
-        if (at >= 0) TermKey("↓", "The command after") { recall(-1) }
-        KEYS.forEach { k -> TermKey(k, k) { put(k) } }
-    }
-    Row(
-        Modifier.fillMaxWidth().background(t.raise, Cut2xl).border(1.dp, t.line, Cut2xl).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(shortFolder(cwd).ifEmpty { "~" }, style = Type.xs.copy(fontFamily = Type.mono), color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(
-                input, { input = it },
-                Modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = "Command" }.onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown || '\n' in input.text) false
-                    else when (e.key) { Key.DirectionUp -> recall(1); Key.DirectionDown -> recall(-1); else -> false }
-                },
-                textStyle = Type.body.copy(fontFamily = Type.mono, color = t.fg), cursorBrush = SolidColor(t.fg), maxLines = 6,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii, imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { run(input.text) }),
-                decorationBox = { inner -> if (input.text.isEmpty()) Text("Type a command", style = Type.body.copy(fontFamily = Type.mono), color = t.faint); inner() },
+    var share by remember { mutableFloatStateOf(TerminalKept.height(context)) }
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val perDp = LocalDensity.current.density
+    fun settle() { if (share < 0.14f) { share = TerminalKept.height(context); onClose() } else { share = share.coerceIn(LEAST, MOST); TerminalKept.height(context, share) } }
+    val drag = Modifier.draggable(rememberDraggableState { dy -> share = (share - dy / perDp / screen.value).coerceIn(0.08f, MOST) }, Orientation.Vertical, onDragStopped = { settle() })
+    Column(Modifier.fillMaxWidth().height(minOf(screen * share, room - 8.dp)).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
+        androidx.compose.runtime.key(machine) {
+            Shell(
+                machine, at == Machines.PHONE, working, title, drag,
+                tall = share > 0.8f,
+                onTall = { share = if (share > 0.8f) 0.48f else MOST; TerminalKept.height(context, share) },
+                places = if (both) ({
+                    Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
+                }) else null,
+                onClose = onClose,
             )
         }
-        if (last != null && input.text.isEmpty()) IconTap(Icons.Copy, "Copy the last output") { clipboard.setText(AnnotatedString("$ ${last.command}\n${plainOutput(last.text)}")) }
-        val ready = input.text.isNotBlank() && sending == null
-        Box(
-            Modifier.size(40.dp).clip(CutLg).background(if (ready) t.fg else t.tint).chargeClick(enabled = ready) { run(input.text) }.semantics { contentDescription = "Run" },
-            contentAlignment = Alignment.Center,
-        ) { BjIcon(Icons.Send, tint = if (ready) t.bg else t.faint, size = 16.dp) }
     }
 }
 
 @Composable
-private fun TermKey(text: String, label: String, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 40.dp).width(40.dp).clip(CutMd).chargeClick(onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Text(text, style = Type.code, color = t.muted)
+private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, title: suspend () -> String, drag: Modifier, tall: Boolean, onTall: () -> Unit, places: (@Composable () -> Unit)?, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val term = remember { Terminal(machine, scope, words = { Accounts.message(it, "run_server") }) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var problem by remember { mutableStateOf<String?>(null) }
+    var ready by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var github by remember { mutableStateOf<String?>(null) }
+    val folders by PhoneStore.connected.collectAsState()
+
+    // Drawn at most thirty times a second, however fast a program prints.
+    var seen by remember { mutableIntStateOf(0) }
+    LaunchedEffect(term) { term.version.collect { seen = it; delay(33) } }
+
+    suspend fun look() {
+        try { term.look(); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
+        ready = true
     }
+    LaunchedEffect(term, working) { look(); while (working) { delay(3_000); look() } }
+    androidx.lifecycle.compose.LifecycleResumeEffect(term) { val again = scope.launch { look() }; onPauseOrDispose { again.cancel() } }
+
+    val live = seen.let { term.live }
+    val whole = live?.screen?.whole == true
+    val list = rememberLazyListState()
+    // It stays at its end, unless the user went up to read.
+    var up by remember { mutableStateOf(false) }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (!it) up = list.canScrollBackward } }
+    fun end() { up = false; scope.launch { list.scrollToItem(0) } }
+    LaunchedEffect(seen) { if (!up && !list.isScrollInProgress) list.requestScrollToItem(0) }
+
+    fun go(name: String) { term.run(goTo(name)); end() }
+    val add = rememberFolderConnector({ problem = it }) { go(it) }
+
+    Row(Modifier.fillMaxWidth().then(drag).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (live != null) {
+            Row(Modifier.weight(1f).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Arc(t.run, 14.dp)
+                Text(firstWord(live.command), style = MONO, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            BarText("New", "New command: this one goes on running") { term.leave() }
+            BarText("Stop", "Stop ${firstWord(live.command)}") { term.stop(live) }
+        } else {
+            Box(Modifier.weight(1f)) { if (places != null) places() else Text("Terminal", style = Type.sm, color = t.fg) }
+            Box {
+                IconTap(Icons.More, "More") { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = t.bg) {
+                    if (phone) {
+                        folders.forEach { f -> Choice("Go to ${f.name}") { menu = false; go(f.name) } }
+                        Choice(if (folders.isEmpty()) "Work in a folder on this phone" else "Add a folder") { menu = false; add() }
+                    }
+                    Choice("GitHub") { menu = false; scope.launch { github = runCatching { title() }.getOrDefault("") } }
+                    if (seen.let { term.blocks }.any { !it.going }) Choice("Clear") { menu = false; term.clear() }
+                }
+            }
+        }
+        Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onTall).semantics { contentDescription = if (tall) "Make the terminal shorter" else "Make the terminal taller" }, contentAlignment = Alignment.Center) {
+            BjIcon(Icons.Chevron, Modifier.rotate(if (tall) 90f else -90f), tint = t.muted, size = 16.dp)
+        }
+        IconTap(Icons.X, "Close the terminal", onClick = onClose)
+    }
+
+    // The terminal is as wide and tall as what it is shown in.
+    val measurer = rememberTextMeasurer()
+    val pad = with(LocalDensity.current) { 32.dp.toPx() }
+    val density = LocalDensity.current
+    val letter = remember(density) { measurer.measure("M".repeat(20), MONO).size }
+    val line = with(density) { (MONO.fontSize.toPx() * 1.5f) }
+    Box(
+        Modifier.fillMaxWidth().weight(1f)
+            .onSizeChanged { term.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), (it.height / line).toInt().coerceIn(5, 200)) }
+            .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() }; keyboard?.show() } },
+    ) {
+        val blocks = seen.let { term.blocks }
+        if (whole && live != null) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            live.screen.show(true).forEach { l -> Text(dressed(l, t), style = MONO, color = t.fg, softWrap = false, maxLines = 1) }
+        }
+        else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            if (!ready) Arc()
+            else Column {
+                Muted(if (!phone) "A Linux computer for this note. What you install stays, and the Assistant uses the same one." else if (folders.isEmpty()) "Linux on this phone. What you install stays, and the Assistant uses the same one." else "Linux on this phone, with ${folders.joinToString(", ") { it.name }}. What you change there is saved in ${if (folders.size == 1) "your folder" else "your folders"}.")
+                if (phone && folders.isEmpty()) TextBtn("Work in a folder on this phone", add, underline = true)
+            }
+        }
+        else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true, verticalArrangement = Arrangement.Top) {
+            problem?.let { item("problem") { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { problem = null }) } }
+            blocks.asReversed().forEach { b -> ran(term, b, b === live, seen) { end() } }
+        }
+    }
+
+    github?.let {
+        Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            GitHubPart(machine, phone, term.cwd, it, { scope.launch { look() } }, { github = null; scope.launch { look() } }, { github = null })
+        }
+    }
+    Typing(term, live, whole, focus, seen, ::end, onClose)
+}
+
+@Composable
+private fun BarText(text: String, label: String, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = 44.dp).clip(CutMd).chargeClick(onClick = onClick).semantics { contentDescription = label }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = Type.sm.copy(fontSize = 13.sp), color = t.muted, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Choice(text: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(text, style = Type.sm, color = t.fg) }, onClick = onClick)
+
+private fun firstWord(command: String) = commandShown(command).trim().substringBefore('\n').take(60)
+
+/** One command, from its end up (the list is laid out from the bottom): what it printed, then what was typed and how it went. */
+private fun LazyListScope.ran(term: Terminal, b: Ran, live: Boolean, seen: Int, onAgain: () -> Unit) {
+    val lines = b.screen.show(live)
+    if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
+    for (from in (0 until lines.size step PIECE).reversed()) item("${b.key} $from") {
+        SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
+    }
+    item("${b.key}") { Asked(term, b, live, lines.isNotEmpty(), seen, onAgain) }
+}
+
+@Composable
+private fun Asked(term: Terminal, b: Ran, live: Boolean, printed: Boolean, @Suppress("UNUSED_PARAMETER") seen: Int, onAgain: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var open by remember { mutableStateOf(false) }
+    val failed = !b.going && (b.done?.let { it.exit != 0 } ?: !b.problem.isNullOrEmpty())
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(Modifier.fillMaxWidth().plainClick(enabled = !b.going) { open = !open }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("❯", style = MONO, color = if (b.going) t.run else if (failed) t.fail else t.ok)
+            Text(commandShown(b.command), Modifier.weight(1f), style = MONO, color = t.fg)
+            if (b.going) Arc(t.run, 14.dp, Modifier.padding(top = 3.dp))
+            else ending(b).takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(top = 2.dp), style = Type.xs, color = if (failed) t.fail else t.faint) }
+        }
+        if (b.going && !live && b.job != null) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            if (b.open) TextBtn("Open", { term.returnTo(b) }, style = Type.xs)
+            TextBtn("Stop", { term.stop(b) }, style = Type.xs)
+        }
+        if (open && !b.going) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            if (printed) TextBtn("Copy output", { clipboard.setText(AnnotatedString(b.screen.text())); open = false }, style = Type.xs)
+            TextBtn("Copy command", { clipboard.setText(AnnotatedString(b.command)); open = false }, style = Type.xs)
+            TextBtn("Run again", { open = false; term.run(b.command); onAgain() }, style = Type.xs)
+        }
+        if (b.cut) Text("The start of this isn’t kept.", style = Type.xs, color = t.faint)
+    }
+}
+
+/** Words of the machine's own about why it ended, too long for the end of a line. */
+private fun longWhy(b: Ran) = b.done?.why?.takeIf { ' ' in it }
+
+/** How it ended, in a word: nothing for a quick one that worked. */
+private fun ending(b: Ran): String {
+    val d = b.done ?: return if (b.problem.isNullOrEmpty()) "Not run" else ""
+    val time = if (d.seconds < 1) "" else if (d.seconds < 60) "%.1f s".format(java.util.Locale.ROOT, d.seconds) else "${(d.seconds / 60).toInt()} min ${(d.seconds % 60).toInt()} s"
+    val how = if (d.why == "stopped" || d.exit == 130) "stopped" else when (d.why) { "" -> d.exit?.takeIf { it != 0 }?.let { "exit $it" }.orEmpty(); "limit" -> "out of time"; "output" -> "too much output"; else -> if (longWhy(b) != null) "failed" else d.why }
+    return listOf(how, time).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+private val LINK = Regex("https?://[^\\s\"'<>`]+[^\\s\"'<>`.,;:!?)\\]}]")
+
+/** Output in its colours, its links to be opened. */
+private fun dressed(lines: List<List<TextRun>>, t: Tokens): AnnotatedString = buildAnnotatedString {
+    lines.forEachIndexed { i, l -> if (i > 0) append('\n'); append(dressed(l, t)) }
+}
+@JvmName("dressedLine")
+private fun dressed(line: List<TextRun>, t: Tokens): AnnotatedString = buildAnnotatedString {
+    for (r in line) withStyle(r.style.span(t)) {
+        var from = 0
+        if ("://" in r.text) for (m in LINK.findAll(r.text)) {
+            append(r.text.substring(from, m.range.first))
+            withLink(LinkAnnotation.Url(m.value, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(m.value) }
+            from = m.range.last + 1
+        }
+        append(r.text.substring(from))
+    }
+}
+
+/** The sixteen colours are the app's own, the rest as every terminal has them. */
+private fun colour(c: Int, t: Tokens): Color = when {
+    c >= 0x1000000 -> Color(0xFF000000 or (c - 0x1000000).toLong())
+    c < 16 -> t.terminal[c]
+    c >= 232 -> (8 + (c - 232) * 10).let { Color(it, it, it) }
+    else -> Color(step((c - 16) / 36), step((c - 16) / 6 % 6), step((c - 16) % 6))
+}
+private fun step(v: Int) = if (v == 0) 0 else 55 + v * 40
+private fun TextLook.span(t: Tokens): SpanStyle {
+    // Bold in the eight plain colours is the bright one, as terminals have always shown it.
+    val front = fg?.let { colour(if (bold && it < 8) it + 8 else it, t) }
+    // A program that paints its ground black means the terminal's own.
+    val back = bg?.takeIf { it != 0 }?.let { colour(it, t) }
+    val ink = if (inverse) back ?: t.shell else front ?: Color.Unspecified
+    return SpanStyle(
+        color = if (dim && ink != Color.Unspecified) ink.copy(alpha = 0.65f) else if (dim) t.faint else ink,
+        background = if (inverse) front ?: t.fg else back ?: Color.Unspecified,
+        fontWeight = if (bold) FontWeight.Medium else null, fontStyle = if (italic) FontStyle.Italic else null,
+        textDecoration = if (underline) TextDecoration.Underline else null,
+    )
+}
+
+/** TerminalKept in the field while each key goes to the program, so the keyboard's backspace has something to take away. */
+private const val HELD = "\u200b"
+
+/** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
+@Composable
+private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusRequester, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
+    var field by remember { mutableStateOf(TextFieldValue()) }
+    var ctrl by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf<List<String>>(emptyList()) }
+    /** Going back through what was given before: the place in it, and what had been typed. */
+    var past by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    val scope = rememberCoroutineScope()
+    val line = field.text
+    val secret = remember(seen, live) { asksSecret(live) }
+    val signIn = remember(seen, live) { awaitsHandBack(live) }
+    val app = live?.screen?.appKeys == true
+
+    fun change(v: String, caret: Int = v.length) { field = TextFieldValue(v, TextRange(caret)); options = emptyList(); past = null }
+    val ghost = if (live == null && line.isNotEmpty() && '\n' !in line && past == null) seen.let { term.history() }.firstOrNull { it.startsWith(line) && it != line && '\n' !in it }?.drop(line.length).orEmpty() else ""
+
+    fun submit() {
+        if (isHandBack(line)) { term.handBack(line); return change("") }
+        if (live != null) { term.type(line.replace('\n', '\r') + "\r"); change(""); return onSend() }
+        val command = line.trim()
+        if (command.isEmpty()) return
+        if (unfinished(line)) return change(line + "\n")
+        change("")
+        onSend()
+        when (command) { "clear" -> term.clear(); "exit" -> onExit(); else -> term.run(command) }
+    }
+    /** An earlier command that goes on from what is typed (or, [within], has it anywhere). */
+    fun earlier(step: Int, within: Boolean = false) {
+        val typed = past?.second ?: line
+        val all = term.history().filter { if (within) typed in it else it.startsWith(typed) }
+        val at = (past?.first ?: -1) + step
+        if (at >= all.size || at < -1) return
+        val v = if (at < 0) typed else all[at]
+        field = TextFieldValue(v, TextRange(v.length))
+        past = if (at < 0) null else at to typed
+    }
+    fun complete() {
+        if (line.isBlank()) return
+        val was = line
+        scope.launch {
+            val (now, more) = try { term.complete(was) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@launch }
+            if (field.text != was) return@launch
+            change(now)
+            options = more
+        }
+    }
+    /** A key that means something; false: it is only text. */
+    fun key(k: KeyPress): Boolean {
+        val name = if (k.ctrl) k.key.lowercase() else ""
+        if (live != null) {
+            val own = !whole && line.isNotEmpty() && !k.ctrl && k.key in listOf("ArrowLeft", "ArrowRight", "Home", "End", "Backspace", "Delete")
+            if (own || (!whole && name == "v")) return false
+            if (!whole && k.key == "Enter") { submit(); return true }
+            val bytes = keyBytes(k, app) ?: return false
+            // What was typed so far goes first, so the program can complete it, or go back in it.
+            term.type((if (whole) "" else line) + bytes)
+            if (!whole && line.isNotEmpty()) change("")
+            onSend()
+            return true
+        }
+        val from = field.selection.min
+        val to = field.selection.max
+        when {
+            k.key == "Enter" && !k.shift -> submit()
+            k.key == "Tab" && !k.shift -> complete()
+            name == "c" -> change("")
+            name == "l" -> term.clear()
+            name == "r" -> earlier(1, true)
+            name == "p" -> earlier(1)
+            name == "n" -> earlier(-1)
+            name == "u" -> change(line.substring(to), 0)
+            name == "k" -> change(line.substring(0, from))
+            name == "w" -> line.substring(0, from).replace(Regex("\\S+\\s*$"), "").let { change(it + line.substring(to), it.length) }
+            k.key == "ArrowUp" && '\n' !in line.substring(0, from) -> earlier(1)
+            k.key == "ArrowDown" && '\n' !in line.substring(to) -> earlier(-1)
+            (k.key == "ArrowRight" || k.key == "End" || name == "e") && ghost.isNotEmpty() && to == line.length -> change(line + ghost)
+            k.key == "Escape" -> options = emptyList()
+            else -> return false
+        }
+        return true
+    }
+    /** From the row of keys: the same as pressed, or put in where the cursor is. */
+    fun press(k: String) {
+        if (k == "ctrl") { ctrl = !ctrl; return }
+        val held = ctrl
+        ctrl = false
+        NAMED[k]?.let { n ->
+            if (!key(n) && line.isNotEmpty()) field = field.copy(selection = TextRange((field.selection.min + if (k == "←") -1 else 1).coerceIn(0, line.length)))
+            return
+        }
+        if (whole) return term.type(if (held) keyBytes(KeyPress(k, ctrl = true)) ?: k else k)
+        val from = field.selection.min
+        change(line.replaceRange(from, field.selection.max, k), from + k.length)
+    }
+
+    LaunchedEffect(whole) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
+
+    if (signIn) Muted("Sign in with the link above. If it ends on a page that doesn’t open, paste that page’s address here.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Type.xs)
+    if (options.isNotEmpty()) Row(Modifier.fillMaxWidth().topLine(t.line).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        options.forEach { o ->
+            val shown = o.removeSuffix("/").substringAfterLast('/') + if (o.endsWith("/")) "/" else ""
+            Box(Modifier.heightIn(min = 40.dp).plainClick { change(line.replace(Regex("(?:\\\\.|[^\\s;|&()<>])*$"), "") + o + if (o.endsWith("/")) "" else " ") }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Text(shown, style = MONO, color = t.muted) }
+        }
+    }
+    // The field is the same one throughout, so the keyboard stays up as programs open and end.
+    Row(
+        if (whole) Modifier.size(1.dp).alpha(0f) else Modifier.fillMaxWidth().topLine(if (live != null) t.run.copy(alpha = 0.5f) else t.line).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val type = MONO.copy(fontSize = 15.sp)
+        if (!whole) {
+            val folder = folderName(term.cwd)
+            if (live == null && folder.isNotEmpty() && folder != "~") Text(folder, Modifier.widthIn(max = 130.dp), style = type, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (live != null) "›" else "❯", style = type, color = if (live != null) t.run else t.fg)
+        }
+        BasicTextField(
+            field,
+            { typed ->
+                // One pressed as a program with the whole screen ended still has what was held for it.
+                val v = if (whole || HELD !in typed.text) typed else typed.text.replace(HELD, "").let { TextFieldValue(it, TextRange(it.length)) }
+                if (whole) {
+                    // Each letter goes to the program as it comes, and the field is as it was.
+                    val text = v.text.replace(HELD, "").replace('\n', '\r')
+                    val out = if (HELD !in v.text && text.isEmpty()) "\u007f" else if (ctrl && text.length == 1) keyBytes(KeyPress(text, ctrl = true)) ?: text else text
+                    if (text.isNotEmpty()) ctrl = false
+                    if (out.length > 1) term.paste(out) else if (out.isNotEmpty()) term.type(out)
+                    field = TextFieldValue(HELD, TextRange(1))
+                } else if (ctrl && v.text.length == line.length + 1) {
+                    ctrl = false
+                    key(KeyPress(v.text[(v.selection.min - 1).coerceAtLeast(0)].toString(), ctrl = true))
+                } else if (v.text != line) {
+                    field = v; options = emptyList(); past = null
+                    if (isHandBack(v.text)) { term.handBack(v.text); change("") }
+                } else field = v
+            },
+            Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = if (live != null) "Type to ${firstWord(live.command)}" else "Command" }
+                .onPreviewKeyEvent { e -> if (e.type != KeyEventType.KeyDown || e.isMetaPressed) false else pressed(e)?.let(::key) ?: false },
+            textStyle = type.copy(color = t.fg), cursorBrush = SolidColor(t.run), maxLines = 6,
+            visualTransformation = if (secret && !whole) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { if (whole) term.type("\r") else submit() }),
+            decorationBox = { inner ->
+                if (ghost.isNotEmpty()) Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Transparent)) { append(line) }; append(ghost) }, style = type, color = t.faint, maxLines = 1)
+                inner()
+            },
+        )
+    }
+    Row(Modifier.fillMaxWidth().topLine(t.line).horizontalScroll(rememberScrollState())) {
+        KEYS.forEach { k ->
+            val on = k == "ctrl" && ctrl
+            Box(Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).background(if (on) t.fg else Color.Transparent).plainClick { press(k) }.semantics { contentDescription = SPOKEN[k] ?: k }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                Text(k, style = MONO.copy(fontSize = 15.sp), color = if (on) t.bg else t.muted)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+/** A key of a real keyboard (or one the phone's sends as such) by the name the terminal knows; null when it is only text. */
+private fun pressed(e: KeyEvent): KeyPress? {
+    val n = e.nativeKeyEvent
+    val name = when (n.keyCode) {
+        AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER -> "Enter"
+        AndroidKey.KEYCODE_TAB -> "Tab"
+        AndroidKey.KEYCODE_ESCAPE -> "Escape"
+        AndroidKey.KEYCODE_DEL -> "Backspace"
+        AndroidKey.KEYCODE_FORWARD_DEL -> "Delete"
+        AndroidKey.KEYCODE_INSERT -> "Insert"
+        AndroidKey.KEYCODE_DPAD_UP -> "ArrowUp"
+        AndroidKey.KEYCODE_DPAD_DOWN -> "ArrowDown"
+        AndroidKey.KEYCODE_DPAD_LEFT -> "ArrowLeft"
+        AndroidKey.KEYCODE_DPAD_RIGHT -> "ArrowRight"
+        AndroidKey.KEYCODE_MOVE_HOME -> "Home"
+        AndroidKey.KEYCODE_MOVE_END -> "End"
+        AndroidKey.KEYCODE_PAGE_UP -> "PageUp"
+        AndroidKey.KEYCODE_PAGE_DOWN -> "PageDown"
+        in AndroidKey.KEYCODE_F1..AndroidKey.KEYCODE_F12 -> "F${n.keyCode - AndroidKey.KEYCODE_F1 + 1}"
+        else -> n.getUnicodeChar(n.metaState and (AndroidKey.META_CTRL_MASK or AndroidKey.META_ALT_MASK).inv()).takeIf { it > 0 && (e.isCtrlPressed || e.isAltPressed) }?.toChar()?.toString() ?: return null
+    }
+    return KeyPress(name, e.isCtrlPressed, e.isAltPressed, e.isShiftPressed)
 }
