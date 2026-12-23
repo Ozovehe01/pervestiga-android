@@ -35,6 +35,8 @@ class Ran internal constructor(
     internal var signedIn: String? = null
     /** Only the end of what it drew is here: it is asked to draw its screen again. */
     internal var stale = false
+    /** A page it asks for right after the user typed or ran something: opened for them, once. */
+    var toOpen: String? = null; internal set
     /** Still going, or about to. */
     val going get() = done == null && problem == null
 }
@@ -59,6 +61,8 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     private val following = HashMap<Ran, Job>()
     private var starting = 0
     private var settling: Job? = null
+    /** When the user last typed or ran something here. */
+    private var given = 0L
 
     private fun changed() { changes.value++; onChange() }
 
@@ -81,6 +85,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
             if (starting > 0) continue // one of these is the command just given
             val b = Ran(next++, j.job, j.command, screenOf(j.text, j.columns, j.lines), j.size, j.cut, j.columns != null, j.done)
             b.screen.replies = ""
+            if (b.done != null) b.screen.asked = null // a page from another time
             all.add(after++, b)
             if (b.going) {
                 b.stale = j.cut && b.screen.whole
@@ -95,6 +100,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
 
     /** A command of the user's: after the one before it, unless that one was left running. */
     fun run(command: String): Ran {
+        given = System.nanoTime()
         val b = Ran(next++, null, command, Screen(size.columns, size.lines))
         blocks = blocks + b
         val before = line
@@ -124,7 +130,9 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     }
 
     private fun take(b: Ran, r: ShellOutput) {
+        val asked = b.screen.asked
         b.screen.feed(r.text, r.done != null)
+        if (b.screen.asked != null && b.screen.asked != asked && System.nanoTime() - given < 30_000_000_000L) b.toOpen = b.screen.asked
         b.at = r.at
         b.done = r.done
         val back = b.screen.replies
@@ -174,7 +182,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     }
 
     /** Typed to the program that is being typed to, exactly as given. */
-    fun type(text: String) { live?.let { send(it, text) } }
+    fun type(text: String) { given = System.nanoTime(); live?.let { send(it, text) } }
 
     /** Text put in at once: marked as pasted when the program asks for that. */
     fun paste(text: String) {
@@ -247,7 +255,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     }
 
     /** The page it asked for is open. */
-    fun opened(b: Ran) { b.screen.asked = null; changed() }
+    fun opened(b: Ran) { b.screen.asked = null; b.toOpen = null; changed() }
 
     /** What ended is put away, as `clear` does. */
     fun clear() {

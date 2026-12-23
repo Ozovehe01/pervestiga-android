@@ -63,7 +63,9 @@ NAMES="git adb fastboot gh node npm npx yarn pnpm tsc ts-node vercel gcc g++ cc 
 me=$(readlink -f "$0")
 if [ "${1:-}" = --setup ]; then
   mkdir -p "$2"
-  for n in $NAMES open xdg-open sensible-browser www-browser x-www-browser; do ln -sf "$me" "$2/$n"; done
+  # A copy that may be run: this file may have been put here as plain text, and nothing finds a command in that.
+  cp -f "$me" "$2/.get" && chmod 755 "$2/.get" || exit 1
+  for n in $NAMES open xdg-open sensible-browser www-browser x-www-browser; do ln -sf .get "$2/$n"; done
   exit 0
 fi
 

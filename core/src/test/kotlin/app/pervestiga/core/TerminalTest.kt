@@ -67,6 +67,19 @@ class TerminalTest {
         assertEquals(2, f.asked.size)
     }
 
+    @Test fun aPageAskedForAfterTheUserTypedOpens() = test { t ->
+        val b = t.run("gh auth login"); runCurrent()
+        t.type("\r"); runCurrent()
+        f.say("1", ShellOutput("1", "\u001b]777;open;https://github.com/login/device\u0007", 60)); runCurrent()
+        assertEquals("https://github.com/login/device", b.toOpen)
+        t.opened(b)
+        assertNull(b.toOpen); assertNull(b.screen.asked)
+        // What an earlier one asked for doesn't open when the terminal is looked at again.
+        f.now = TerminalNow(listOf(TerminalJob("5", "gh", "\u001b]777;open;https://a.co/\u0007", false, null, 60, 60, 20), TerminalJob("6", "open", "\u001b]777;open;https://a.co/\u0007", false, JobEnd(0), 60, 60, 20)), "/work")
+        backgroundScope.launch { t.look() }; runCurrent()
+        assertEquals(listOf(null to "https://a.co/", null to null), t.blocks.filter { it.job in setOf("5", "6") }.map { it.toOpen to it.screen.asked })
+    }
+
     @Test fun eachTabIsAShellOfItsOwn() = runTest {
         f.now = TerminalNow(cwd = "/work")
         val all = Terminals(f, backgroundScope)

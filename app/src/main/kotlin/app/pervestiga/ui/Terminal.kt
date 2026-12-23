@@ -587,11 +587,14 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
 
     LaunchedEffect(whole, term) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
 
-    (signIn?.page ?: live?.screen?.asked)?.let { url ->
-        val browser = LocalUriHandler.current
+    val browser = LocalUriHandler.current
+    val asker = live ?: term.blocks.lastOrNull()
+    // Asked for by what the user has just typed or run: it opens by itself. Later, its row waits to be tapped.
+    LaunchedEffect(asker?.toOpen) { asker?.toOpen?.let { if (runCatching { browser.openUri(it) }.isSuccess) term.opened(asker) } }
+    (signIn?.page ?: asker?.screen?.asked)?.let { url ->
         Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Muted("${if (signIn != null) "Sign in at" else "It asks you to open"} ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
-            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(url) }; live?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(url) }; asker?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
         }
