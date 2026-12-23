@@ -43,9 +43,6 @@ object RuffSettings {
     )
 }
 
-/** Notebook lines (% and !) blanked as the runner does (pv_capture.py _without_magics; the web's withoutMagics). */
-fun withoutMagics(code: String): String = Regex("^(\\s*)([%!].*)$", RegexOption.MULTILINE).replace(code) { "${it.groupValues[1]}pass  # ${it.groupValues[2]}" }
-
 /** The guard's problems as the agent reads them: line and message, a name used many times once, at most 8. */
 fun guardProblems(found: List<RuffDiagnostic>): List<Pair<Int, String>> =
     found.map { it.location.row to it.message }.distinctBy { it.second }.take(8)

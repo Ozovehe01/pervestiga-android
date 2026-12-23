@@ -6,6 +6,7 @@ import app.pervestiga.core.guardProblems
 import app.pervestiga.core.withoutMagics
 import app.pervestiga.core.parseRuffOutput
 import app.pervestiga.core.ruffFixAll
+import app.pervestiga.core.shellLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
 class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000) {
     val available: Boolean get() = binary.canExecute()
 
-    suspend fun check(code: String): List<RuffDiagnostic> = run(RuffSettings.checkArgs(), code)
+    suspend fun check(code: String): List<RuffDiagnostic> = run(RuffSettings.checkArgs(), withoutMagics(code))
 
     /** The Assistant's check before a Python run: problems that would make it fail at once (RuffSettings.guardArgs). */
     suspend fun guard(code: String): List<Pair<Int, String>> = guardProblems(run(RuffSettings.guardArgs(), withoutMagics(code)))
@@ -44,7 +45,11 @@ class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000
         parseRuffOutput(out)
     }
 
-    suspend fun fixAll(code: String): String = ruffFixAll(code, ::check)
+    suspend fun fixAll(code: String): String = ruffFixAll(code) { text ->
+        // A shell line isn't Python: nothing on it is changed.
+        val shell = shellLines(text).all.toSet()
+        check(text).map { d -> d.copy(fix = d.fix?.takeIf { f -> f.edits.none { it.location.row - 1 in shell || it.endLocation.row - 1 in shell } }) }
+    }
 
     /** Formats Python code using `ruff format` on stdin, returning the formatted source. */
     suspend fun format(code: String): String = withContext(Dispatchers.IO) {

@@ -1550,6 +1550,8 @@ def _begin(out_dir, globals_, vectors):
     g.setdefault("log", log)
     g.setdefault("save_data", save_data)
     g.setdefault("input", _no_input)
+    g["__pv_shell__"], g["__pv_write__"] = _shell, _write_cell
+    _use_note_env()
     # Also for the code's own modules (a helper file in /lab it imports): they don't see the cell's
     # globals, so log() there was a NameError. A module's own name of the same kind still wins.
     import builtins
@@ -1596,29 +1598,336 @@ def _no_input(prompt=""):
     raise EOFError(INPUT_HINT)
 
 
-MAGIC_LINE = re.compile(r"^(\s*)([%!].*)$")
+# ---------------------------------------------------------------- shell lines
+# A cell may hold what is typed in a terminal, among its Python: `pip install x` or `git clone …` as it is,
+# with a ! or % in front as in a notebook, or a whole %%bash cell. Such a line becomes a call that runs it,
+# on its own line, so every other line keeps its number.
 
 
-def _without_magics(code):
-    """Notebook code's IPython lines (%matplotlib inline, %%time, !pip install x) as no-ops, each
-    on its own line so line numbers stay the same; None when the code has none."""
+class ShellError(RuntimeError):
+    """A shell line of the cell failed."""
+
+
+_ASSIGN = re.compile(r"^(\s*)([A-Za-z_]\w*)\s*=\s*!(.+)$")
+_WORD = re.compile(r"^[A-Za-z][\w.+-]*")
+_INSTALL = re.compile(r"^(?:(?:\S*/)?python[\d.]*\s+-m\s+)?(?:uv\s+)?pip[\d.]*\s+install\b")
+_OWN = ("cd", "export", "source")  # they change this process, so they are done in it
+_ALONE = {"ls", "pwd", "whoami", "nvidia-smi", "make", "tree", "ps"}  # a lone word that is one; df, say, is a table someone forgot to load
+_NOT_COMMANDS = {"print", "exec", "import", "from", "test", "true", "false"}
+
+
+def _has_shell():
+    return sys.platform != "emscripten" and not hasattr(sys, "getandroidapilevel")
+
+
+def _is_command(word):
+    """Whether a line that isn't Python can start with it as a program's name."""
+    import builtins
+    import keyword
+
+    if keyword.iskeyword(word) or word in _NOT_COMMANDS or hasattr(builtins, word):
+        return False
+    if re.match(r"^(?:pip|python)[\d.]*$", word) or word in _OWN:
+        return True
+    import shutil
+
+    return _has_shell() and shutil.which(word, path=_shell_env()["PATH"]) is not None
+
+
+def _call(indent, command, form):
+    return f"{indent}__pv_shell__({command!r}, {form!r})"
+
+
+def _shell_line(line):
+    """The Python for a line of a terminal or a notebook, or None when it is neither."""
+    m = _ASSIGN.match(line)
+    if m:
+        return f"{m[1]}{m[2]} = __pv_shell__({m[3].strip()!r}, 'lines')"
+    indent = line[: len(line) - len(line.lstrip())]
+    text = line.strip()
+    if text.startswith("!"):
+        return _call(indent, text.lstrip("!").strip(), "!")
+    if text.startswith("%"):
+        name, _, rest = text.lstrip("%").partition(" ")
+        rest = rest.strip()
+        if name in ("pip", "conda", "mamba", "uv", "cd"):
+            return _call(indent, f"{name} {rest}".strip(), "bare")
+        if name in ("env", "set_env") and rest:
+            key, _, value = rest.partition("=") if "=" in rest else rest.partition(" ")
+            return _call(indent, f"export {key.strip()}={value.strip()!r}", "bare") if value else f"{indent}print(__import__('os').environ.get({key.strip()!r}, ''))"
+        if name in ("run", "system", "sx"):
+            return _call(indent, f"python {rest}" if name == "run" else rest, "bare")
+        if name == "time" and rest and not text.startswith("%%"):
+            return indent + rest
+        _skipped.append(name)
+        return f"{indent}pass  # {text}"
+    word = _WORD.match(text)
+    if word and re.match(r"(?:\s+[^=\s]|$)", text[word.end():]) and _is_command(word[0]):
+        return _call(indent, text, "bare")
+    return None
+
+
+_skipped = []
+
+
+def _whole_cell(lines):
+    """A cell whose first line says what all of it is (%%bash, %%writefile), as Python; None otherwise."""
+    at = next((n for n, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("#")), None)
+    m = re.match(r"^%%(bash|sh|script|writefile|file)\b\s*(.*)$", lines[at]) if at is not None else None
+    if not m:
+        return None
+    body = "\n".join(lines[at + 1 :])
+    if m[1] in ("writefile", "file"):
+        add = re.match(r"^(?:-a|--append)\s+", m[2])
+        name = m[2][add.end() if add else 0 :].strip().strip("\"'")
+        call = f"__pv_write__({name!r}, {body!r}, {bool(add)})"
+    else:
+        call = _call("", body, "bare")
+    return "\n".join([""] * at + [call])
+
+
+def _plain_commands(code, tree):
+    """Lines that read as Python and mean a command (ls, ls -la, cd /data, nvidia-smi): they start with a name the cell doesn't have."""
     lines = code.split("\n")
-    out = [MAGIC_LINE.sub(r"\1pass  # \2", line) if MAGIC_LINE.match(line) else line for line in lines]
-    return "\n".join(out) if out != lines else None
+    found = [n for n in ast.walk(tree) if isinstance(n, ast.Expr) and n.lineno == n.end_lineno and isinstance(n.value, (ast.Name, ast.BinOp, ast.Compare))]
+    if not found:
+        return None
+    bound = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            bound.add(n.id)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(n.name)
+        elif isinstance(n, ast.arg):
+            bound.add(n.arg)
+        elif isinstance(n, ast.alias):
+            if n.name == "*":
+                return None
+            bound.add((n.asname or n.name).split(".")[0])
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            bound.add(n.name)
+    changed = False
+    for n in found:
+        line = lines[n.lineno - 1]
+        text = line.strip()
+        if re.match(r"\w*", text)[0] in bound or not re.match(r"^[A-Za-z][\w.+-]*(?:\s+[-/~+%]\S.*)?$", text) or not (" " in text or text in _ALONE) or not _is_command(_WORD.match(text)[0]):
+            continue
+        lines[n.lineno - 1] = _call(line[: len(line) - len(line.lstrip())], text, "bare")
+        changed = True
+    return "\n".join(lines) if changed else None
+
+
+def _parse(code, filename):
+    """The code with its shell lines made into calls, and its tree. Code that is Python as written is left alone."""
+    del _skipped[:]
+    lines = code.split("\n")
+    whole = _whole_cell(lines)
+    if whole is not None:
+        return whole, ast.parse(whole, filename, "exec")
+    try:
+        tree = ast.parse(code, filename, "exec")
+    except SyntaxError as first:
+        error = first
+    else:
+        plain = _plain_commands(code, tree)
+        return (plain, ast.parse(plain, filename, "exec")) if plain is not None else (code, tree)
+    done = set()
+    while True:
+        # Only the line Python stopped at is looked at, so one inside a string stays as it is.
+        n = (error.lineno or 0) - 1
+        if not 0 <= n < len(lines) or n in done:
+            raise error
+        end = n
+        text = lines[n]
+        while text.endswith("\\") and end + 1 < len(lines):  # one command over several lines
+            end += 1
+            text = text[:-1].rstrip() + " " + lines[end].strip()
+        new = _shell_line(text)
+        if new is None:
+            raise error
+        lines[n : end + 1] = [new] + [""] * (end - n)
+        done.add(n)
+        now = "\n".join(lines)
+        try:
+            tree = ast.parse(now, filename, "exec")
+        except SyntaxError as e:
+            error = e
+            continue
+        if _skipped and _session is not None:
+            _session.note(f"Notebook-only lines were skipped: {', '.join('%' + s for s in dict.fromkeys(_skipped))}.")
+        plain = _plain_commands(now, tree)
+        return (plain, ast.parse(plain, filename, "exec")) if plain is not None else (now, tree)
+
+
+def as_python(code):
+    """The code as Python alone, for what reads its imports; as it is when it can't be read."""
+    try:
+        return _parse(code, "<cell>")[0]
+    except (SyntaxError, ValueError):
+        return code
+
+
+def _note_env():
+    """The note's own Python packages, npm folder and home (pv_machine.py lasting(): the terminal's too), or None."""
+    at = os.environ.get("PV_ENV")
+    return at if at and _has_shell() and os.path.isdir(os.environ.get("PV_LAB", "/lab")) else None
+
+
+def _site(at):
+    return os.path.join(at, "py", "lib", f"python{sys.version_info[0]}.{sys.version_info[1]}", "site-packages")
+
+
+def _use_note_env():
+    """What was installed for the note, in its terminal or an earlier cell, can be imported."""
+    at = _note_env()
+    if at and os.path.isdir(_site(at)) and _site(at) not in sys.path:
+        import site
+
+        known = set(sys.path)
+        site.addsitedir(_site(at))
+        new = [p for p in sys.path if p not in known]
+        sys.path[:] = [*sys.path[:1], *new, *(p for p in sys.path[1:] if p in known)]
+
+
+def _shell_env():
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_ROOT_USER_ACTION": "ignore", "PIP_BREAK_SYSTEM_PACKAGES": "1", "DEBIAN_FRONTEND": "noninteractive", "GIT_TERMINAL_PROMPT": "0"}
+    path = [os.path.dirname(sys.executable), env.get("PATH", os.defpath), "/usr/games"]
+    at = _note_env()
+    if at and os.path.isdir(os.path.join(at, "py", "bin")):
+        path[:0] = [os.path.join(at, "py", "bin"), os.path.join(at, "npm", "bin"), os.path.join(at, "home", ".local", "bin")]
+        env.update({"HOME": os.path.join(at, "home"), "VIRTUAL_ENV": os.path.join(at, "py"), "NPM_CONFIG_PREFIX": os.path.join(at, "npm"), "PIP_CACHE_DIR": "/tmp/cache/pip", "NPM_CONFIG_CACHE": "/tmp/cache/npm"})
+    # Commands that aren't installed install themselves the first time (pv_get.sh, next to this file on the server).
+    get = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pv_get.sh")
+    if os.path.isfile(get):
+        tools = os.path.join(os.path.dirname(get), ".tools")
+        if not os.path.isdir(tools):
+            import subprocess
+
+            os.chmod(get, 0o755)  # each tool is a link to it
+            subprocess.run(["bash", get, "--setup", tools], capture_output=True, check=False)
+        path.append(tools)
+    env["PATH"] = os.pathsep.join(path)
+    return env
+
+
+def _make_note_env():
+    """As pv_machine.py lasting() makes it: on top of the machine's own packages, without a second pip."""
+    at = _note_env()
+    if not at or os.path.exists(os.path.join(at, "py", "bin", "pip")):
+        return
+    import subprocess
+
+    py = os.path.join(at, "py")
+    os.makedirs(os.path.join(at, "home"), exist_ok=True)
+    subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", "--without-pip", py], capture_output=True, timeout=120, check=False)
+    for name in ("pip3", "pip") if os.path.isdir(os.path.join(py, "bin")) else ():
+        with open(os.path.join(py, "bin", name), "w") as f:
+            f.write(f'#!/bin/sh\nexec "{py}/bin/python3" -m pip "$@"\n')
+        os.chmod(os.path.join(py, "bin", name), 0o755)
+
+
+def _filled(command, frame):
+    """{name} in a command is the cell's value, as in a notebook; braces that are the shell's own stay."""
+
+    def value(m):
+        try:
+            return str(eval(m[1], frame.f_globals, frame.f_locals))
+        except Exception:
+            return m[0]
+
+    return re.sub(r"(?<![$\\{])\{([A-Za-z_][\w.]*(?:\[[^\[\]{}]*\])?)\}", value, command)
+
+
+def _in_this_process(command):
+    """cd, export and source, whose point is what they leave behind. True when it was one of them."""
+    import shlex
+
+    m = re.match(r"^(cd|export|source|\.)(?:\s+(.*))?$", command, re.S)
+    if not m or re.search(r"[;&|\n]", m[2] or ""):
+        return False
+    if m[1] == "cd":
+        to = " ".join(shlex.split(m[2] or "~"))
+        os.chdir(os.path.expanduser(os.path.expandvars(to)))
+    elif m[1] == "export":
+        for part in shlex.split(m[2] or ""):
+            key, eq, value = part.partition("=")
+            if eq:
+                os.environ[key] = os.path.expandvars(value)
+    else:
+        import subprocess
+
+        r = subprocess.run(["bash", "-c", f"source {m[2]} >&2 && env -0"], stdout=subprocess.PIPE, check=False)
+        if r.returncode:
+            raise ShellError(f"`{command}` failed (exit {r.returncode}).")
+        os.environ.update(dict(v.split("=", 1) for v in r.stdout.decode(errors="replace").split("\0") if "=" in v))
+    return True
+
+
+def _shell(command, form="!"):
+    """Runs a shell line of the cell, its output shown as it comes. `form`: "!" goes on when it fails, as a
+    notebook does; "bare" (and any install) stops the cell; "lines" gives the output back as a list."""
+    command = _filled(command, sys._getframe(1)) if form in ("!", "lines") else command
+    install = _INSTALL.match(command)
+    if not _has_shell():
+        if install:
+            if _session is not None:
+                _session.note("Packages install by themselves here, from what the code imports.")
+            return None
+        raise ShellError("A shell command needs the server: choose Run on server for this cell.")
+    if form != "lines" and _in_this_process(command):
+        return None
+    import codecs
+    import subprocess
+    import threading
+
+    if install:
+        _make_note_env()
+    sys.stdout.flush()
+    p = subprocess.Popen(["bash", "-c", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=_shell_env(), bufsize=0)
+    kept = []
+    show = sys.stdout
+
+    def follow():
+        text = codecs.getincrementaldecoder("utf-8")("replace")
+        while True:
+            data = os.read(p.stdout.fileno(), 65536)
+            part = text.decode(data, final=not data)
+            if form == "lines":
+                kept.append(part)
+            elif part:
+                show.write(part)
+                show.flush()
+            if not data:
+                return
+
+    reader = threading.Thread(target=follow, daemon=True)
+    reader.start()
+    p.wait()
+    reader.join(None if form == "lines" else 2)  # what it left running with & may still hold its output
+    if install:
+        import importlib
+
+        _use_note_env()
+        importlib.invalidate_caches()
+    if form == "lines":
+        return "".join(kept).splitlines()
+    if p.returncode and (install or form == "bare"):
+        first = command.strip().split("\n")[0]
+        raise ShellError(f"`{first[:200]}` failed (exit {p.returncode}): see what it said above.")
+    return None
+
+
+def _write_cell(name, body, add):
+    """%%writefile: the rest of the cell, as a file."""
+    path = os.path.expanduser(name)
+    with open(path, "a" if add else "w", encoding="utf-8") as f:
+        f.write(body if body.endswith("\n") or not body else body + "\n")
+    print(f"{'Added to' if add else 'Wrote'} {name}")
 
 
 def _compile(code, filename):
     """The code without its last line when that is an expression (shown like a notebook cell's value), and that line."""
-    try:
-        tree = ast.parse(code, filename, "exec")
-    except SyntaxError:
-        # Only when the code isn't Python as written: a % or ! line in a string is left alone.
-        plain = _without_magics(code)
-        if plain is None:
-            raise
-        tree = ast.parse(plain, filename, "exec")
-        if _session is not None:
-            _session.note("Notebook-only lines (% and !) were skipped. Packages install by themselves here; to name one, write # pip: <name>.")
+    tree = _parse(code, filename)[1]
     last = None
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         last = ast.Expression(tree.body.pop().value)
@@ -1712,6 +2021,8 @@ def user_traceback(exc, filename):
     tb = exc.__traceback__
     while tb is not None and tb.tb_frame.f_code.co_filename != filename:
         tb = tb.tb_next
+    if tb is not None and isinstance(exc, ShellError):
+        tb.tb_next = None  # the line of the cell, not how it was run
     return "".join(traceback.format_exception(type(exc), exc, tb if tb is not None else exc.__traceback__))
 
 
@@ -1771,7 +2082,8 @@ def main(argv):
             sys.stdout.write("\n" + BUNDLE_MARK + b + "\n")
         sys.stdout.flush()
         return status
-    path, out_dir = argv[1], argv[2]
+    start = os.getcwd()
+    path, out_dir = argv[1], os.path.abspath(argv[2])  # the code may go to another folder
     with open(path, encoding="utf-8") as f:
         code = f.read()
     status = 0
@@ -1781,6 +2093,7 @@ def main(argv):
     except SystemExit as e:
         status = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
     except BaseException as e:
+        os.chdir(start)  # where its lines are read from
         text = user_traceback(e, path)
         sys.stderr.write(text + gpu_hint(text))
         status = 1

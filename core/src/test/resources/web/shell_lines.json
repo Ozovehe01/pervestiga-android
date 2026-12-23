@@ -1,0 +1,406 @@
+{
+  "names": [
+    "pip",
+    "pip3",
+    "python",
+    "python3",
+    "uv",
+    "conda",
+    "mamba",
+    "apt",
+    "apt-get",
+    "sudo",
+    "git",
+    "gh",
+    "ls",
+    "cd",
+    "pwd",
+    "cat",
+    "head",
+    "tail",
+    "mkdir",
+    "rm",
+    "cp",
+    "mv",
+    "touch",
+    "wget",
+    "curl",
+    "unzip",
+    "zip",
+    "tar",
+    "gunzip",
+    "node",
+    "npm",
+    "npx",
+    "yarn",
+    "pnpm",
+    "bash",
+    "sh",
+    "chmod",
+    "chown",
+    "find",
+    "grep",
+    "sed",
+    "awk",
+    "echo",
+    "export",
+    "source",
+    "which",
+    "make",
+    "cmake",
+    "gcc",
+    "g++",
+    "go",
+    "cargo",
+    "rustc",
+    "java",
+    "javac",
+    "ssh",
+    "scp",
+    "rsync",
+    "df",
+    "du",
+    "ps",
+    "whoami",
+    "uname",
+    "wc",
+    "sort",
+    "uniq",
+    "tree",
+    "ln",
+    "diff",
+    "nvidia-smi",
+    "hf",
+    "huggingface-cli",
+    "modal",
+    "vercel",
+    "aws",
+    "wandb",
+    "jupyter",
+    "pytest",
+    "ruff",
+    "black",
+    "ffmpeg",
+    "docker",
+    "kubectl"
+  ],
+  "cells": [
+    {
+      "code": "pip install modal",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # pip install modal"
+    },
+    {
+      "code": "!ls",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # !ls"
+    },
+    {
+      "code": "x = !ls *.csv",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "x = []  # x = !ls *.csv"
+    },
+    {
+      "code": "%pip install a",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # %pip install a"
+    },
+    {
+      "code": "python -m pip install a",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # python -m pip install a"
+    },
+    {
+      "code": "git clone https://github.com/a/b",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # git clone https://github.com/a/b"
+    },
+    {
+      "code": "ls",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # ls"
+    },
+    {
+      "code": "ls -la",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # ls -la"
+    },
+    {
+      "code": "cd data",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # cd data"
+    },
+    {
+      "code": "%%bash\necho 1",
+      "all": [
+        0,
+        1
+      ],
+      "needs": [
+        0,
+        1
+      ],
+      "whole": true,
+      "plain": "# %%bash\n# echo 1"
+    },
+    {
+      "code": "import os\n  !echo x",
+      "all": [
+        1
+      ],
+      "needs": [
+        1
+      ],
+      "whole": false,
+      "plain": "import os\n  pass  # !echo x"
+    },
+    {
+      "code": "nvidia-smi",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # nvidia-smi"
+    },
+    {
+      "code": "df -h",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "whole": false,
+      "plain": "pass  # df -h"
+    },
+    {
+      "code": "import pip",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "import pip"
+    },
+    {
+      "code": "print(1)",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "print(1)"
+    },
+    {
+      "code": "%matplotlib inline",
+      "all": [
+        0
+      ],
+      "needs": [],
+      "whole": false,
+      "plain": "pass  # %matplotlib inline"
+    },
+    {
+      "code": "%time f()",
+      "all": [
+        0
+      ],
+      "needs": [],
+      "whole": false,
+      "plain": "f()"
+    },
+    {
+      "code": "head = 3\nhead",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "head = 3\nhead"
+    },
+    {
+      "code": "find = {}\nfind",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "find = {}\nfind"
+    },
+    {
+      "code": "df",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "df"
+    },
+    {
+      "code": "s = '''\n!ls\npip install x\n'''",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "s = '''\n!ls\npip install x\n'''"
+    },
+    {
+      "code": "x != 3",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "x != 3"
+    },
+    {
+      "code": "go = 1\ngo -1",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "go = 1\ngo -1"
+    },
+    {
+      "code": "for node in nodes:\n    node",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "for node in nodes:\n    node"
+    },
+    {
+      "code": "%%writefile a.py\npip install x",
+      "all": [
+        0,
+        1
+      ],
+      "needs": [],
+      "whole": true,
+      "plain": "# %%writefile a.py\n# pip install x"
+    },
+    {
+      "code": "# pip install x",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "# pip install x"
+    },
+    {
+      "code": "ls = [1]\nls",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "ls = [1]\nls"
+    },
+    {
+      "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
+      "all": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "needs": [
+        1,
+        3
+      ],
+      "whole": false,
+      "plain": "pass  # %matplotlib inline\nfiles = []  # files = !ls\na = 1\npass  # pip install y\nb = a"
+    },
+    {
+      "code": "# first\n%%sh\nls\n\nls",
+      "all": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "needs": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "whole": true,
+      "plain": "# first\n# %%sh\n# ls\n# \n# ls"
+    },
+    {
+      "code": "def make(x):\n    return x\nmake",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "def make(x):\n    return x\nmake"
+    },
+    {
+      "code": "sort in names",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "sort in names"
+    },
+    {
+      "code": "s = \"\"\"open\n!ls",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "s = \"\"\"open\n!ls"
+    },
+    {
+      "code": "",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": ""
+    },
+    {
+      "code": "a = '%d' % 3",
+      "all": [],
+      "needs": [],
+      "whole": false,
+      "plain": "a = '%d' % 3"
+    }
+  ]
+}

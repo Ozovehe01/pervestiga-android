@@ -196,7 +196,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; running = true
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
-        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "This code uses ${serverLibs.take(3).joinToString(", ")}, which ${if (serverLibs.size == 1) "runs" else "run"} on the server, so it's running there.\n")
+        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "This code uses ${serverLibs.take(3).joinToString(", ")}, which ${if (serverLibs.size == 1 && " " !in serverLibs[0]) "runs" else "run"} on the server, so it's running there.\n")
         if (!onDevice) phonePathsIn(src, PhoneStore.connected.value).firstOrNull()?.let { p ->
             buffer.add(Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
         }

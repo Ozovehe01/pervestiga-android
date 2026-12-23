@@ -37,8 +37,9 @@ fun topLevelImports(code: String): List<String> {
     return found
 }
 
-/** The libraries a Python cell imports that only the server has (PyTorch, XGBoost, transformers, …). */
-fun serverOnlyImports(code: String): List<String> = topLevelImports(code).filter { it !in STDLIB && it !in DEVICE_PYTHON && it !in PHONE_PYTHON }
+/** The libraries a Python cell imports that only the server has (PyTorch, XGBoost, transformers, …), and "shell commands" when it has some. */
+fun serverOnlyImports(code: String): List<String> =
+    topLevelImports(code).filter { it !in STDLIB && it !in DEVICE_PYTHON && it !in PHONE_PYTHON } + if (needsShell(code)) listOf("shell commands") else emptyList()
 
 /** A Python cell importing a library only the server has runs there; otherwise where the model asked, or the phone. */
 fun runPlace(language: String, code: String, asked: String?): String? =
