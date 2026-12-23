@@ -27,6 +27,8 @@ import app.pervestiga.core.readPlace
 import app.pervestiga.core.runsOnDevice
 import app.pervestiga.core.runsOnServer
 import app.pervestiga.core.serverOnlyImports
+import app.pervestiga.core.RunError
+import app.pervestiga.core.terminalCommand
 import app.pervestiga.core.toLastRun
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.Backend
@@ -185,6 +187,15 @@ class CellRun(private val context: Context, private val cellId: String, private 
 
     /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). */
     fun start(lang: String, src: String, asked: String): Job? {
+        // A command meant for a terminal isn't run by a cell, as in Jupyter: it says so (core terminalCommand).
+        if (lang == "python") terminalCommand(src)?.let { c ->
+            scope.launch { RunCode.keep(cellId, src) }
+            output.clear(); hasOutput = true; ranHash = codeHash(src)
+            live = null; hideSaved = true; loggedNow = null
+            val said = RunResult(RunOutcome.Error, RunError(c.message, c.line), 0)
+            result = said
+            return track(persistRun(emptyList(), said, "browser", src, null))
+        }
         // A Python cell importing a library only the server has (PyTorch, XGBoost, transformers, …) runs
         // there straight away, for Run, Run all and the Assistant alike (the web's cell-block run()).
         val serverLibs = serverLibs(lang, src, asked)

@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,9 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEvent
@@ -66,6 +71,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -98,6 +104,7 @@ import app.pervestiga.core.Machine
 import app.pervestiga.core.Machines
 import app.pervestiga.core.Ran
 import app.pervestiga.core.Terminal
+import app.pervestiga.core.Terminals
 import app.pervestiga.core.TextLook
 import app.pervestiga.core.TextRun
 import app.pervestiga.core.asksSecret
@@ -107,6 +114,7 @@ import app.pervestiga.core.folderName
 import app.pervestiga.core.goTo
 import app.pervestiga.core.isHandBack
 import app.pervestiga.core.keyBytes
+import app.pervestiga.core.tabName
 import app.pervestiga.core.unfinished
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.PhoneStore
@@ -115,8 +123,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// The note's terminal, under its cells (the web's components/notes/terminal-dock.tsx): one shell, the
-// Assistant's too, on this phone or on the cloud's computer. What it knows: core/Terminal.kt.
+// The note's terminal, under its cells (the web's components/notes/terminal-dock.tsx), on this phone or on the
+// cloud's computer. Each tab is a shell of its own; the first is the Assistant's too. What it knows: core/Terminal.kt.
 
 /** One command and what it printed. [live]: still going. */
 @Composable
@@ -154,7 +162,8 @@ private val MONO = TextStyle(fontFamily = Type.mono, fontSize = 13.sp, lineHeigh
 /** Lines of output drawn as one piece: only the last piece is drawn again as more comes. */
 private const val PIECE = 30
 private const val LEAST = 0.22f
-private const val MOST = 0.92f
+/** At its tallest only an edge of the note is left, to pull it down by. */
+private const val MOST = 0.98f
 
 /** What the user chose last: its height, as a share of the screen, and which computer. */
 private object TerminalKept {
@@ -165,14 +174,15 @@ private object TerminalKept {
     fun place(c: Context, v: String) = prefs(c).edit().putString("terminal_place", v).apply()
 }
 
-/** [machines]: where commands can run now. [working]: the Assistant is at it, so its commands show as they come. [room]: the height there is. */
+/** [machines]: where commands can run now. [working]: the Assistant is at it, so its commands show as they come. [room]: the height there is. [given]: a command from a cell, run in the cloud, where the note's server cells find what it installs. */
 @Composable
-fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, title: suspend () -> String, onClose: () -> Unit) {
+fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val chosen by WorkPlace.current.collectAsState()
     val all = remember(chosen) { machines() }
     var place by remember { mutableStateOf(TerminalKept.place(context)) }
     val at = if (all?.phone != null && (place == Machines.PHONE || all.cloud == null)) Machines.PHONE else Machines.CLOUD
+    LaunchedEffect(given) { if (given != null && all?.cloud != null) place = Machines.CLOUD }
     val machine = all?.at(at)
     if (machine == null) return Row(Modifier.fillMaxWidth().background(t.shell).topLine(t.line).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("The terminal isn’t available right now.", Modifier.weight(1f), style = Type.sm, color = t.muted)
@@ -188,12 +198,13 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, title: s
     Column(Modifier.fillMaxWidth().height(minOf(screen * share, room - 8.dp)).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
         androidx.compose.runtime.key(machine) {
             Shell(
-                machine, at == Machines.PHONE, working, title, drag,
-                tall = share > 0.8f,
-                onTall = { share = if (share > 0.8f) 0.48f else MOST; TerminalKept.height(context, share) },
+                machine, at == Machines.PHONE, working, drag,
+                tall = share > MOST - 0.05f,
+                onTall = { share = if (share > MOST - 0.05f) 0.48f else MOST; TerminalKept.height(context, share) },
                 places = if (both) ({
                     Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
                 }) else null,
+                given = given.takeIf { at == Machines.CLOUD || all?.cloud == null }, onTaken = onTaken,
                 onClose = onClose,
             )
         }
@@ -201,27 +212,29 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, title: s
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, title: suspend () -> String, drag: Modifier, tall: Boolean, onTall: () -> Unit, places: (@Composable () -> Unit)?, onClose: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, drag: Modifier, tall: Boolean, onTall: () -> Unit, places: (@Composable () -> Unit)?, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val term = remember { Terminal(machine, scope, words = { Accounts.message(it, "run_server") }) }
+    val tabs = remember { Terminals(machine, scope, words = { Accounts.message(it, "run_server") }) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var problem by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var github by remember { mutableStateOf<String?>(null) }
+    /** The tab asked to close while something runs in it. */
+    var leaving by remember { mutableStateOf<Terminal?>(null) }
     val folders by PhoneStore.connected.collectAsState()
 
     // Drawn at most thirty times a second, however fast a program prints.
     var seen by remember { mutableIntStateOf(0) }
-    LaunchedEffect(term) { term.version.collect { seen = it; delay(33) } }
+    LaunchedEffect(tabs) { tabs.version.collect { seen = it; delay(33) } }
+    val term = seen.let { tabs.on }
 
     suspend fun look() {
-        try { term.look(); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
+        try { tabs.look(); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
         ready = true
     }
-    LaunchedEffect(term, working) { look(); while (working) { delay(3_000); look() } }
-    androidx.lifecycle.compose.LifecycleResumeEffect(term) { val again = scope.launch { look() }; onPauseOrDispose { again.cancel() } }
+    LaunchedEffect(tabs, working) { look(); while (working) { delay(3_000); look() } }
+    androidx.lifecycle.compose.LifecycleResumeEffect(tabs) { val again = scope.launch { look() }; onPauseOrDispose { again.cancel() } }
 
     val live = seen.let { term.live }
     val whole = live?.screen?.whole == true
@@ -232,35 +245,54 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     fun end() { up = false; scope.launch { list.scrollToItem(0) } }
     LaunchedEffect(seen) { if (!up && !list.isScrollInProgress) list.requestScrollToItem(0) }
 
+    LaunchedEffect(given, ready) {
+        if (given == null || !ready) return@LaunchedEffect
+        onTaken()
+        if (tabs.on.live != null) tabs.open()
+        tabs.on.run(given); end()
+    }
+    fun show(then: () -> Unit) { then(); leaving = null; end() }
+    fun close(o: Terminal) = show { scope.launch { try { tabs.close(o) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } } }
     fun go(name: String) { term.run(goTo(name)); end() }
     val add = rememberFolderConnector({ problem = it }) { go(it) }
 
-    Row(Modifier.fillMaxWidth().then(drag).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (live != null) {
-            Row(Modifier.weight(1f).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Arc(t.run, 14.dp)
-                Text(firstWord(live.command), style = MONO, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            BarText("New", "New command: this one goes on running") { term.leave() }
-            BarText("Stop", "Stop ${firstWord(live.command)}") { term.stop(live) }
-        } else {
-            Box(Modifier.weight(1f)) { if (places != null) places() else Text("Terminal", style = Type.sm, color = t.fg) }
-            Box {
-                IconTap(Icons.More, "More") { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = t.bg) {
-                    if (phone) {
-                        folders.forEach { f -> Choice("Go to ${f.name}") { menu = false; go(f.name) } }
-                        Choice(if (folders.isEmpty()) "Work in a folder on this phone" else "Add a folder") { menu = false; add() }
-                    }
-                    Choice("GitHub") { menu = false; scope.launch { github = runCatching { title() }.getOrDefault("") } }
-                    if (seen.let { term.blocks }.any { !it.going }) Choice("Clear") { menu = false; term.clear() }
+    // With both computers to choose from, that has its place first and the tabs a line of their own.
+    if (places != null) Row(Modifier.fillMaxWidth().then(drag).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { places() }
+        Size(tall, onTall)
+        IconTap(Icons.X, "Close the terminal", onClick = onClose)
+    }
+    Row(Modifier.fillMaxWidth().then(drag).heightIn(min = 44.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                seen.let { tabs.all }.forEach { o ->
+                    androidx.compose.runtime.key(o.tab) { Tab(o, o === term, tabs.all.size > 1, seen, { show { tabs.show(o) } }) { if (o.blocks.any { it.going }) leaving = o else close(o) } }
                 }
             }
+            IconTap(Icons.Plus, "New terminal") { show { tabs.open() } }
         }
-        Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onTall).semantics { contentDescription = if (tall) "Make the terminal shorter" else "Make the terminal taller" }, contentAlignment = Alignment.Center) {
-            BjIcon(Icons.Chevron, Modifier.rotate(if (tall) 90f else -90f), tint = t.muted, size = 16.dp)
+        if (live != null) BarText("Stop", "Stop ${firstWord(live.command)}") { term.stop(live) }
+        else if (phone || term.blocks.any { !it.going }) Box {
+            IconTap(Icons.More, "More") { menu = true }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = t.bg) {
+                if (phone) {
+                    folders.forEach { f -> Choice("Go to ${f.name}") { menu = false; go(f.name) } }
+                    Choice(if (folders.isEmpty()) "Work in a folder on this phone" else "Add a folder") { menu = false; add() }
+                }
+                if (term.blocks.any { !it.going }) Choice("Clear") { menu = false; term.clear() }
+            }
         }
-        IconTap(Icons.X, "Close the terminal", onClick = onClose)
+        if (places == null) {
+            Size(tall, onTall)
+            IconTap(Icons.X, "Close the terminal", onClick = onClose)
+        }
+    }
+    leaving?.takeIf { it in tabs.all }?.let { o ->
+        Row(Modifier.fillMaxWidth().bottomLine(t.line).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Muted("Still running.", Modifier.weight(1f), Type.sm)
+            BarText("Keep", "Keep it open") { leaving = null }
+            Box(Modifier.heightIn(min = 44.dp).clip(CutMd).chargeClick { close(o) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Text("Stop and close", style = Type.sm.copy(fontSize = 13.sp), color = t.fail) }
+        }
     }
 
     // The terminal is as wide and tall as what it is shown in.
@@ -271,7 +303,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     val line = with(density) { (MONO.fontSize.toPx() * 1.5f) }
     Box(
         Modifier.fillMaxWidth().weight(1f)
-            .onSizeChanged { term.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), (it.height / line).toInt().coerceIn(5, 200)) }
+            .onSizeChanged { tabs.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), (it.height / line).toInt().coerceIn(5, 200)) }
             .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() }; keyboard?.show() } },
     ) {
         val blocks = seen.let { term.blocks }
@@ -287,16 +319,37 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true, verticalArrangement = Arrangement.Top) {
             problem?.let { item("problem") { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { problem = null }) } }
-            blocks.asReversed().forEach { b -> ran(term, b, b === live, seen) { end() } }
+            blocks.asReversed().forEach { b -> ran("${term.tab}", term, b, b === live, seen) { end() } }
         }
     }
 
-    github?.let {
-        Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            GitHubPart(machine, phone, term.cwd, it, { scope.launch { look() } }, { github = null; scope.launch { look() } }, { github = null })
+    Typing(term, live, whole, focus, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
+}
+
+/** One terminal's name in the bar: what runs in it, or the folder it is in. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Tab(o: Terminal, on: Boolean, many: Boolean, seen: Int, onShow: () -> Unit, onClose: () -> Unit) {
+    val at = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(on, o.live) { if (on && many) { delay(50); at.bringIntoView() } }
+    val name = seen.let { tabName(o) }
+    val line = t.fg
+    val said = many || o.live != null || name != "~"
+    Row(Modifier.bringIntoViewRequester(at).then(if (on && many) Modifier.drawBehind { drawLine(line, Offset(8.dp.toPx(), size.height - 6.dp.toPx()), Offset(size.width - 8.dp.toPx(), size.height - 6.dp.toPx()), 1.dp.toPx()) } else Modifier), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp, max = 160.dp).clip(CutMd).selectable(on, role = Role.Tab, onClick = onShow).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            if (o.live != null) Arc(t.run, 14.dp)
+            Text(if (said) name else "Terminal", style = if (said) MONO else Type.sm, color = if (on) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (on && many) Box(Modifier.heightIn(min = 44.dp).widthIn(min = 36.dp).clip(CutMd).chargeClick(onClick = onClose).semantics { contentDescription = "Close $name" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
     }
-    Typing(term, live, whole, focus, seen, ::end, onClose)
+}
+
+@Composable
+private fun Size(tall: Boolean, onTall: () -> Unit) = Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onTall).semantics { contentDescription = if (tall) "Make the terminal shorter" else "Make the terminal taller" }, contentAlignment = Alignment.Center) {
+    BjIcon(Icons.Chevron, Modifier.rotate(if (tall) 90f else -90f), tint = t.muted, size = 16.dp)
 }
 
 @Composable
@@ -312,13 +365,13 @@ private fun Choice(text: String, onClick: () -> Unit) = DropdownMenuItem(text = 
 private fun firstWord(command: String) = commandShown(command).trim().substringBefore('\n').take(60)
 
 /** One command, from its end up (the list is laid out from the bottom): what it printed, then what was typed and how it went. */
-private fun LazyListScope.ran(term: Terminal, b: Ran, live: Boolean, seen: Int, onAgain: () -> Unit) {
+private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onAgain: () -> Unit) {
     val lines = b.screen.show(live)
-    if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
-    for (from in (0 until lines.size step PIECE).reversed()) item("${b.key} $from") {
+    if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("$tab ${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
+    for (from in (0 until lines.size step PIECE).reversed()) item("$tab ${b.key} $from") {
         SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
     }
-    item("${b.key}") { Asked(term, b, live, lines.isNotEmpty(), seen, onAgain) }
+    item("$tab ${b.key}") { Asked(term, b, live, lines.isNotEmpty(), seen, onAgain) }
 }
 
 @Composable
@@ -399,11 +452,13 @@ private const val HELD = "\u200b"
 /** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
 @Composable
 private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusRequester, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
-    var field by remember { mutableStateOf(TextFieldValue()) }
+    // What is typed and not sent stays with its tab.
+    val drafts = remember { HashMap<Terminal, MutableState<TextFieldValue>>() }
+    var field by drafts.getOrPut(term) { mutableStateOf(TextFieldValue()) }
     var ctrl by remember { mutableStateOf(false) }
-    var options by remember { mutableStateOf<List<String>>(emptyList()) }
+    var options by remember(term) { mutableStateOf<List<String>>(emptyList()) }
     /** Going back through what was given before: the place in it, and what had been typed. */
-    var past by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var past by remember(term) { mutableStateOf<Pair<Int, String>?>(null) }
     val scope = rememberCoroutineScope()
     val line = field.text
     val secret = remember(seen, live) { asksSecret(live) }
@@ -492,7 +547,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusReque
         change(line.replaceRange(from, field.selection.max, k), from + k.length)
     }
 
-    LaunchedEffect(whole) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
+    LaunchedEffect(whole, term) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
 
     live?.screen?.asked?.let { url ->
         val browser = LocalUriHandler.current

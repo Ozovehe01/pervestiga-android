@@ -296,8 +296,9 @@ const call = (tool, extra) => ({ tool, ...extra });
     "pip install modal", "!ls", "x = !ls *.csv", "%pip install a", "python -m pip install a", "git clone https://github.com/a/b", "ls", "ls -la", "cd data", "%%bash\necho 1", "import os\n  !echo x", "nvidia-smi", "df -h",
     "import pip", "print(1)", "%matplotlib inline", "%time f()", "head = 3\nhead", "find = {}\nfind", "df", "s = \'\'\'\n!ls\npip install x\n\'\'\'", "x != 3", "go = 1\ngo -1", "for node in nodes:\n    node", "%%writefile a.py\npip install x",
     "# pip install x", "ls = [1]\nls", "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a", "# first\n%%sh\nls\n\nls", "def make(x):\n    return x\nmake", "sort in names", "s = \"\"\"open\n!ls", "", "a = '%d' % 3",
+    "!apt install a \\\n  git b", "from sh import *\nls -1", "modal setup", "%cd /tmp", "%ls", "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
   ];
-  write("shell_lines.json", { names: shell.SHELL_NAMES, cells: cells.map((code) => { const { all, needs, whole } = shell.shellLines(code); return { code, all, needs, whole, plain: shell.withoutMagics(code) }; }) });
+  write("shell_lines.json", { names: shell.SHELL_NAMES, cells: cells.map((code) => { const { all, needs, typed, whole } = shell.shellLines(code); return { code, all, needs, typed, whole, plain: shell.withoutMagics(code), command: shell.terminalCommand(code) }; }) });
 }
 write("agent.json", {
   limits: agent.AGENT_LIMITS,

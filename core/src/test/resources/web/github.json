@@ -137,7 +137,7 @@
       "is": null
     }
   ],
-  "notAllowed": "The user hasn't said Pervestiga may save to ada/notes. Ask them with save_to_github.",
+  "notAllowed": "Nothing was sent: the user hasn't said yet that Pervestiga may save to ada/notes. Tap GitHub in the Assistant and save there once; then git push works. (The Assistant asks with save_to_github.)",
   "config": "# Kept by Pervestiga.\n[init]\n\tdefaultBranch = main\n[safe]\n\tdirectory = *\n[advice]\n\tdetachedHead = false\n[url \"http://127.0.0.1:1/s/\"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = git@github.com:\n\tinsteadOf = ssh://git@github.com/\n[user]\n\tname = Ada\n\temail = 7+Ada@users.noreply.github.com\n",
   "saves": [
     {

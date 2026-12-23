@@ -1599,9 +1599,9 @@ def _no_input(prompt=""):
 
 
 # ---------------------------------------------------------------- shell lines
-# A cell may hold what is typed in a terminal, among its Python: `pip install x` or `git clone …` as it is,
-# with a ! or % in front as in a notebook, or a whole %%bash cell. Such a line becomes a call that runs it,
-# on its own line, so every other line keeps its number.
+# A cell is Python. As in Jupyter, a line marked with ! (`!git clone …`) or % (`%pip install x`), or a whole
+# %%bash cell, is for the shell: it becomes a call that runs it, on its own line, so every other line keeps its
+# number. A command without the mark is a mistake in Python, and belongs in the terminal (shell-lines.ts).
 
 
 class ShellError(RuntimeError):
@@ -1609,29 +1609,13 @@ class ShellError(RuntimeError):
 
 
 _ASSIGN = re.compile(r"^(\s*)([A-Za-z_]\w*)\s*=\s*!(.+)$")
-_WORD = re.compile(r"^[A-Za-z][\w.+-]*")
 _INSTALL = re.compile(r"^(?:(?:\S*/)?python[\d.]*\s+-m\s+)?(?:uv\s+)?pip[\d.]*\s+install\b")
-_OWN = ("cd", "export", "source")  # they change this process, so they are done in it
-_ALONE = {"ls", "pwd", "whoami", "nvidia-smi", "make", "tree", "ps"}  # a lone word that is one; df, say, is a table someone forgot to load
-_NOT_COMMANDS = {"print", "exec", "import", "from", "test", "true", "false"}
+# Jupyter's own names for a few commands, after a %.
+_ALIASES = {"pip", "conda", "mamba", "uv", "cd", "ls", "pwd", "mkdir", "rmdir", "rm", "cp", "mv", "cat"}
 
 
 def _has_shell():
     return sys.platform != "emscripten" and not hasattr(sys, "getandroidapilevel")
-
-
-def _is_command(word):
-    """Whether a line that isn't Python can start with it as a program's name."""
-    import builtins
-    import keyword
-
-    if keyword.iskeyword(word) or word in _NOT_COMMANDS or hasattr(builtins, word):
-        return False
-    if re.match(r"^(?:pip|python)[\d.]*$", word) or word in _OWN:
-        return True
-    import shutil
-
-    return _has_shell() and shutil.which(word, path=_shell_env()["PATH"]) is not None
 
 
 def _call(indent, command, form):
@@ -1639,7 +1623,7 @@ def _call(indent, command, form):
 
 
 def _shell_line(line):
-    """The Python for a line of a terminal or a notebook, or None when it is neither."""
+    """The Python for a line marked as the shell's or the notebook's, or None when it is neither."""
     m = _ASSIGN.match(line)
     if m:
         return f"{m[1]}{m[2]} = __pv_shell__({m[3].strip()!r}, 'lines')"
@@ -1650,7 +1634,7 @@ def _shell_line(line):
     if text.startswith("%"):
         name, _, rest = text.lstrip("%").partition(" ")
         rest = rest.strip()
-        if name in ("pip", "conda", "mamba", "uv", "cd"):
+        if name in _ALIASES:
             return _call(indent, f"{name} {rest}".strip(), "bare")
         if name in ("env", "set_env") and rest:
             key, _, value = rest.partition("=") if "=" in rest else rest.partition(" ")
@@ -1661,9 +1645,6 @@ def _shell_line(line):
             return indent + rest
         _skipped.append(name)
         return f"{indent}pass  # {text}"
-    word = _WORD.match(text)
-    if word and re.match(r"(?:\s+[^=\s]|$)", text[word.end():]) and _is_command(word[0]):
-        return _call(indent, text, "bare")
     return None
 
 
@@ -1686,37 +1667,6 @@ def _whole_cell(lines):
     return "\n".join([""] * at + [call])
 
 
-def _plain_commands(code, tree):
-    """Lines that read as Python and mean a command (ls, ls -la, cd /data, nvidia-smi): they start with a name the cell doesn't have."""
-    lines = code.split("\n")
-    found = [n for n in ast.walk(tree) if isinstance(n, ast.Expr) and n.lineno == n.end_lineno and isinstance(n.value, (ast.Name, ast.BinOp, ast.Compare))]
-    if not found:
-        return None
-    bound = set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
-            bound.add(n.id)
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            bound.add(n.name)
-        elif isinstance(n, ast.arg):
-            bound.add(n.arg)
-        elif isinstance(n, ast.alias):
-            if n.name == "*":
-                return None
-            bound.add((n.asname or n.name).split(".")[0])
-        elif isinstance(n, ast.ExceptHandler) and n.name:
-            bound.add(n.name)
-    changed = False
-    for n in found:
-        line = lines[n.lineno - 1]
-        text = line.strip()
-        if re.match(r"\w*", text)[0] in bound or not re.match(r"^[A-Za-z][\w.+-]*(?:\s+[-/~+%]\S.*)?$", text) or not (" " in text or text in _ALONE) or not _is_command(_WORD.match(text)[0]):
-            continue
-        lines[n.lineno - 1] = _call(line[: len(line) - len(line.lstrip())], text, "bare")
-        changed = True
-    return "\n".join(lines) if changed else None
-
-
 def _parse(code, filename):
     """The code with its shell lines made into calls, and its tree. Code that is Python as written is left alone."""
     del _skipped[:]
@@ -1725,12 +1675,9 @@ def _parse(code, filename):
     if whole is not None:
         return whole, ast.parse(whole, filename, "exec")
     try:
-        tree = ast.parse(code, filename, "exec")
+        return code, ast.parse(code, filename, "exec")
     except SyntaxError as first:
         error = first
-    else:
-        plain = _plain_commands(code, tree)
-        return (plain, ast.parse(plain, filename, "exec")) if plain is not None else (code, tree)
     done = set()
     while True:
         # Only the line Python stopped at is looked at, so one inside a string stays as it is.
@@ -1755,8 +1702,7 @@ def _parse(code, filename):
             continue
         if _skipped and _session is not None:
             _session.note(f"Notebook-only lines were skipped: {', '.join('%' + s for s in dict.fromkeys(_skipped))}.")
-        plain = _plain_commands(now, tree)
-        return (plain, ast.parse(plain, filename, "exec")) if plain is not None else (now, tree)
+        return now, tree
 
 
 def as_python(code):

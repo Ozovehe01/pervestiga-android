@@ -191,6 +191,8 @@ fun AssistantSheet(
     modifier: Modifier = Modifier,
     /** Its height as it changes, so the note can leave room for it at the end. */
     onHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
+    /** The height there is: at its tallest an edge of the note is left above it. */
+    room: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Infinity,
 ) {
     val context = LocalContext.current
     // Saves run in the app's scope, so closing the sheet right after an answer still saves it.
@@ -213,7 +215,7 @@ fun AssistantSheet(
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     val top = CutSheet
     Column(
-        modifier.fillMaxWidth().height((screenDp * size).dp)
+        modifier.fillMaxWidth().height(minOf((screenDp * size).dp, room - 8.dp))
             .shadow(24.dp, top).clip(top).background(t.bg).topLine(t.line)
             // Touches on the panel stay on it (they never reach the note underneath).
             .pointerInput(Unit) { detectTapGestures {} },
@@ -318,7 +320,7 @@ private fun keyboardOpen(): Boolean = androidx.compose.foundation.layout.WindowI
 /** The sheet's heights as a share of the screen (the web's HALF, FULL and CLOSE_BELOW). */
 private object SheetSize {
     const val HALF = 0.55f
-    const val FULL = 0.94f
+    const val FULL = 0.98f
     const val CLOSE_BELOW = 0.35f
     const val MIN = 0.15f
 }

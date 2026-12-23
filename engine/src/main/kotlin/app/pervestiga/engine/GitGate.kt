@@ -86,7 +86,7 @@ class GitGate(
         val service = target.substringAfter('?', "").split("&").firstOrNull { it.startsWith("service=") }?.removePrefix("service=")
         val ask = gitAsk(first[0], path.substringAfter('/', ""), service) ?: throw Refused(404, "Not something git asks for.")
         val key = key()
-        if (ask.writes && key == null) throw Refused(403, "GitHub isn't connected. Connect it in Settings, or with GitHub in the terminal.")
+        if (ask.writes && key == null) throw Refused(403, "GitHub isn't connected. Tap GitHub in the Assistant, or open Settings, to connect it.")
         if (ask.writes && ask.repo.lowercase() !in key!!.repos) throw Refused(403, notAllowed(ask.repo))
 
         val out = open(ask.to)
@@ -109,7 +109,7 @@ class GitGate(
                 }
                 out.responseCode
             } catch (e: SocketTimeoutException) { throw Refused(504, "GitHub didn't answer in time. Try again.") } catch (e: IOException) { throw Refused(502, "GitHub can't be reached. Check the connection and try again.") }
-            if (status == 401) throw Refused(403, if (key == null) "GitHub doesn't let everyone into ${ask.repo}, or there is no such repository. Connect GitHub to open your own." else "GitHub doesn't let this connection in there. Connect GitHub again in Settings.")
+            if (status == 401) throw Refused(403, if (key == null) "GitHub doesn't let everyone into ${ask.repo}, or there is no such repository. To open your own, connect GitHub: tap it in the Assistant, or open Settings." else "GitHub doesn't let this connection in there. Connect GitHub again in Settings.")
             if (status == 404) throw Refused(404, "There is no ${ask.repo} that ${if (key == null) "everyone" else "the user's GitHub account"} can open.")
             to.write("HTTP/1.1 $status OK\r\ncontent-type: ${out.contentType ?: "application/octet-stream"}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n".toByteArray())
             // As it comes: git shows the far side's progress.

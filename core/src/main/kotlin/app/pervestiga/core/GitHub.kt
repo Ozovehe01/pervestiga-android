@@ -35,7 +35,7 @@ fun gitAsk(method: String, path: String, service: String?): GitAsk? {
 }
 
 /** Said by git to whoever pushed where the user hasn't said yes. */
-fun notAllowed(repo: String) = "The user hasn't said Pervestiga may save to $repo. Ask them with save_to_github."
+fun notAllowed(repo: String) = "Nothing was sent: the user hasn't said yet that Pervestiga may save to $repo. Tap GitHub in the Assistant and save there once; then git push works. (The Assistant asks with save_to_github.)"
 
 data class GitUser(val login: String, val id: Long? = null)
 

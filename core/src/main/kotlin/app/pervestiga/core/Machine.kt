@@ -54,12 +54,16 @@ data class ShellOutput(
 @Serializable
 data class TerminalJob(val job: String, val command: String, val text: String = "", val cut: Boolean = false, val done: JobEnd? = null,
     /** All it has printed, in bytes; and its terminal, when it runs in one. */
-    val size: Long = 0, val columns: Int? = null, val lines: Int? = null,
+    val size: Long = 0, val columns: Int? = null, val lines: Int? = null, val tab: Int = 1,
 )
 
-/** The terminal as it stands. [asleep]: the machine isn't running, and wakes with the first command. */
+/** Another of the note's terminals, and the folder it is in. */
 @Serializable
-data class TerminalNow(val jobs: List<TerminalJob> = emptyList(), val cwd: String = "", val asleep: Boolean = false)
+data class TerminalTab(val tab: Int, val cwd: String = "")
+
+/** The terminal as it stands. [tabs]: the ones open beside the first, whose folder is [cwd]. [asleep]: the machine isn't running, and wakes with the first command. */
+@Serializable
+data class TerminalNow(val jobs: List<TerminalJob> = emptyList(), val cwd: String = "", val asleep: Boolean = false, val tabs: List<TerminalTab> = emptyList())
 
 @Serializable
 data class MachineText(val text: String, val lines: Int, val path: String)
@@ -72,10 +76,13 @@ data class MachineEdited(val path: String, val count: Int, val line: Int, val be
 @Serializable
 data class Completion(val word: String = "", val options: List<String> = emptyList())
 
-/** The machine, for one note. Every question throws with words for whoever asked when it can't be done. */
+/**
+ * The machine, for one note. `tab`: which of its terminals, each a shell with a folder and variables of its own; the
+ * first, when none is said, is the Assistant's too. Every question throws with words for whoever asked when it can't be done.
+ */
 interface Machine {
     /** Starts a command; its first output within [wait] seconds. [limit]: its own time limit in seconds. [mark]: say what changed since. [tty]: in a terminal, for a person to type in ([type]). */
-    suspend fun run(command: String, wait: Double, limit: Int? = null, mark: String? = null, tty: Tty? = null): ShellOutput
+    suspend fun run(command: String, wait: Double, limit: Int? = null, mark: String? = null, tty: Tty? = null, tab: Int = 1): ShellOutput
     /** Keys typed to a command that runs in a terminal, as a keyboard sends them (Enter is \r, Ctrl+C is \u0003). */
     suspend fun type(job: String, text: String)
     /** More of a job's output, from [at]. */
@@ -84,7 +91,9 @@ interface Machine {
     /** Looking never starts the machine or keeps it awake. */
     suspend fun jobs(): TerminalNow
     /** What Tab offers for a line being typed. Nothing runs or starts for it. */
-    suspend fun complete(line: String): Completion = Completion()
+    suspend fun complete(line: String, tab: Int = 1): Completion = Completion()
+    /** What ended there isn't shown again; closed ([close]), what runs in it ends too, and it is as new. */
+    suspend fun clear(tab: Int = 1, close: Boolean = false) {}
     suspend fun read(path: String, line: Int? = null): MachineText
     suspend fun write(path: String, text: String): MachineWrote
     suspend fun edit(path: String, find: String, replace: String, all: Boolean = false): MachineEdited
@@ -110,15 +119,17 @@ class CloudMachine(private val note: String, private val post: suspend (JsonObje
         }
     }
 
-    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?) = ask("run", ShellOutput.serializer()) {
+    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int) = ask("run", ShellOutput.serializer()) {
         put("command", command); put("wait", wait); limit?.let { put("limit", it) }; mark?.let { put("mark", it) }
         tty?.let { put("tty", buildJsonObject { put("columns", it.columns); put("lines", it.lines) }) }
+        if (tab != 1) put("tab", tab)
     }
     override suspend fun type(job: String, text: String) { ask("type", JsonObject.serializer()) { put("job", job); put("text", text) } }
     override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = ask("poll", ShellOutput.serializer()) { put("job", job); put("at", at); put("wait", wait); mark?.let { put("mark", it) } }
     override suspend fun stop(job: String) = ask("stop", ShellOutput.serializer()) { put("job", job) }
     override suspend fun jobs() = ask("jobs", TerminalNow.serializer())
-    override suspend fun complete(line: String) = ask("complete", Completion.serializer()) { put("line", line) }
+    override suspend fun complete(line: String, tab: Int) = ask("complete", Completion.serializer()) { put("line", line); if (tab != 1) put("tab", tab) }
+    override suspend fun clear(tab: Int, close: Boolean) { ask("clear", JsonObject.serializer()) { put("tab", tab); put("close", close) } }
     override suspend fun read(path: String, line: Int?) = ask("read", MachineText.serializer()) { put("path", path); line?.let { put("line", it) } }
     override suspend fun write(path: String, text: String) = ask("write", MachineWrote.serializer()) { put("path", path); put("text", text) }
     override suspend fun edit(path: String, find: String, replace: String, all: Boolean) = ask("edit", MachineEdited.serializer()) { put("path", path); put("find", find); put("replace", replace); if (all) put("all", true) }

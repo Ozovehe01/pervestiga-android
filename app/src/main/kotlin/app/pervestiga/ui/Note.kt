@@ -171,6 +171,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     var assistant by remember { mutableStateOf(false) }
     /** The terminal is open under the cells. */
     var terminal by androidx.compose.runtime.saveable.rememberSaveable(note.id) { mutableStateOf(false) }
+    /** A command from a cell, for the terminal to run as soon as it is there. */
+    var given by remember(note.id) { mutableStateOf<String?>(null) }
     val terminalAt = remember(note.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     var preview by remember { mutableStateOf(false) }
     var projectId by remember(note.id) { mutableStateOf(note.projectId) }
@@ -316,7 +318,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     var dismissed by remember { mutableStateOf<Int?>(null) }
     val suggestions = if (typing != null && typing.start != dismissed) linkSuggestions(typing.query, notesIndex, note.id) else emptyList()
 
-    CompositionLocalProvider(LocalCodeKeys provides keys, LocalFormatBar provides formatBar) {
+    CompositionLocalProvider(LocalCodeKeys provides keys, LocalFormatBar provides formatBar, LocalRunInTerminal provides { c -> given = c; terminal = true; assistant = false }) {
         var assistantHeight by remember { mutableStateOf(0.dp) }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val room = maxHeight
@@ -569,7 +571,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                 }
             }
             }
-            if (terminal && !assistant) TerminalDock({ agent.note.machines }, agent.working, room, { title }, onClose = { terminal = false })
+            if (terminal && !assistant) TerminalDock({ agent.note.machines }, agent.working, room, given, onTaken = { given = null }, onClose = { terminal = false })
             }
             sheetFor?.let { b ->
                 FormatSheet(
@@ -604,6 +606,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     agent = agent,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     onHeight = { assistantHeight = it },
+                    room = room,
                 )
                 }
             }

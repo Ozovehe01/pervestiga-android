@@ -20,15 +20,18 @@ class TerminalTest {
         val asked = mutableListOf<String>()
         val polls = HashMap<String, CompletableDeferred<ShellOutput>>()
         private var n = 0
-        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?): ShellOutput {
-            asked += "run $command"
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int): ShellOutput {
+            asked += if (tab == 1) "run $command" else "run $tab $command"
             val job = "${++n}"
-            return if (command.startsWith("quick")) ShellOutput(job, "ok\r\n", 4, JobEnd(0, "", 0.1), "/work") else ShellOutput(job, "name? ", 6)
+            return if (command.startsWith("quick")) ShellOutput(job, "ok\r\n", 4, JobEnd(0, "", 0.1), "/work")
+                else if (command.startsWith("cd ")) ShellOutput(job, "", 0, JobEnd(0, "", 0.1), "/work/${command.drop(3)}") else ShellOutput(job, "name? ", 6)
         }
         override suspend fun type(job: String, text: String) { asked += "type $job $text" }
         override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = CompletableDeferred<ShellOutput>().also { polls[job] = it }.await()
         override suspend fun stop(job: String) = ShellOutput(job).also { asked += "stop $job" }
-        override suspend fun jobs() = TerminalNow(listOf(TerminalJob("90", "ls", "a  b\n", false, JobEnd(0, "", 1.0)), TerminalJob("91", "top", "", false, null, 4, 80, 24)), "/work/repo")
+        override suspend fun clear(tab: Int, close: Boolean) { asked += "clear $tab $close" }
+        var now = TerminalNow(listOf(TerminalJob("90", "ls", "a  b\n", false, JobEnd(0, "", 1.0)), TerminalJob("91", "top", "", false, null, 4, 80, 24)), "/work/repo")
+        override suspend fun jobs() = now
         override suspend fun read(path: String, line: Int?) = error("")
         override suspend fun write(path: String, text: String) = error("")
         override suspend fun edit(path: String, find: String, replace: String, all: Boolean) = error("")
@@ -52,13 +55,27 @@ class TerminalTest {
         assertNull(t.live); assertEquals("name? Ada\nhi", a.screen.text()); assertEquals(0, b.done?.exit); assertEquals("/work", t.cwd)
     }
 
-    @Test fun leftRunningAndReturnedTo() = test { t ->
-        val a = t.run("serve"); runCurrent()
-        t.leave()
-        val b = t.run("quick"); runCurrent()
-        assertEquals(0, b.done?.exit); assertTrue(a.going); assertNull(t.live)
-        t.returnTo(a)
-        assertSame(a, t.live)
+    @Test fun eachTabIsAShellOfItsOwn() = runTest {
+        f.now = TerminalNow(cwd = "/work")
+        val all = Terminals(f, backgroundScope)
+        backgroundScope.launch { all.look() }; runCurrent()
+        val first = all.on
+        first.run("serve"); runCurrent()
+        all.open()
+        all.on.run("cd repo"); runCurrent()
+        assertEquals(listOf("serve", "repo"), all.all.map(::tabName)); assertEquals(2, all.on.tab)
+        assertEquals(listOf("run serve", "run 2 cd repo"), f.asked)
+        all.on.clear(); runCurrent()
+        assertEquals(emptyList<Ran>(), all.on.blocks); assertEquals(listOf("cd repo"), all.on.history()); assertEquals("repo", tabName(all.on))
+        all.show(first)
+        backgroundScope.launch { all.close(first); all.close(all.on) }; runCurrent()
+        assertEquals(listOf(2), all.all.map { it.tab }); assertEquals(2, all.on.tab) // one is always left
+        assertEquals("clear 1 true", f.asked.last())
+        // Opened again: where the last command was, without a first one that has nothing in it.
+        f.now = TerminalNow(listOf(TerminalJob("7", "cd repo", "", false, JobEnd(0), 0, 80, 24, 2)), "/work", tabs = listOf(TerminalTab(2, "/work/repo"), TerminalTab(3, "/work")))
+        val again = Terminals(f, backgroundScope)
+        backgroundScope.launch { again.look() }; runCurrent()
+        assertEquals(listOf(Triple(2, "repo", 1), Triple(3, "~", 0)), again.all.map { Triple(it.tab, tabName(it), it.blocks.size) }); assertEquals(2, again.on.tab)
     }
 
     @Test fun whatRanBefore() = test { t ->

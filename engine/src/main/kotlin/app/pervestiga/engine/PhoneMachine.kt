@@ -16,6 +16,7 @@ import app.pervestiga.core.PhoneShell
 import app.pervestiga.core.ShellOutput
 import app.pervestiga.core.TerminalJob
 import app.pervestiga.core.TerminalNow
+import app.pervestiga.core.TerminalTab
 import app.pervestiga.core.Tty
 import app.pervestiga.core.Workspace
 import app.pervestiga.core.leftOut
@@ -52,14 +53,15 @@ class PhoneHome(
 
 /**
  * The phone's own machine for one note (core Machine.kt), answering as the cloud's does (the web's
- * pv_machine.py): one lasting shell in the Linux inside the app. The note's folder is /work, and each
+ * pv_machine.py): lasting shells in the Linux inside the app, one for each of its terminals (the first is
+ * the Assistant's too). The note's folder is /work, and each
  * folder the user connected is in it under its own name, as a working copy: what is new in the user's
  * folder is there before a command runs, and what the command changed is saved to it afterwards, each
  * original kept first. Something changed on both sides is never written over; it is said.
  */
 class PhoneMachine(
     private val box: LinuxBox,
-    /** The note's own part: work/ (its workspace), jobs/, shell.json. */
+    /** The note's own part: work/ (its workspace), jobs/, shell.json, and shell-2.json … for its other terminals. */
     private val dir: File,
     private val scope: CoroutineScope,
     /** The connected folders now; every change made in one is given to [onChange]. */
@@ -76,11 +78,13 @@ class PhoneMachine(
     @Serializable
     private data class Past(val jobs: List<TerminalJob> = emptyList())
 
-    private class Task(val id: String, val command: String, val out: File, val tty: Tty?) {
+    private class Task(val id: String, val command: String, val out: File, val tty: Tty?, val tab: Int) {
         /** What is typed to it; a command without a terminal reads nothing. */
         val keys = if (tty == null) null else Channel<String>(Channel.UNLIMITED)
         @Volatile var end: JobEnd? = null
         @Volatile var stopped = false
+        /** Put away: it isn't shown again. */
+        @Volatile var gone = false
         @Volatile var why = ""
         lateinit var work: Job
         var size = 0L
@@ -89,9 +93,12 @@ class PhoneMachine(
     private val work = Workspace(File(dir, "work"))
     private val jobsDir = File(dir, "jobs").apply { deleteRecursively(); mkdirs() } // their programs ended with the app
     private val pastFile = File(dir, "terminal.json")
-    private val shellFile = File(dir, "shell.json")
-    private val past = runCatching { json.decodeFromString(Past.serializer(), pastFile.readText()).jobs }.getOrDefault(emptyList())
-    @Volatile private var shell: Shell = runCatching { json.decodeFromString(Shell.serializer(), shellFile.readText()) }.getOrDefault(Shell())
+    @Volatile private var past = runCatching { json.decodeFromString(Past.serializer(), pastFile.readText()).jobs }.getOrDefault(emptyList())
+    private val shells = java.util.concurrent.ConcurrentHashMap<Int, Shell>()
+    private fun shellFile(tab: Int) = File(dir, if (tab == 1) "shell.json" else "shell-$tab.json")
+    private fun shell(tab: Int = 1): Shell = shells.getOrPut(tab) { runCatching { json.decodeFromString(Shell.serializer(), shellFile(tab).readText()) }.getOrDefault(Shell()) }
+    /** The terminals beside the first. */
+    private fun others(): List<Int> = dir.list().orEmpty().mapNotNull { Regex("shell-(\\d+)\\.json").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.sorted()
     private val tasks = java.util.concurrent.ConcurrentSkipListMap<Int, Task>()
     private var last = past.mapNotNull { it.job.removePrefix("p").toIntOrNull() }.maxOrNull() ?: 0
 
@@ -105,17 +112,19 @@ class PhoneMachine(
     private suspend fun homes() = folders(::took).filter { ':' !in it.name }
 
     /** Until a command has left the shell somewhere, it is in the user's folder when they connected one. */
-    private suspend fun settle() {
-        if (!shellFile.exists()) shell = Shell(homes().singleOrNull()?.let { "${LinuxBox.WORK}/${it.name}" } ?: LinuxBox.WORK)
+    private suspend fun settle(tab: Int = 1) {
+        if (!shellFile(tab).exists()) shells[tab] = Shell(homes().singleOrNull()?.let { "${LinuxBox.WORK}/${it.name}" } ?: LinuxBox.WORK)
     }
 
     // ------------------------------------------------------------------ jobs
 
-    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?): ShellOutput {
+    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int): ShellOutput {
         if (command.isBlank()) throw FriendlyException("Give a command to run.")
         if (!box.available) throw FriendlyException("This phone can’t run Linux programs.")
-        val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n"), tty).also { it.out.createNewFile(); tasks[n] = it } }
+        val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n"), tty, tab).also { it.out.createNewFile(); tasks[n] = it } }
         forget()
+        // It is one of the note's terminals from its first command.
+        if (tab != 1 && !shellFile(tab).exists()) { settle(tab); keep(tab, shell(tab)) }
         t.work = scope.launch(Dispatchers.IO) { carryOut(t, limit?.coerceIn(1, MachineLimits.COMMAND_MAX_S)) }
         return poll(t.id, 0, wait, mark)
     }
@@ -146,8 +155,8 @@ class PhoneMachine(
         awake(true)
         try {
             if (!box.ready) { t.say("Setting up Linux on this phone, once…\n"); box.prepare() }
-            settle()
-            val at = shell
+            settle(t.tab)
+            val at = shell(t.tab)
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
             // Someone at the terminal decides how long their own command goes on.
             val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
@@ -160,7 +169,7 @@ class PhoneMachine(
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
                 if (exit == LinuxBox.KILLED) t.say(ENDED_BY_PHONE)
-                keep(Shell(end.cwd, end.kept))
+                if (!t.gone) keep(t.tab, Shell(end.cwd, end.kept))
             } finally {
                 bridge?.close()
                 t.keys?.close()
@@ -241,7 +250,7 @@ class PhoneMachine(
         val raw = part(t.out, from, CHUNK, whole = end != null)
         val done = end.takeIf { from + raw.size >= size }
         val files = if (done != null && mark != null) mark.toLongOrNull()?.let { work.changedSince(it) }?.take(400)?.map { MachineFileChange(it.path, it.said()) } else null
-        ShellOutput(t.id, String(raw), from + raw.size, done, shell.cwd, going(), files)
+        ShellOutput(t.id, String(raw), from + raw.size, done, shell(t.tab).cwd, going(), files)
     }
 
     private fun FileChange.said() = when (kind) { ChangeKind.Added -> "added"; ChangeKind.Changed -> "changed"; ChangeKind.Deleted -> "deleted" }
@@ -263,28 +272,42 @@ class PhoneMachine(
 
     private fun shown(t: Task): TerminalJob {
         val from = (t.size - TAIL).coerceAtLeast(0)
-        return TerminalJob(t.id, t.command.take(4_000), String(part(t.out, from, TAIL, true)).trimStart('\uFFFD'), from > 0, t.end, t.size, t.tty?.columns, t.tty?.lines)
+        return TerminalJob(t.id, t.command.take(4_000), String(part(t.out, from, TAIL, true)).trimStart('\uFFFD'), from > 0, t.end, t.size, t.tty?.columns, t.tty?.lines, t.tab)
     }
 
     override suspend fun jobs(): TerminalNow = withContext(Dispatchers.IO) {
         settle()
-        TerminalNow((past + tasks.values.map(::shown)).takeLast(SHOWN_JOBS), shell.cwd)
+        TerminalNow((past + tasks.values.filter { !it.gone }.map(::shown)).takeLast(SHOWN_JOBS), shell().cwd, tabs = others().map { TerminalTab(it, shell(it).cwd) })
     }
 
-    override suspend fun complete(line: String): Completion = withContext(Dispatchers.IO) {
+    override suspend fun clear(tab: Int, close: Boolean) = withContext(Dispatchers.IO) {
+        val mine = tasks.values.filter { it.tab == tab }
+        // In the one the Assistant shares, its own commands (which have no terminal to type in) go on.
+        val going = if (close) mine.filter { it.end == null && (tab != 1 || it.tty != null) } else emptyList()
+        for (t in mine) if (t.end != null || t in going) t.gone = true
+        for (t in going) { t.stopped = true; t.work.cancel() }
+        val until = System.nanoTime() + 8_000_000_000L
+        while (going.any { it.end == null } && System.nanoTime() < until) delay(40)
+        if (close) { shellFile(tab).delete(); shells.remove(tab) }
+        past = past.filter { it.tab != tab }
+        remember()
+    }
+
+    override suspend fun complete(line: String, tab: Int): Completion = withContext(Dispatchers.IO) {
         if (!box.available || !box.ready) return@withContext Completion()
-        settle()
+        settle(tab)
+        val at = shell(tab)
         val said = StringBuilder()
-        val end = box.run(COMPLETE, work.files, shell.cwd, 6_000, ENV + mapOf("PV_LINE" to line), shell.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), onOutput = { said.append(it) })
+        val end = box.run(COMPLETE, work.files, at.cwd, 6_000, ENV + mapOf("PV_LINE" to line), at.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), onOutput = { said.append(it) })
         if (end.timedOut) return@withContext Completion()
         said.split("\n").let { Completion(it[0], it.drop(1).filter(String::isNotEmpty)) }
     }
 
-    private fun keep(s: Shell) { shell = s; put(shellFile, json.encodeToString(Shell.serializer(), s)) }
+    private fun keep(tab: Int, s: Shell) { shells[tab] = s; put(shellFile(tab), json.encodeToString(Shell.serializer(), s)) }
 
     /** The terminal reads the same after the app is closed and opened. */
     private fun remember() = synchronized(pastFile) {
-        put(pastFile, json.encodeToString(Past.serializer(), Past((past + tasks.values.filter { it.end != null }.map(::shown)).takeLast(SHOWN_JOBS))))
+        put(pastFile, json.encodeToString(Past.serializer(), Past((past + tasks.values.filter { it.end != null && !it.gone }.map(::shown)).takeLast(SHOWN_JOBS))))
     }
 
     /** Old commands' output goes, so a long day doesn't fill the phone. */
@@ -302,7 +325,7 @@ class PhoneMachine(
     private fun whole(path: String): String {
         if (path.isBlank()) throw FriendlyException("Give the file’s path.")
         val p = path.trim()
-        return normal(if (p.startsWith("/")) p else if (p == "~" || p.startsWith("~/")) "/root" + p.drop(1) else "${shell.cwd}/$p")
+        return normal(if (p.startsWith("/")) p else if (p == "~" || p.startsWith("~/")) "/root" + p.drop(1) else "${shell().cwd}/$p")
     }
 
     /** Where a place in the machine is on the phone. A link leads where it would inside the machine, never out of it. */

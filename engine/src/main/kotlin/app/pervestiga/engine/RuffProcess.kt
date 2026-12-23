@@ -7,6 +7,7 @@ import app.pervestiga.core.withoutMagics
 import app.pervestiga.core.parseRuffOutput
 import app.pervestiga.core.ruffFixAll
 import app.pervestiga.core.shellLines
+import app.pervestiga.core.terminalCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,7 +29,7 @@ class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000
     }
 
     /** The Assistant's check before a Python run: problems that would make it fail at once (RuffSettings.guardArgs). */
-    suspend fun guard(code: String): List<Pair<Int, String>> = guardProblems(run(RuffSettings.guardArgs(), withoutMagics(code)))
+    suspend fun guard(code: String): List<Pair<Int, String>> = terminalCommand(code)?.let { listOf(it.line to it.message) } ?: guardProblems(run(RuffSettings.guardArgs(), withoutMagics(code)))
 
     private suspend fun run(args: List<String>, code: String): List<RuffDiagnostic> = withContext(Dispatchers.IO) {
         check(available) { "Ruff is not available on this device" }

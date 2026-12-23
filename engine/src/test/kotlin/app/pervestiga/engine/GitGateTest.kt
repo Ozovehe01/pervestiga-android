@@ -91,7 +91,7 @@ class GitGateTest {
         hub()
         File(work, "a.txt").writeText("one\n")
         key = GitKey(TOKEN, setOf("ada/other"))
-        save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "hasn't said Pervestiga may save to ada/notes" in out) }
+        save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "hasn't said yet that Pervestiga may save to ada/notes" in out) }
         key = null
         save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "GitHub isn't connected" in out) }
         assertEquals(null, there("a.txt"))

@@ -125,6 +125,26 @@ class PhoneMachineTest {
         assertTrue(o.text, "12 40" in o.text)
     }
 
+    @Test fun eachTerminalIsAShellOfItsOwn() = runBlocking {
+        suspend fun PhoneMachine.end(o: ShellOutput): ShellOutput { var r = o; while (r.done == null) r = poll(r.job, 0, 10.0); return r }
+        val size = app.pervestiga.core.Tty(80, 24)
+        sh("cd /tmp && export WHO=one")
+        val b = m.end(m.run("pwd; mkdir -p two && cd two && export WHO=two; echo \$WHO", 10.0, tab = 2))
+        assertEquals("/work\ntwo\n" to "/work/two", b.text to b.cwd)
+        assertEquals("/tmp\none\n", sh("pwd; echo \$WHO").text)
+        val going = m.run("sleep 50", 0.3, tty = size, tab = 2)
+        assertEquals(listOf(app.pervestiga.core.TerminalTab(2, "/work/two")), m.jobs().tabs)
+        assertEquals(listOf(1, 2, 1, 2), m.jobs().jobs.map { it.tab })
+        m.clear(1)
+        assertEquals(listOf(2, 2) to "/tmp", m.jobs().let { n -> n.jobs.map { it.tab } to n.cwd })
+        m.clear(2, close = true)
+        assertEquals("stopped", m.poll(going.job, 0, 0.0).done?.why)
+        assertEquals(emptyList<Int>() to emptyList<Any>(), m.jobs().let { n -> n.jobs.map { it.tab } to n.tabs })
+        assertEquals("/work\n\n", m.end(m.run("pwd; echo \$WHO; cd two", 10.0, tab = 2)).text) // opened again, it is as new
+        // The same after the app is closed and opened.
+        machine().jobs().let { n -> assertEquals(listOf(2) to listOf(app.pervestiga.core.TerminalTab(2, "/work/two")), n.jobs.map { it.tab } to n.tabs) }
+    }
+
     @Test fun itStartsInTheOneFolderConnected() {
         only = "Thesis"
         File(thesis, "a.txt").writeText("mine\n")

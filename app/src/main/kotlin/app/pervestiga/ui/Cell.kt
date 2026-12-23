@@ -52,6 +52,7 @@ import app.pervestiga.core.LastRun
 import app.pervestiga.core.Outcome
 import app.pervestiga.core.RunOutcome
 import app.pervestiga.core.RunResult
+import app.pervestiga.core.terminalCommand
 import app.pervestiga.core.SaveRegistry
 import app.pervestiga.core.Cell
 import app.pervestiga.core.Stream
@@ -93,6 +94,9 @@ private data class Fix(val before: String, val code: String, val summary: String
  * `before` / `after` are shown directly above the cell and directly below its run output (the cell's
  * notes; the block knows nothing of what they are). `onBeforeRemove` runs before the row is deleted.
  */
+/** Runs a command a cell was given by mistake in the note's terminal; null where there is none. */
+val LocalRunInTerminal = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 @Composable
 fun CellBlock(
     cell: Cell,
@@ -409,7 +413,11 @@ fun CellBlock(
 
         if (lastError.isNotEmpty() && !running && fix == null && fixError == null) {
             Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (fixing) Working("Fixing…") else TextBtn("Suggest a fix", ::proposeFix, strong = true)
+                val given = if (language == "python") terminalCommand(content) else null
+                val toTerminal = LocalRunInTerminal.current
+                if (fixing) Working("Fixing…")
+                else if (given != null && toTerminal != null) TextBtn("Run in Terminal", { toTerminal(given.commands) }, strong = true)
+                else TextBtn("Suggest a fix", ::proposeFix, strong = true)
             }
         }
     }

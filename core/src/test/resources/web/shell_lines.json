@@ -87,14 +87,18 @@
   "cells": [
     {
       "code": "pip install modal",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # pip install modal"
+      "plain": "pip install modal",
+      "command": {
+        "commands": "pip install modal",
+        "line": 1,
+        "message": "“pip install modal” is a terminal command, and a cell runs Python. Run it in the Terminal, or write %pip instead of pip to run it here."
+      }
     },
     {
       "code": "!ls",
@@ -104,8 +108,10 @@
       "needs": [
         0
       ],
+      "typed": [],
       "whole": false,
-      "plain": "pass  # !ls"
+      "plain": "pass  # !ls",
+      "command": null
     },
     {
       "code": "x = !ls *.csv",
@@ -115,8 +121,10 @@
       "needs": [
         0
       ],
+      "typed": [],
       "whole": false,
-      "plain": "x = []  # x = !ls *.csv"
+      "plain": "x = []  # x = !ls *.csv",
+      "command": null
     },
     {
       "code": "%pip install a",
@@ -126,63 +134,85 @@
       "needs": [
         0
       ],
+      "typed": [],
       "whole": false,
-      "plain": "pass  # %pip install a"
+      "plain": "pass  # %pip install a",
+      "command": null
     },
     {
       "code": "python -m pip install a",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # python -m pip install a"
+      "plain": "python -m pip install a",
+      "command": {
+        "commands": "python -m pip install a",
+        "line": 1,
+        "message": "“python -m pip install a” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "git clone https://github.com/a/b",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # git clone https://github.com/a/b"
+      "plain": "git clone https://github.com/a/b",
+      "command": {
+        "commands": "git clone https://github.com/a/b",
+        "line": 1,
+        "message": "“git clone https://github.com/a/b” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "ls",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # ls"
+      "plain": "ls",
+      "command": {
+        "commands": "ls",
+        "line": 1,
+        "message": "“ls” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "ls -la",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # ls -la"
+      "plain": "ls -la",
+      "command": {
+        "commands": "ls -la",
+        "line": 1,
+        "message": "“ls -la” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "cd data",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # cd data"
+      "plain": "cd data",
+      "command": {
+        "commands": "cd data",
+        "line": 1,
+        "message": "“cd data” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "%%bash\necho 1",
@@ -194,8 +224,10 @@
         0,
         1
       ],
+      "typed": [],
       "whole": true,
-      "plain": "# %%bash\n# echo 1"
+      "plain": "# %%bash\n# echo 1",
+      "command": null
     },
     {
       "code": "import os\n  !echo x",
@@ -205,44 +237,58 @@
       "needs": [
         1
       ],
+      "typed": [],
       "whole": false,
-      "plain": "import os\n  pass  # !echo x"
+      "plain": "import os\n  pass  # !echo x",
+      "command": null
     },
     {
       "code": "nvidia-smi",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # nvidia-smi"
+      "plain": "nvidia-smi",
+      "command": {
+        "commands": "nvidia-smi",
+        "line": 1,
+        "message": "“nvidia-smi” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "df -h",
-      "all": [
-        0
-      ],
-      "needs": [
+      "all": [],
+      "needs": [],
+      "typed": [
         0
       ],
       "whole": false,
-      "plain": "pass  # df -h"
+      "plain": "df -h",
+      "command": {
+        "commands": "df -h",
+        "line": 1,
+        "message": "“df -h” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     },
     {
       "code": "import pip",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "import pip"
+      "plain": "import pip",
+      "command": null
     },
     {
       "code": "print(1)",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "print(1)"
+      "plain": "print(1)",
+      "command": null
     },
     {
       "code": "%matplotlib inline",
@@ -250,8 +296,10 @@
         0
       ],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "pass  # %matplotlib inline"
+      "plain": "pass  # %matplotlib inline",
+      "command": null
     },
     {
       "code": "%time f()",
@@ -259,57 +307,73 @@
         0
       ],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "f()"
+      "plain": "f()",
+      "command": null
     },
     {
       "code": "head = 3\nhead",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "head = 3\nhead"
+      "plain": "head = 3\nhead",
+      "command": null
     },
     {
       "code": "find = {}\nfind",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "find = {}\nfind"
+      "plain": "find = {}\nfind",
+      "command": null
     },
     {
       "code": "df",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "df"
+      "plain": "df",
+      "command": null
     },
     {
       "code": "s = '''\n!ls\npip install x\n'''",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "s = '''\n!ls\npip install x\n'''"
+      "plain": "s = '''\n!ls\npip install x\n'''",
+      "command": null
     },
     {
       "code": "x != 3",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "x != 3"
+      "plain": "x != 3",
+      "command": null
     },
     {
       "code": "go = 1\ngo -1",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "go = 1\ngo -1"
+      "plain": "go = 1\ngo -1",
+      "command": null
     },
     {
       "code": "for node in nodes:\n    node",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "for node in nodes:\n    node"
+      "plain": "for node in nodes:\n    node",
+      "command": null
     },
     {
       "code": "%%writefile a.py\npip install x",
@@ -318,37 +382,49 @@
         1
       ],
       "needs": [],
+      "typed": [],
       "whole": true,
-      "plain": "# %%writefile a.py\n# pip install x"
+      "plain": "# %%writefile a.py\n# pip install x",
+      "command": null
     },
     {
       "code": "# pip install x",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "# pip install x"
+      "plain": "# pip install x",
+      "command": null
     },
     {
       "code": "ls = [1]\nls",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "ls = [1]\nls"
+      "plain": "ls = [1]\nls",
+      "command": null
     },
     {
       "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
       "all": [
         0,
         1,
-        2,
-        3
+        2
       ],
       "needs": [
-        1,
+        1
+      ],
+      "typed": [
         3
       ],
       "whole": false,
-      "plain": "pass  # %matplotlib inline\nfiles = []  # files = !ls\na = 1\npass  # pip install y\nb = a"
+      "plain": "pass  # %matplotlib inline\nfiles = []  # files = !ls\na = 1\npip install y\nb = a",
+      "command": {
+        "commands": "pip install y",
+        "line": 4,
+        "message": "“pip install y” is a terminal command, and a cell runs Python. Run it in the Terminal, or write %pip instead of pip to run it here."
+      }
     },
     {
       "code": "# first\n%%sh\nls\n\nls",
@@ -364,43 +440,137 @@
         3,
         4
       ],
+      "typed": [],
       "whole": true,
-      "plain": "# first\n# %%sh\n# ls\n# \n# ls"
+      "plain": "# first\n# %%sh\n# ls\n# \n# ls",
+      "command": null
     },
     {
       "code": "def make(x):\n    return x\nmake",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "def make(x):\n    return x\nmake"
+      "plain": "def make(x):\n    return x\nmake",
+      "command": null
     },
     {
       "code": "sort in names",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "sort in names"
+      "plain": "sort in names",
+      "command": null
     },
     {
       "code": "s = \"\"\"open\n!ls",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "s = \"\"\"open\n!ls"
+      "plain": "s = \"\"\"open\n!ls",
+      "command": null
     },
     {
       "code": "",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": ""
+      "plain": "",
+      "command": null
     },
     {
       "code": "a = '%d' % 3",
       "all": [],
       "needs": [],
+      "typed": [],
       "whole": false,
-      "plain": "a = '%d' % 3"
+      "plain": "a = '%d' % 3",
+      "command": null
+    },
+    {
+      "code": "!apt install a \\\n  git b",
+      "all": [
+        0,
+        1
+      ],
+      "needs": [
+        0,
+        1
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # !apt install a \\\n  pass  # git b",
+      "command": null
+    },
+    {
+      "code": "from sh import *\nls -1",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "from sh import *\nls -1",
+      "command": null
+    },
+    {
+      "code": "modal setup",
+      "all": [],
+      "needs": [],
+      "typed": [
+        0
+      ],
+      "whole": false,
+      "plain": "modal setup",
+      "command": {
+        "commands": "modal setup",
+        "line": 1,
+        "message": "“modal setup” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
+    },
+    {
+      "code": "%cd /tmp",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # %cd /tmp",
+      "command": null
+    },
+    {
+      "code": "%ls",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # %ls",
+      "command": null
+    },
+    {
+      "code": "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
+      "all": [],
+      "needs": [],
+      "typed": [
+        1,
+        2,
+        3
+      ],
+      "whole": false,
+      "plain": "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
+      "command": {
+        "commands": "git clone https://github.com/some-long-owner/some-long-repository.git \\\nhere\npip install six",
+        "line": 2,
+        "message": "“git clone https://github.com/some-long-owner/some-long-repo…” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+      }
     }
   ]
 }

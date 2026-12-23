@@ -1,17 +1,15 @@
 package app.pervestiga.core
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.select
 
-// The note's terminal: the commands of its lasting shell (the user's and the Assistant's), each with its
-// screen, and what is typed to the ones still going. The web's lib/run/terminal.ts is the same; what it
+// The note's terminals: the commands of each one's lasting shell, each with its screen, and what is typed to
+// the ones still going. The first is the Assistant's too. The web's lib/run/terminal.ts is the same; what it
 // shows: ui/Terminal.kt.
 
 class Ran internal constructor(
@@ -38,7 +36,7 @@ class Ran internal constructor(
 }
 
 /** Everything here is called on one thread, [scope]'s; what runs goes on when the scope ends. [words]: an error as it is said. */
-class Terminal(private val machine: Machine, private val scope: CoroutineScope, size: Tty = Tty(80, 24), private val words: (Throwable) -> String = { it.message ?: "The machine didn’t answer." }) {
+class Terminal(private val machine: Machine, private val scope: CoroutineScope, size: Tty = Tty(80, 24), val tab: Int = 1, private val onChange: () -> Unit = {}, private val words: (Throwable) -> String = { it.message ?: "The machine didn’t answer." }) {
     var blocks: List<Ran> = emptyList(); private set
     var cwd = ""; private set
     /** The program being typed to; null: the next line is a new command. */
@@ -50,19 +48,22 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     private var next = 1
     /** Commands start one after another, as in any shell. */
     private var line: Job? = null
-    private var freed: CompletableDeferred<Unit>? = null
+    /** Commands put away: going back through them still finds them. */
+    private val past = mutableListOf<String>()
     private val keys = HashMap<String, StringBuilder>()
     private val sending = HashSet<String>()
     private val following = HashMap<Ran, Job>()
     private var starting = 0
     private var settling: Job? = null
 
-    private fun changed() { changes.value++ }
+    private fun changed() { changes.value++; onChange() }
 
     /** The shell as it stands on the machine: what ran before, or was run by the Assistant, shows too. */
-    suspend fun look() {
-        val now = machine.jobs()
-        if (now.cwd.isNotEmpty()) cwd = now.cwd
+    suspend fun look() = took(machine.jobs())
+
+    fun took(now: TerminalNow) {
+        // A machine that slept starts again in the note's folder.
+        if (now.cwd.isNotEmpty() || now.asleep) cwd = now.cwd
         val all = blocks.toMutableList()
         var after = 0
         for (j in now.jobs) {
@@ -100,7 +101,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         starting++
         try {
             b.screen.resize(size.columns, size.lines)
-            val r = machine.run(b.command, wait = 1.0, limit = MachineLimits.TERMINAL_S, tty = size)
+            val r = machine.run(b.command, wait = 1.0, limit = MachineLimits.TERMINAL_S, tty = size, tab = tab)
             b.job = r.job
             blocks = blocks.filter { it === b || it.job != b.job || it.command != b.command }
             take(b, r)
@@ -111,10 +112,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         if (!b.going) return
         live = b
         changed()
-        val left = CompletableDeferred<Unit>().also { freed = it }
-        val end = follow(b)
-        select { left.onAwait {}; end.onJoin {} }
-        freed = null
+        follow(b).join()
     }
 
     private fun take(b: Ran, r: ShellOutput) {
@@ -199,14 +197,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         }
     }
 
-    /** The program goes on by itself, and the next line is a new command. */
-    fun leave() {
-        live = null
-        freed?.complete(Unit)
-        changed()
-    }
-
-    /** Back to a program that was left running. */
+    /** To another of the programs that are going. */
     fun returnTo(b: Ran) {
         if (b.going && b.open && b.job != null) live = b
         changed()
@@ -230,16 +221,82 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
 
     /** What ended is put away, as `clear` does. */
     fun clear() {
+        past += blocks.filter { !it.going && it.open }.map { it.command }
         blocks = blocks.filter { it.going }
         changed()
+        scope.launch { try { machine.clear(tab) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
     }
 
     /** The commands given here, the latest first, each once. */
-    fun history(): List<String> = blocks.filter { it.open }.map { it.command }.reversed().distinct()
+    fun history(): List<String> = (past + blocks.filter { it.open }.map { it.command }).reversed().distinct()
 
     /** Tab: the line with what could only follow filled in, and the choices when there are several. */
-    suspend fun complete(line: String): Pair<String, List<String>> = machine.complete(line).let { completed(line, it.word, it.options) }
+    suspend fun complete(line: String): Pair<String, List<String>> = machine.complete(line, tab).let { completed(line, it.word, it.options) }
+
+    /** Stops looking; what runs goes on. */
+    fun close() { following.values.toList().forEach { it.cancel() }; following.clear() }
 }
+
+/** The note's terminals: one tab each. */
+class Terminals(private val machine: Machine, private val scope: CoroutineScope, private val words: (Throwable) -> String = { it.message ?: "The machine didn’t answer." }) {
+    private val changes = MutableStateFlow(0)
+    val version: StateFlow<Int> = changes
+    private var size = Tty(80, 24)
+    private val closing = HashSet<Int>()
+    private var seen = false
+    var all: List<Terminal> = emptyList(); private set
+    /** The one shown. */
+    var on: Terminal = add(1); private set
+
+    private fun changed() { changes.value++ }
+    private fun add(tab: Int) = Terminal(machine, scope, size, tab, ::changed, words).also { t -> all = (all + t).sortedBy { it.tab } }
+
+    suspend fun look() {
+        val now = machine.jobs()
+        fun of(tab: Int) = now.jobs.filter { it.tab == tab }
+        for (o in now.tabs) if (o.tab !in closing && all.none { it.tab == o.tab }) add(o.tab)
+        // The Assistant went to work in the one that was closed.
+        if (1 !in closing && of(1).isNotEmpty() && all.none { it.tab == 1 }) add(1)
+        for (t in all) t.took(now.copy(jobs = of(t.tab), cwd = if (t.tab == 1) now.cwd else now.tabs.firstOrNull { it.tab == t.tab }?.cwd.orEmpty()))
+        if (!seen) {
+            seen = true
+            // It opens where the last command was given; a first one with nothing in it isn't shown next to others.
+            val last = now.jobs.lastOrNull()?.tab ?: now.tabs.lastOrNull()?.tab ?: 1
+            val first = all.first()
+            if (now.tabs.isNotEmpty() && first.blocks.isEmpty() && last != 1 && folderName(first.cwd).let { it.isEmpty() || it == "~" }) all = all.drop(1)
+            if (on.tab == 1) on = all.firstOrNull { it.tab == last } ?: all.first()
+        }
+        changed()
+    }
+
+    /** A new one, in the note's own folder. */
+    fun open() {
+        on = add((closing + all.map { it.tab }).max() + 1)
+        changed()
+    }
+    fun show(t: Terminal) { on = t; changed() }
+
+    /** What runs in it ends. There is always one left. */
+    suspend fun close(t: Terminal) {
+        if (all.size < 2 || t !in all) return
+        val at = all.indexOf(t)
+        all = all - t
+        if (on === t) on = all[maxOf(0, at - 1)]
+        t.close()
+        closing += t.tab
+        changed()
+        try { machine.clear(t.tab, close = true) } finally { closing -= t.tab }
+    }
+
+    fun resize(columns: Int, lines: Int) {
+        size = Tty(columns, lines)
+        all.forEach { it.resize(columns, lines) }
+    }
+}
+
+/** A terminal's name: what runs in it, or the folder it is in. */
+fun tabName(t: Terminal): String = t.live?.let { commandShown(it.command).trim().substringBefore('\n').take(40) }
+    ?: folderName(t.cwd).ifEmpty { "~" }.split("/").lastOrNull { it.isNotEmpty() } ?: "/"
 
 internal fun completed(line: String, word: String, options: List<String>): Pair<String, List<String>> {
     if (options.isEmpty() || !line.endsWith(word)) return line to emptyList()
