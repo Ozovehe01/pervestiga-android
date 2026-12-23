@@ -66,11 +66,44 @@ class LinuxTest {
         ok("git init -q -b main . && git config user.name T && git config user.email t@example.com && echo one > f && git add f && git commit -qm first && echo two >> f && git diff --stat && git commit -qam second && git log --oneline", 400_000)
             .let { assertTrue(it, "Installing git…" in it && "first" in it && "second" in it) }
         assertTrue(ok("git clone -q --depth 1 https://github.com/octocat/Hello-World.git h && ls h", 120_000).contains("README"))
-        ok("sudo apt install tree && tree --version", 300_000)
+        ok("apt search ^cowsay && sudo apt install tree && tree --version", 300_000).let { assertTrue(it, "configurable talking cow" in it) }
         ok("python3 -m venv env && . env/bin/activate && pip install -q cowsay && python3 -c 'import cowsay, sys; print(sys.prefix)'", 200_000).let { assertTrue(it, "/work/env" in it) }
         // A page served in the workspace opens on the phone (the preview).
         assertTrue(ok("python3 -m http.server 8123 >/dev/null 2>&1 & sleep 3; python3 -c 'import urllib.request as u; print(u.urlopen(\"http://127.0.0.1:8123/f\").read().decode())'; kill %1").contains("two"))
         ok("python3 -c 'import multiprocessing as m; print(m.Lock())'; uptime || true")
+    }
+
+    private fun phone(command: String): String = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { s -> s.readBytes().decodeToString() } }
+    private fun until(what: String, seconds: Int = 30, ok: () -> Boolean) { repeat(seconds * 4) { if (ok()) return; Thread.sleep(250) }; throw AssertionError("$what didn't happen in $seconds s") }
+
+    /**
+     * The user's own files, by just using them: Android's page opens by itself, what is already running has the
+     * files the moment they are allowed, and the terminal is back in front. Allowed is not taken back here: Android
+     * ends an app it takes that from.
+     */
+    @Test fun thePhonesFilesAreThereOnceAllowed() {
+        assumeTrue(Build.VERSION.SDK_INT >= 30)
+        assumeTrue("allowed before", !android.os.Environment.isExternalStorageManager())
+        phone("mkdir -p /sdcard/Download/pv-test"); phone("cp /system/etc/hosts /sdcard/Download/pv-test/theirs.txt")
+        fun top() = phone("dumpsys activity activities").lineSequence().filter { "ResumedActivity" in it }.joinToString()
+        val screen = android.content.Intent(context, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        InstrumentationRegistry.getInstrumentation().startActivitySync(screen)
+        val m = app.pervestiga.run.PhoneMachines.of(context, "files-test")!!
+        val tty = app.pervestiga.core.Tty(80, 24)
+        fun all(job: String): app.pervestiga.core.ShellOutput = runBlocking { m.poll(job, 0, 1.0) }
+        runBlocking {
+            // One that is running before anything is allowed, and looks for them by another way than their name.
+            val going = m.run("cd /; while ! cat sdcar[d]/Download/pv-test/theirs.txt 2>/dev/null; do sleep 0.3; done; echo FOUND", 1.0, tty = tty)
+            until("Android's page", 60) { "settings" in top() }
+            assertTrue(all(going.job).done == null)
+            val named = m.run("ls /sdcard/Download/pv-test && echo made here > /sdcard/Download/pv-test/ours.txt", 1.0, tty = tty, tab = 2)
+            phone("appops set --uid ${context.packageName} MANAGE_EXTERNAL_STORAGE allow")
+            until("the running program finding them") { all(going.job).let { it.done != null && "FOUND" in it.text } }
+            until("the command that waited") { all(named.job).let { it.done?.exit == 0 && "theirs.txt" in it.text } }
+            assertEquals("made here\n", phone("cat /sdcard/Download/pv-test/ours.txt"))
+            until("the app in front again") { "MainActivity" in top() }
+        }
+        phone("rm -r /sdcard/Download/pv-test")
     }
 
     /** A server started in the terminal is at this phone's own address, so its link opens in the phone's browser. */

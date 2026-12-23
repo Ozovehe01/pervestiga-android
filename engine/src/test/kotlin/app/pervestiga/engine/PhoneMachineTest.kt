@@ -96,10 +96,34 @@ class PhoneMachineTest {
                 "no" -> throw app.pervestiga.core.FriendlyException("Not that.")
                 else -> PhoneSaid("done")
             }
-        }, more = { mapOf("/sdcard" to sd) })
+        }, phoneFiles = PhoneFilesHere(sd, { true }))
         val o = sh("printf 'two\\nlines' | phone say - \"it's 5\"; echo hi > here.txt; phone read here.txt; phone read /sdcard/a.txt; cat /sdcard/a.txt; xdg-open https://example.com; phone no; echo \$?; env -u PV_PHONE phone x", p)
         assertEquals("done\nhi\non the phone\non the phone\ndone\nNot that.\n1\nphone works in the terminal you type in yourself.\n", o.text)
         assertEquals(listOf("false say|two\nlines|it's 5", "false read|here.txt", "false read|/sdcard/a.txt", "false open|https://example.com", "false no"), asked)
+    }
+
+    /** Nobody has to know a command for it: looking for the phone's files asks for them, and they are there when it is allowed. */
+    @Test fun thePhonesFilesAreAskedForByUsingThem() = runBlocking {
+        val sd = File(tmp, "sdcard2/Download").apply { mkdirs(); File(this, "cv.txt").writeText("mine\n") }.parentFile!!
+        var open = false; var allow = false
+        val asked = mutableListOf<Boolean>()
+        val p = PhoneMachine(box, File(tmp, "notes/files"), scope, { emptyList() }, phoneFiles = PhoneFilesHere(sd, { open }) { needed -> asked += needed; if (allow) open = true })
+        assertEquals("hi\n", sh("echo hi", p).text); assertEquals(emptyList<Boolean>(), asked)
+        // Refused: it says so, and no folder looks empty.
+        assertTrue(sh("ls /sdcard/", p).text.trim().endsWith("WAITING FOR ANDROID.txt"))
+        assertEquals(listOf(true), asked)
+        // A program that is running has them the moment they are opened.
+        val going = p.run("while ! cat /sto*age/emulated/0/Download/cv.txt 2>/dev/null; do sleep 0.2; done", 0.5, tty = app.pervestiga.core.Tty(80, 24))
+        assertNull(going.done); assertEquals(listOf(true, false), asked)
+        open = true; box.phoneFiles(true)
+        var o = p.poll(going.job, 0, 10.0); while (o.done == null) o = p.poll(going.job, 0, 10.0)
+        assertTrue(o.text, "mine" in o.text)
+        assertEquals("mine\n", sh("cd /sdcard/Download && cat cv.txt && echo new > made.txt", p).text)
+        assertEquals("new\n", File(sd, "Download/made.txt").readText())
+        assertTrue("mine" in p.read("/sdcard/Download/cv.txt").text)
+        open = false; allow = true
+        assertTrue(sh("cat /sdcard/Download/cv.txt", p).text.endsWith("mine\n")); assertEquals(3, asked.size)
+        assertTrue("/sdcard" in sh("cat /etc/claude-code/CLAUDE.md", p).text)
     }
 
     @Test fun anUpdateOfTheAppBringsNewProgramsToALinuxAlreadySetUp() {

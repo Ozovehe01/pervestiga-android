@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         if (app.pervestiga.data.Connections.isReturn(uri)) app.pervestiga.data.Connections.handle(this, uri!!)
     }
 
-    override fun onStart() { super.onStart(); app.pervestiga.ui.PageOver.shown(this) }
+    override fun onStart() { super.onStart(); app.pervestiga.ui.PageOver.shown(this); kotlin.concurrent.thread { app.pervestiga.run.PhoneMachines.filesOpened(this) } }
     override fun onStop() { super.onStop(); app.pervestiga.ui.PageOver.gone(this) }
 
     override fun onNewIntent(intent: android.content.Intent) {

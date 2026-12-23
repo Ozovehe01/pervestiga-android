@@ -72,11 +72,14 @@ if [ "${1:-}" = --setup ]; then
   for n in $NAMES; do ln -sf .get "$2/$n"; done
   # What opens a page comes before any other of its name: the others look for a screen on this machine (pv_shell.sh).
   mkdir -p "$2/.open"
-  for n in open xdg-open sensible-browser www-browser x-www-browser; do ln -sf ../.get "$2/.open/$n"; done
+  # So does Debian's installer: it finds nothing until it has the list of what there is (below).
+  for n in open xdg-open sensible-browser www-browser x-www-browser apt apt-get apt-cache; do ln -sf ../.get "$2/.open/$n"; done
   exit 0
 fi
 
 name=${0##*/}
+# Debian's list of programs: asked for again when it is a week old, or was never asked for.
+listed() { [ -n "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -7 2>/dev/null | head -n 1)" ]; }
 # A page a program wants opened: the terminal is told, and opens it where the person is.
 case "$name" in
   open|xdg-open|*-browser)
@@ -87,19 +90,27 @@ case "$name" in
     esac ;;
 esac
 here=$(cd "$(dirname "$0")" && pwd)
-# Everything on PATH but this folder: where the real one is, once it is there.
+# Everything on PATH but these folders: where the real one is, once it is there.
 rest=""
 IFS=: read -ra dirs <<< "$PATH"
-for d in "${dirs[@]}"; do [ "$d" = "$here" ] || rest="${rest:+$rest:}$d"; done
+for d in "${dirs[@]}"; do [ "$d" = "$here" ] || [ "$d" = "${here%/.open}" ] || [ "$d" = "$here/.open" ] || rest="${rest:+$rest:}$d"; done
 real() { PATH=$rest type -P "$1" 2>/dev/null; }
+
+case "$name" in
+  apt|apt-get|apt-cache)
+    to=$(real "$name"); [ -n "$to" ] || { echo "$name: command not found" >&2; exit 127; }
+    case " $* " in *" update "*|*" --version "*|*" --help "*|"  ") ;; *)
+      if ! listed; then echo "Getting Debian's list of programs…" >&2; "$(real apt-get)" update -qq >&2 || echo "It couldn't be had: only what is installed is known." >&2; fi ;;
+    esac
+    exec "$to" "$@" ;;
+esac
 
 how=$(of "$name") || { echo "$name: command not found" >&2; exit 127; }
 log=$(mktemp)
 fail() { grep -v '^$' "$log" | tail -n 8 >&2; echo "$name could not be installed: see above." >&2; rm -f "$log"; exit 127; }
 apt() {
-  # What Debian has now: asked again when it is a week old, or was never asked.
-  if [ -z "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -7 2>/dev/null | head -n 1)" ]; then apt-get update -qq >"$log" 2>&1 || return 1; fi
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >"$log" 2>&1
+  listed || PATH=$rest apt-get update -qq >"$log" 2>&1 || return 1
+  PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >"$log" 2>&1
 }
 # Two at once wait for each other.
 exec 9>/tmp/.pv-get.lock; flock 9 2>/dev/null

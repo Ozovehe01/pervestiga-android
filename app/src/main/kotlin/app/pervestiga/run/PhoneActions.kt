@@ -45,8 +45,11 @@ import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.reachable
 import app.pervestiga.engine.PhoneCommands
 import app.pervestiga.engine.PhoneSaid
+import app.pervestiga.data.Backend
 import app.pervestiga.ui.PageOver
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -192,12 +195,14 @@ class PhoneActions(private val app: Context) : PhoneCommands {
             val page = a.firstOrNull()?.lowercase()
             show(Intent(PAGES[page] ?: page?.let { "android.settings.${it.uppercase()}_SETTINGS" } ?: Settings.ACTION_SETTINGS)); "Opened."
         },
-        "files" to Command("", "let this Linux see all the phone’s files, in /sdcard") { _, _ ->
-            if (allFiles(app)) "The phone’s files are in /sdcard." else {
-                if (Build.VERSION.SDK_INT >= 30) show(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", app.packageName, null)))
-                else allowed("the phone’s files", Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                "Turn on access for Pervestiga on the page that opened. The files are then in /sdcard, from the next command on."
+        "files" to Command("", "open the phone’s own files here, in /sdcard") { _, _ ->
+            if (!allFiles(app)) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    if (!answered()) throw FriendlyException("The phone’s files are still closed. To open them, run phone files and turn on access for Pervestiga on the page that opens.")
+                } else allowed("the phone’s files", Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
+            PhoneMachines.filesOpened(app)
+            "The phone’s files are open, in /sdcard."
         },
         // The two halves of `phone control` that only the app can do (engine resources/linux/phone does the rest).
         "pairing" to Command("", "", "use the whole screen, in any app") { _, _ -> pairing() },
@@ -221,12 +226,38 @@ class PhoneActions(private val app: Context) : PhoneCommands {
         return FileProvider.getUriForFile(app, "${app.packageName}.files", to)
     }
 
-    /** Opens a screen; with the app out of sight Android won't, so it waits in a notification. */
     /** A web page, over the app when that is what is on the screen. */
     private suspend fun page(link: Uri) = (link.scheme == "http" || link.scheme == "https") && inFront() && main { runCatching { PageOver.open(link, app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) }.getOrDefault(false) }
 
+    /** Shows that page and waits for the answer: allowed, or come back from without it. */
+    private suspend fun answered(): Boolean {
+        var seen = inFront() // else it waits in a notification, and is shown once they are here
+        filesPage()
+        var away = false
+        withTimeoutOrNull(300_000) {
+            while (!allFiles(app)) {
+                delay(300)
+                if (!inFront()) away = true
+                else if (away) { if (seen) { delay(1_500); if (inFront()) break } else { filesPage(); seen = true; away = false } }
+            }
+        }
+        if (!allFiles(app)) return false
+        PhoneMachines.filesOpened(app)
+        // A moment to see the switch go on, then back to what was waiting for it.
+        delay(500); main { PageOver.back() }
+        return true
+    }
+
+    /** Android's page where the user lets the app have all the phone's files. It opens over the app, so Back is the terminal again. */
+    private suspend fun filesPage() {
+        val one = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", app.packageName, null))
+        // Some phones have only the list of apps.
+        if (!(inFront() && main { PageOver.over(one) || PageOver.over(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) })) show(one)
+    }
+
     private fun inFront() = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
 
+    /** Opens a screen; with the app out of sight Android won't, so it waits in a notification. */
     private fun show(i: Intent) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
@@ -357,6 +388,19 @@ class PhoneActions(private val app: Context) : PhoneCommands {
         private val counter = AtomicInteger(100)
         private val PAGES = mapOf("wifi" to Settings.ACTION_WIFI_SETTINGS, "bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS, "location" to Settings.ACTION_LOCATION_SOURCE_SETTINGS, "battery" to Intent.ACTION_POWER_USAGE_SUMMARY, "storage" to Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
             "developer" to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "apps" to Settings.ACTION_APPLICATION_SETTINGS, "data" to Settings.ACTION_DATA_ROAMING_SETTINGS, "date" to Settings.ACTION_DATE_SETTINGS, "sound" to Settings.ACTION_SOUND_SETTINGS, "display" to Settings.ACTION_DISPLAY_SETTINGS)
+
+        private val asking = kotlinx.coroutines.sync.Mutex()
+
+        /** Android asks the user for the phone's files: [needed] for something going on, which waits for the answer, or just once, when they first use the terminal. */
+        suspend fun askFiles(app: Context, needed: Boolean) {
+            val prefs = app.getSharedPreferences("pervestiga", Context.MODE_PRIVATE)
+            if (allFiles(app) || (!needed && prefs.getBoolean("asked_files", false))) return
+            prefs.edit().putBoolean("asked_files", true).apply()
+            val go: suspend () -> Unit = { try { PhoneActions(app).run(listOf("files"), true) { File(it) } } catch (_: FriendlyException) {} }
+            // Several at once are one question.
+            if (needed) asking.withLock { if (!allFiles(app)) go() }
+            else if (asking.tryLock()) Backend.scope.launch(Dispatchers.IO) { try { go() } finally { asking.unlock() } }
+        }
 
         /** Whether the user has let the app see all the phone's files (`phone files`). */
         fun allFiles(app: Context) = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else ContextCompat.checkSelfPermission(app, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED

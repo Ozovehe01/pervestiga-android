@@ -210,7 +210,7 @@ private fun PhoneFolders() {
     val connect = rememberFolderConnector({ problem = it }) { problem = null }
     Column(Modifier.padding(top = 40.dp)) {
         Eyebrow("Phone files")
-        Muted("Choose a folder on this phone and the Assistant can read, create and change the files in it, and cells can open them. It can’t see any other folder, and Undo puts back what it changed.", Modifier.padding(top = 4.dp))
+        Muted("Choose a folder on this phone and the Assistant can read, create and change the files in it, and cells can open them. Undo puts back what it changed.", Modifier.padding(top = 4.dp))
         if (folders.isNotEmpty()) Column(Modifier.padding(top = 10.dp).fillMaxWidth().card()) {
             folders.forEachIndexed { i, f ->
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -226,7 +226,7 @@ private fun PhoneFolders() {
         }
         FilledBtn(if (folders.isEmpty()) "Choose a folder" else "Add another folder", { problem = null; connect() }, Modifier.padding(top = 12.dp), variant = ButtonVariant.Soft, icon = Icons.Folder, small = true)
         problem?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { problem = null }) }
-        Muted("Android doesn’t let apps have the whole phone storage or the whole Download folder. Choose a folder inside, or share a file to Pervestiga from any app.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
+        Muted("Android’s folder chooser doesn’t offer the whole storage or the whole Download folder. Those are in the phone’s Terminal, in /sdcard, once you allow it. Changes there can’t be undone.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
     }
     letGo?.let { name ->
         ConfirmDialog("The files stay on your phone. The Assistant and cells won’t reach them until you choose the folder again. What you saved to GitHub stays there.", title = "Disconnect $name?", confirmLabel = "Disconnect") { ok ->

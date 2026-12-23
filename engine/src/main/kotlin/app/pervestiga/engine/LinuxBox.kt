@@ -89,7 +89,38 @@ class LinuxBox(
         // What opens a page comes before any other of its name: the others look for a screen in here (pv_shell.sh).
         File(bin, ".open").mkdirs()
         for (name in listOf("open", "xdg-open", "sensible-browser", "www-browser", "x-www-browser")) link(".open/$name", "../../phone")
+        // So does Debian's installer, which finds nothing until it has the list of what there is.
+        for (name in listOf("apt", "apt-get", "apt-cache")) link(".open/$name", "../../get")
         File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
+    }
+
+    /** What is seen in place of the phone's files until they are open. Looking into it is asking for them (the app watches it). */
+    val closed = File(root, "usr/local/lib/pervestiga/closed")
+
+    /**
+     * The phone's own files, at the places Android's programs know them by. The user opens them (Android asks), and
+     * what is running then has them at once: these are links, looked up each time, to where the files always are
+     * ([PHONE]) or, until then, to a folder that says how to open them. Without that, Android shows an app its
+     * folders with nothing in them, which reads as if there were no files.
+     */
+    @Synchronized
+    fun phoneFiles(open: Boolean) {
+        if (!root.isDirectory) return
+        val shut = closed.apply { mkdirs() }
+        File(shut, "WAITING FOR ANDROID.txt").let { if (!it.isFile) it.writeText("Android is asking the user to let this terminal see the phone's files. Once they allow it the files are here, in /sdcard: look again then, nothing has to be started again. To be asked again, run: phone files\n") }
+        val to = File(if (open) PHONE else "/" + closed.relativeTo(root).path).toPath()
+        File(root, "storage/emulated").mkdirs()
+        File(root, PHONE).mkdirs()
+        for (name in listOf("sdcard", "storage/emulated/0")) {
+            val at = File(root, name).toPath()
+            if (runCatching { java.nio.file.Files.readSymbolicLink(at) == to }.getOrDefault(false)) continue
+            // Made beside it and moved over: never a moment without it.
+            val next = File(root, "$name.new").toPath()
+            java.nio.file.Files.deleteIfExists(next)
+            java.nio.file.Files.createSymbolicLink(next, to)
+            if (java.nio.file.Files.isDirectory(at, java.nio.file.LinkOption.NOFOLLOW_LINKS)) at.toFile().deleteRecursivelyNoFollow()
+            java.nio.file.Files.move(next, at, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        }
     }
 
     /**
@@ -272,6 +303,8 @@ class LinuxBox(
         /** Among the typed keys, alone: the terminal is this many lines and columns now. */
         internal val SIZE = Regex("\u001b\\[8;(\\d{1,3});(\\d{1,3})t")
         const val WORK = "/work"
+        /** Where the phone's own files are in it, open or not ([phoneFiles]). */
+        const val PHONE = "/mnt/phone"
         private const val AFTER = "/run/pv"
         /** How a shell says a program was ended from outside (128 + SIGKILL). */
         const val KILLED = 137
@@ -283,7 +316,7 @@ class LinuxBox(
         private val BUILT = setOf(".cache", ".local", ".npm", ".cargo", ".rustup")
         private val BASE_ENV = linkedMapOf(
             "HOME" to "/root", "USER" to "root", "SHELL" to "/bin/bash", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin:$TOOLS",
-            "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat",
+            "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat", "APT_PAGER" to "cat",
             "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "open", "PV_OPEN" to "$TOOLS/.open",
         )
         /** The self-installing commands, after everything else on PATH. */

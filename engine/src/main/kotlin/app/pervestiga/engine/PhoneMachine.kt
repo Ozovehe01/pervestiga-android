@@ -52,6 +52,14 @@ class PhoneHome(
     val small: () -> Boolean,
 )
 
+/** The phone's own files: where they are ([at]), and whether the user has opened them to the app now. */
+class PhoneFilesHere(
+    val at: File,
+    val open: () -> Boolean,
+    /** Has Android ask the user. Needed for what comes next: it waits for the answer. Otherwise it asks once, ever, and nothing waits. */
+    val ask: suspend (needed: Boolean) -> Unit = {},
+)
+
 /**
  * The phone's own machine for one note (core Machine.kt), answering as the cloud's does (the web's
  * pv_machine.py): lasting shells in the Linux inside the app, one for each of its terminals (the first is
@@ -71,8 +79,8 @@ class PhoneMachine(
     private val awake: (Boolean) -> Unit = {},
     /** What the `phone` command does here ([PhoneBridge]); null when it does nothing. */
     private val phone: PhoneCommands? = null,
-    /** More of the phone, seen at its place in the machine (/sdcard, once the user has allowed it). */
-    private val more: () -> Map<String, File> = { emptyMap() },
+    /** The phone's own files, seen in /sdcard once the user has opened them; null where there are none. */
+    private val phoneFiles: PhoneFilesHere? = null,
 ) : PhoneShell {
     @Serializable
     private data class Shell(val cwd: String = LinuxBox.WORK, val env: String = "")
@@ -91,6 +99,18 @@ class PhoneMachine(
         var size = 0L
     }
 
+    /** What is about to be done names the phone's files, or the user is at the terminal: Android asks for them if it hasn't. */
+    private suspend fun openFor(named: String, t: Task? = null) {
+        val files = phoneFiles ?: return
+        if (!files.open()) {
+            box.phoneFiles(false)
+            val needed = PHONE_PATH.containsMatchIn(named)
+            if (needed) t?.say("Android is asking you to let this terminal see your phone’s files. Allow it, then come back.\n")
+            if (needed || t?.own == true) files.ask(needed)
+        }
+        box.phoneFiles(files.open())
+    }
+    private fun more(): Map<String, File> = phoneFiles?.let { mapOf(LinuxBox.PHONE to it.at) }.orEmpty()
     private val work = Workspace(File(dir, "work"))
     private val own = File(dir, "home")
     private val jobsDir = File(dir, "jobs").apply { deleteRecursively(); mkdirs() } // their programs ended with the app
@@ -160,6 +180,7 @@ class PhoneMachine(
             if (!box.ready) { t.say("Setting up Linux (first use only)…\n"); box.prepare() }
             settle(t.tab)
             val at = shell(t.tab)
+            openFor("${t.command}\n${at.cwd}", t)
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
             // Someone at the terminal decides how long their own command goes on.
             val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
@@ -168,7 +189,7 @@ class PhoneMachine(
             val answers = TerminalAnswers()
             try {
                 val end = box.run(
-                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
+                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (phoneFiles != null) mapOf("PV_ABOUT" to ABOUT_PHONE) else emptyMap()) + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
                     here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), input = t.keys, tty = t.tty, onOutput = { text -> t.put(text); t.tty?.let { answers.to(text, it) }?.takeIf { it.isNotEmpty() }?.let { said -> said.chunked(maxOf(2, said.length - 1)).forEach { t.keys?.trySend(it) } } },
                 )
                 exit = end.exit
@@ -389,6 +410,7 @@ class PhoneMachine(
     override suspend fun read(path: String, line: Int?): MachineText = withContext(Dispatchers.IO) {
         settle()
         val p = whole(path)
+        openFor(p)
         val t = load(path, place(p, homes()))
         val lines = t.split("\n").let { if (it.last().isEmpty()) it.dropLast(1) else it }
         val first = (line ?: 1).coerceAtLeast(1)
@@ -421,6 +443,7 @@ class PhoneMachine(
         if (!box.ready) box.prepare()
         settle()
         val p = whole(path)
+        openFor(p)
         val f = place(p, homes())
         if (f.isDirectory) throw FriendlyException("$path is a folder.")
         val made = !f.exists()
@@ -470,6 +493,12 @@ class PhoneMachine(
         private val json = Json { ignoreUnknownKeys = true }
         /** Android ends an app's programs when they are many (32 across the phone, from Android 12) or take much memory; it doesn't say so itself. */
 private const val ENDED_BY_PHONE = "\nProcess killed, most likely by Android's memory or process limit. Run it in the cloud or in smaller parts, or lift the process limit with: phone control\n"
+
+/** Where Android's programs know the phone's files to be. */
+private val PHONE_PATH = Regex("(?<![\\w./-])/(?:sdcard|storage|mnt/phone)(?![\\w.-])")
+
+/** What an agent the user starts here (Claude Code, Codex) is told of the phone. */
+private const val ABOUT_PHONE = "This is a Linux inside an app on the user's Android phone. The phone's own files (Download, Documents, DCIM and the rest) are in /sdcard. If /sdcard holds only a note that Android is asking, tell the user to allow it on their screen, or run `phone files`, which asks and waits for them; the files are then there at once, without starting again. Changes in /sdcard are made to the user's real files and nothing keeps a copy, so change or delete there only what they asked for. Folders the user connected to this note are in /work by name. `phone help` lists what else the phone can do from here: open, share, copy, photo, notify and more."
 
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }

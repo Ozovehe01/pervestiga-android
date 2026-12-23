@@ -39,6 +39,12 @@ object PageOver {
         return true
     }
 
+    /** A page of Android's own, over the app; false when that can't be. */
+    fun over(page: Intent): Boolean = front.get()?.let { a -> runCatching { a.startActivity(page); over = true }.isSuccess } == true
+
+    /** Back to the app from one that is over it. */
+    fun back() { front.get()?.let(::close) }
+
     /** What the page was for is done: back to the app, if a page is still over it. */
     fun close(from: Context) {
         val a = from.activity() ?: return

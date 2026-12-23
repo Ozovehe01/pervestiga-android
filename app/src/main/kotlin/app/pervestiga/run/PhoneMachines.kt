@@ -6,6 +6,7 @@ import app.pervestiga.data.Backend
 import app.pervestiga.data.GitHub
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.engine.LinuxBox
+import app.pervestiga.engine.PhoneFilesHere
 import app.pervestiga.engine.PhoneMachine
 import app.pervestiga.engine.deleteRecursivelyNoFollow
 import app.pervestiga.ui.AgentSessions
@@ -42,8 +43,29 @@ object PhoneMachines {
         val app = context.applicationContext
         machines[noteId]?.let { return it }
         val box = box(app).takeIf { it.available } ?: return null
-        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app)) { if (PhoneActions.allFiles(app)) mapOf("/sdcard" to android.os.Environment.getExternalStorageDirectory()) else emptyMap() }.also { machines[noteId] = it }
+        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed); asked = android.os.SystemClock.elapsedRealtime() }).also { machines[noteId] = it }
     }
+
+    /** A program that is already running looks for the phone's files: that asks the user for them too. */
+    private var watcher: android.os.FileObserver? = null
+    @Volatile private var asked = 0L
+    @Synchronized
+    private fun watch(app: Context, box: LinuxBox) {
+        if (watcher != null || PhoneActions.allFiles(app)) return
+        @Suppress("DEPRECATION")
+        watcher = object : android.os.FileObserver(box.closed.path, OPEN) {
+            override fun onEvent(event: Int, path: String?) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                // Again after a while, not for each folder it walks through; and never for the app's own looking.
+                if (PhoneActions.allFiles(app) || now - asked < 60_000) return
+                asked = now
+                Backend.scope.launch(Dispatchers.IO) { PhoneActions.askFiles(app, true) }
+            }
+        }.apply { startWatching() }
+    }
+
+    /** The user has opened the phone's files to the app, or closed them: what is running sees it too. */
+    fun filesOpened(context: Context) { val app = context.applicationContext; box(app).takeIf { it.available }?.let { runCatching { it.phoneFiles(PhoneActions.allFiles(app)) } } }
 
     /** The network's own name servers: some networks answer only through theirs. */
     private fun nameservers(app: Context): List<String> = runCatching {
