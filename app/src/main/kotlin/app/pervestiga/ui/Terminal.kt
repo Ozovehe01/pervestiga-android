@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -195,8 +196,9 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
 
     var share by remember { mutableFloatStateOf(TerminalKept.height(context)) }
     val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    /** A program that takes the whole screen has all of it, until it ends or the user makes it shorter. */
+    /** A program that takes the whole screen has all of it, and it stays so until the user makes it shorter. */
     var filled by remember { mutableStateOf(false) }
+    var grown by remember { mutableStateOf(false) }
     val high = if (filled) MOST else share
     val perDp = LocalDensity.current.density
     fun settle() { if (share < 0.14f) { share = TerminalKept.height(context); onClose() } else { share = share.coerceIn(LEAST, MOST); TerminalKept.height(context, share) } }
@@ -208,7 +210,8 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
             Shell(
                 machine, at == Machines.PHONE, working, drag,
                 tall = high > MOST - 0.05f,
-                onWhole = { filled = it && screen < 900.dp },
+                onWhole = { if (it && !grown) { grown = true; filled = screen < 900.dp } },
+                full = screen * MOST - (24 + 44 + 45 + (if (both) 48 else 0)).dp,
                 onTall = onTall,
                 places = if (both) ({
                     Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
@@ -221,7 +224,7 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, drag: Modifier, tall: Boolean, onWhole: (Boolean) -> Unit, onTall: () -> Unit, places: (@Composable () -> Unit)?, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, drag: Modifier, tall: Boolean, /** The height its text has when the drawer is at its tallest. */ full: Dp, onWhole: (Boolean) -> Unit, onTall: () -> Unit, places: (@Composable () -> Unit)?, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val tabs = remember { Terminals(machine, scope, words = { Accounts.message(it, "run_server") }) }
     val focus = remember { FocusRequester() }
@@ -305,20 +308,34 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
     }
 
-    // The terminal is as wide and tall as what it is shown in.
+    // Programs draw again from nothing whenever they are told of another size, which shows. So the terminal keeps
+    // the size it has at full height: the keyboard, or a drawer at half height, only covers a part of it.
     val measurer = rememberTextMeasurer()
     val pad = with(LocalDensity.current) { 32.dp.toPx() }
     val density = LocalDensity.current
     val letter = remember(density) { measurer.measure("M".repeat(20), MONO).size }
     val line = with(density) { (MONO.fontSize.toPx() * 1.5f) }
+    val lines = with(density) { (full.toPx() / line).toInt() }.coerceIn(5, 200)
+    LaunchedEffect(whole) { up = false }
     Box(
         Modifier.fillMaxWidth().weight(1f)
-            .onSizeChanged { tabs.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), (it.height / line).toInt().coerceIn(5, 200)) }
+            .onSizeChanged { tabs.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), lines) }
             .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() }; keyboard?.show() } },
     ) {
         val blocks = seen.let { term.blocks }
-        if (whole && live != null) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (whole && live != null) BoxWithConstraints { val view = constraints.maxHeight; val scroll = rememberScrollState()
+            // What is typed in stays in view, with the lines under it, unless the user went to read elsewhere.
+            var read by remember { mutableStateOf(false) }
+            LaunchedEffect(scroll) { scroll.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) read = true } }
+            LaunchedEffect(seen, view) {
+                val (caret, last) = live.screen.places
+                val to = ((if (caret < 0) last else minOf(last, caret + 4)) + 1) * line - view + 4
+                if (read && kotlin.math.abs(scroll.value - to.coerceIn(0f, scroll.maxValue.toFloat())) < line && !scroll.isScrollInProgress) read = false
+                if (!read) scroll.scrollTo(to.toInt().coerceAtLeast(0))
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
             live.screen.show(true).forEach { l -> Text(dressed(l, t), style = MONO, color = t.fg, softWrap = false, maxLines = 1) }
+            }
         }
         else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (!ready) Arc()

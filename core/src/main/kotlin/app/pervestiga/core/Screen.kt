@@ -122,9 +122,24 @@ class Screen(columns: Int = 80, lines: Int = 24) {
     /** What is erased keeps the background being written with. */
     private fun erased() = if (look.bg == null) PLAIN else TextLook(bg = look.bg)
 
-    fun feed(text: String) {
+    /** How often a drawing has been waited for that hasn't ended. */
+    private var waits = 0
+    /**
+     * What the program printed next. One that says where a drawing begins and ends (mode 2026) is shown it
+     * whole, never half: the start of one waits here for its end, unless the end doesn't come or the program
+     * asks something in it. [last]: nothing more comes.
+     */
+    fun feed(text: String, last: Boolean = false) {
         val s = left + text
         left = ""
+        if (DRAWN in text) waits = 0
+        val from = s.lastIndexOf(DRAWS)
+        val wait = !last && from >= 0 && s.indexOf(DRAWN, from) < 0 && s.length - from < 400_000 && !ASKS.containsMatchIn(s.substring(from)) && ++waits < 4
+        eat(if (wait) s.substring(0, from) else s)
+        if (wait) left += s.substring(from)
+    }
+
+    private fun eat(s: String) {
         var i = 0
         while (i < s.length) {
             val c = s[i]
@@ -473,11 +488,22 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         return linked(out, columns)
     }
 
+    /** For a view with less room than a whole-screen program: the row being typed in (-1: none is shown), and the last with anything on it. */
+    val places: Pair<Int, Int> get() {
+        var last = rows.size - 1
+        while (last > 0 && rows[last].let { r -> r.ch.indices.all { r.ch[it] == " " && r.st[it] == PLAIN } }) last--
+        return (if (cursorShown) y else -1) to last
+    }
+
     /** The same as plain words. */
     fun text() = show().joinToString("\n") { l -> l.joinToString("") { it.text } }
 
     private companion object {
         val PLAIN = TextLook()
+        /** Where a drawing begins and ends, and what a program asks and waits to be answered. */
+        const val DRAWS = "\u001b[?2026h"
+        const val DRAWN = "\u001b[?2026l"
+        val ASKS = Regex("\u001b\\[[?>=]?[\\d;]*(?:n|c|\\\$p)")
         val TOLD = Regex("(?s)(?:8;[^;]*;|(777;open;))(.*)")
         val WEB = Regex("https?://[^\\s\\u0000-\\u001f]+")
     }
@@ -486,4 +512,4 @@ class Screen(columns: Int = 80, lines: Int = 24) {
 /** A whole output as it reads. [columns] as wide as its terminal was; without one it is never broken. */
 fun screenOf(raw: String, columns: Int? = null, lines: Int? = null): Screen =
     // Without a terminal nothing moves the cursor up past what it wrote, and \n alone begins a new line.
-    Screen(columns ?: 400, lines ?: 50).apply { feed(if (columns != null) raw else raw.replace("\r\n", "\n").replace("\n", "\r\n")) }
+    Screen(columns ?: 400, lines ?: 50).apply { feed(if (columns != null) raw else raw.replace("\r\n", "\n").replace("\n", "\r\n"), last = true) }

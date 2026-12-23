@@ -119,7 +119,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
     }
 
     private fun take(b: Ran, r: ShellOutput) {
-        b.screen.feed(r.text)
+        b.screen.feed(r.text, r.done != null)
         b.at = r.at
         b.done = r.done
         val back = b.screen.replies
