@@ -102,6 +102,13 @@ class PhoneMachineTest {
         assertEquals(listOf("false say|two\nlines|it's 5", "false read|here.txt", "false read|/sdcard/a.txt", "false open|https://example.com", "false no"), asked)
     }
 
+    @Test fun anUpdateOfTheAppBringsNewProgramsToALinuxAlreadySetUp() {
+        val tools = File(box.root, "usr/local/lib/pervestiga")
+        File(tools, "get").writeText("#!/bin/sh\n# an earlier one\n"); File(tools, "bin/codex").delete()
+        File(box.root, "usr/local/installed").writeText("still here")
+        assertEquals("/usr/local/lib/pervestiga/bin/codex\nstill here", sh("type -P codex; cat /usr/local/installed").text)
+    }
+
     @Test fun aSignInIsInTheNoteItWasMadeIn() {
         File(box.root, "root/.codex").mkdirs(); File(box.root, "root/.codex/auth").writeText("from before\n") // when the notes shared one
         val one = machine("one"); val two = machine("two")

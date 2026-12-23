@@ -56,7 +56,7 @@ class LinuxBox(
     /** Unpacks the machine the first time (a few seconds, nothing downloaded). Installed programs stay until [reset]. */
     @Synchronized
     fun prepare() {
-        if (ready) return
+        if (ready) return tools(root)
         check(available) { "Linux isn't available on this phone" }
         val fresh = File(home, "root.new")
         fresh.deleteRecursivelyNoFollow()
@@ -64,13 +64,7 @@ class LinuxBox(
         File(fresh, "work").mkdirs()
         // Debian's installer, as this machine can run it: no user of its own to drop to, nothing it doesn't need.
         File(fresh, "etc/apt/apt.conf.d/99pervestiga").writeText("APT::Sandbox::User \"root\";\nAPT::Install-Recommends \"false\";\nAcquire::Languages \"none\";\nDpkg::Use-Pty \"0\";\nAPT::Get::Assume-Yes \"true\";\n")
-        val tools = File(fresh, "usr/local/lib/pervestiga").apply { mkdirs() }
-        for (name in listOf("get", "phone")) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
-        val bin = File(tools, "bin").apply { mkdirs() }
-        fun link(name: String, to: String) = java.nio.file.Files.createSymbolicLink(File(bin, name).toPath(), File(to).toPath())
-        for (name in Regex("NAMES=\"([^\"]+)\"").find(part("get"))!!.groupValues[1].split(' ').distinct()) link(name, "../get")
-        for (name in listOf("phone", "open", "xdg-open", "sensible-browser", "www-browser")) link(name, "../phone")
-        File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
+        tools(fresh)
         // What the user keeps in their home there (sign-ins, settings, keys) outlives a new system; what was built for the old one doesn't.
         val before = File(root, "root")
         if (before.isDirectory) for (f in before.listFiles().orEmpty()) if (f.name !in BUILT) {
@@ -81,6 +75,18 @@ class LinuxBox(
         root.deleteRecursivelyNoFollow()
         check(fresh.renameTo(root)) { "Couldn't set up Linux on this phone" }
         made.writeText(version)
+    }
+
+    /** The programs this machine gets by itself, and `phone`: written again when an update of the app changed them. */
+    private fun tools(system: File) {
+        if (runCatching { listOf("get", "phone").all { File(system, "usr/local/lib/pervestiga/$it").readText() == part(it) } }.getOrDefault(false)) return
+        val tools = File(system, "usr/local/lib/pervestiga").apply { mkdirs() }
+        for (name in listOf("get", "phone")) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
+        val bin = File(tools, "bin").apply { deleteRecursivelyNoFollow(); mkdirs() }
+        fun link(name: String, to: String) = java.nio.file.Files.createSymbolicLink(File(bin, name).toPath(), File(to).toPath())
+        for (name in Regex("NAMES=\"([^\"]+)\"").find(part("get"))!!.groupValues[1].split(' ').distinct()) link(name, "../get")
+        for (name in listOf("phone", "open", "xdg-open", "sensible-browser", "www-browser")) link(name, "../phone")
+        File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
     }
 
     /**

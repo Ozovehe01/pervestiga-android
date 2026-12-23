@@ -5,7 +5,6 @@ import android.view.KeyEvent as AndroidKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -168,15 +167,10 @@ private val SPOKEN = mapOf("↑" to "Up", "↓" to "Down", "←" to "Left", "→
 private val MONO = TextStyle(fontFamily = Type.mono, fontSize = 13.sp, lineHeight = 1.5.em, fontFeatureSettings = "calt 0, liga 0")
 /** Lines of output drawn as one piece: only the last piece is drawn again as more comes. */
 private const val PIECE = 30
-private const val LEAST = 0.22f
-/** At its tallest only an edge of the note is left, to pull it down by. */
-private const val MOST = 0.98f
 
-/** What the user chose last: its height, as a share of the screen, and which computer. */
+/** What the user chose last: which computer. */
 private object TerminalKept {
     private fun prefs(c: Context) = c.getSharedPreferences("pervestiga", Context.MODE_PRIVATE)
-    fun height(c: Context) = prefs(c).getFloat("terminal_height", 0.48f).coerceIn(LEAST, MOST)
-    fun height(c: Context, v: Float) = prefs(c).edit().putFloat("terminal_height", v).apply()
     fun place(c: Context) = prefs(c).getString("terminal_place", Machines.PHONE) ?: Machines.PHONE
     fun place(c: Context, v: String) = prefs(c).edit().putString("terminal_place", v).apply()
 }
@@ -197,25 +191,19 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
     }
     val both = all?.phone != null && all?.cloud != null
 
-    var share by remember { mutableFloatStateOf(TerminalKept.height(context)) }
     val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    /** A program that takes the whole screen has all of it, and it stays so until the user makes it shorter. */
-    var filled by remember { mutableStateOf(false) }
+    val drawer = rememberDrawer("terminal_height", first = 0.48f, least = 0.22f, room, onClose)
+    /** A program that takes the whole screen has all of it, once, and it stays so until the user makes it shorter. */
     var grown by remember { mutableStateOf(false) }
-    val high = if (filled) MOST else share
-    val perDp = LocalDensity.current.density
-    fun settle() { if (share < 0.14f) { share = TerminalKept.height(context); onClose() } else { share = share.coerceIn(LEAST, MOST); TerminalKept.height(context, share) } }
-    val drag = Modifier.draggable(rememberDraggableState { dy -> share = ((if (filled) MOST else share) - dy / perDp / screen.value).coerceIn(0.08f, MOST); filled = false }, Orientation.Vertical, onDragStopped = { settle() })
-    val onTall = { if (filled && share <= MOST - 0.05f) filled = false else { share = if (share > MOST - 0.05f) 0.48f else MOST; TerminalKept.height(context, share) } }
-    Column(Modifier.fillMaxWidth().height(minOf(screen * high, room - 8.dp)).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
-        SheetBar(Modifier.height(24.dp).then(drag), "Resize the terminal: drag, or tap for full height", onTall)
+    Column(Modifier.fillMaxWidth().height(screen * drawer.shown).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
+        SheetBar(Modifier.height(24.dp).then(drawer.drag), "Resize the terminal: drag, or tap for full height", drawer::toggle)
         androidx.compose.runtime.key(machine) {
             Shell(
-                machine, at == Machines.PHONE, working, drag,
-                tall = high > MOST - 0.05f,
-                onWhole = { if (it && !grown) { grown = true; filled = screen < 900.dp } },
-                full = screen * MOST - (24 + 44 + 45 + (if (both) 48 else 0)).dp,
-                onTall = onTall,
+                machine, at == Machines.PHONE, working, drawer.drag,
+                tall = drawer.tall,
+                onWhole = { if (it && !grown) { grown = true; if (screen < 900.dp) drawer.fill() } },
+                full = screen * Drawer.MOST - (24 + 44 + 45 + (if (both) 48 else 0)).dp,
+                onTall = drawer::toggle,
                 places = if (both) ({
                     Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
                 }) else null,

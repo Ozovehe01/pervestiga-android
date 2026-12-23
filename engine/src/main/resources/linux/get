@@ -54,11 +54,15 @@ of() { # command -> how it is had: Debian's packages, or pip: / npm: / link:<ano
     http) echo pip:httpie ;;
     hf|huggingface-cli) echo pip:huggingface_hub ;;
     aider) echo pip:aider-chat ;;
+    # Their names on pip belong to other programs (codex there is a comic reader).
+    codex) echo npm:@openai/codex ;;
+    claude) echo npm:@anthropic-ai/claude-code ;;
+    gemini) echo npm:@google/gemini-cli ;;
     aws) echo pip:awscli ;;
     *) return 1 ;;
   esac
 }
-NAMES="git adb fastboot gh node npm npx yarn pnpm tsc ts-node vercel gcc g++ cc c++ make cpp ld as ar gfortran clang cmake gdb valgrind autoconf automake bison flex ninja pkg-config curl wget jq less tree file rsync zip unzip tmux screen htop nano bc lsof strace ffmpeg pandoc dot parallel entr fzf ncdu figlet cowsay vim vi nvim emacs rg fd bat ssh scp sftp ssh-keygen ssh-agent ssh-add ps top free pkill pgrep watch uptime killall pstree ping ip ss ifconfig netstat dig nslookup host nc sqlite3 redis-cli psql java javac jar mvn gradle go gofmt rustc cargo ruby irb gem php lua R Rscript julia octave pdftotext pdftoppm pdfinfo convert magick identify tesseract pdflatex xelatex latexmk gpg xz 7z patch diffstat dos2unix gettext expect bzip2 zstd time add-apt-repository locale-gen crontab uv uvx pipx poetry ruff black mypy pytest jupyter ipython modal streamlit gradio tensorboard virtualenv http hf huggingface-cli aider aws"
+NAMES="git adb fastboot gh node npm npx yarn pnpm tsc ts-node vercel gcc g++ cc c++ make cpp ld as ar gfortran clang cmake gdb valgrind autoconf automake bison flex ninja pkg-config curl wget jq less tree file rsync zip unzip tmux screen htop nano bc lsof strace ffmpeg pandoc dot parallel entr fzf ncdu figlet cowsay vim vi nvim emacs rg fd bat ssh scp sftp ssh-keygen ssh-agent ssh-add ps top free pkill pgrep watch uptime killall pstree ping ip ss ifconfig netstat dig nslookup host nc sqlite3 redis-cli psql java javac jar mvn gradle go gofmt rustc cargo ruby irb gem php lua R Rscript julia octave pdftotext pdftoppm pdfinfo convert magick identify tesseract pdflatex xelatex latexmk gpg xz 7z patch diffstat dos2unix gettext expect bzip2 zstd time add-apt-repository locale-gen crontab uv uvx pipx poetry ruff black mypy pytest jupyter ipython modal streamlit gradio tensorboard virtualenv http hf huggingface-cli aider codex claude gemini aws"
 
 me=$(readlink -f "$0")
 if [ "${1:-}" = --setup ]; then

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.isImeVisible
 import app.pervestiga.core.AgentState
 import androidx.compose.foundation.layout.imePadding
@@ -198,14 +197,9 @@ fun AssistantSheet(
     // Saves run in the app's scope, so closing the sheet right after an answer still saves it.
     val history = remember(noteId) { HistoryState(context, noteId, Backend.scope) }
     LaunchedEffect(history) { history.load() } // each open reads it again (it may have changed on the web)
-    // Its height, as a share of the screen: dragged by the handle, it settles at half or full, and
-    // closes when dragged low (the web's useSheetSize). Opens at FULL by default (matching web).
-    val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-    val screenPx = with(androidx.compose.ui.platform.LocalDensity.current) { screenDp.dp.toPx() }
-    var size by androidx.compose.runtime.saveable.rememberSaveable(noteId) { androidx.compose.runtime.mutableFloatStateOf(SheetSize.FULL) }
-    val keyboard = keyboardOpen()
-    LaunchedEffect(keyboard) { if (keyboard) size = SheetSize.FULL }
-    LaunchedEffect(size) { onHeight((screenDp * size).dp) }
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val drawer = rememberDrawer("assistant_height", first = Drawer.MOST, least = 0.35f, room, onDismiss)
+    LaunchedEffect(drawer.shown) { onHeight(screen * drawer.shown) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val place by app.pervestiga.data.WorkPlace.current.collectAsState()
@@ -215,19 +209,12 @@ fun AssistantSheet(
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     val top = CutSheet
     Column(
-        modifier.fillMaxWidth().height(minOf((screenDp * size).dp, room - 8.dp))
+        modifier.fillMaxWidth().height(screen * drawer.shown)
             .shadow(24.dp, top).clip(top).background(t.bg).topLine(t.line)
             // Touches on the panel stay on it (they never reach the note underneath).
             .pointerInput(Unit) { detectTapGestures {} },
     ) {
-        ResizeHandle(
-            onDrag = { dy -> size = (size - dy / screenPx).coerceIn(SheetSize.MIN, SheetSize.FULL) },
-            onDragEnd = {
-                if (size < SheetSize.CLOSE_BELOW) onDismiss()
-                else size = if (kotlin.math.abs(size - SheetSize.HALF) < kotlin.math.abs(size - SheetSize.FULL)) SheetSize.HALF else SheetSize.FULL
-            },
-            onTap = { size = if (size > (SheetSize.HALF + SheetSize.FULL) / 2) SheetSize.HALF else SheetSize.FULL },
-        )
+        SheetBar(Modifier.height(32.dp).then(drawer.drag), "Resize the Assistant: drag, or tap for full height", drawer::toggle)
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp).navigationBarsPadding().imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -311,24 +298,6 @@ private fun PhoneFilesButton(modifier: Modifier) {
         Text(problem ?: label, style = Type.xs, color = if (problem != null) t.fail else t.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
-
-/** Whether the on-screen keyboard is showing. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun keyboardOpen(): Boolean = androidx.compose.foundation.layout.WindowInsets.isImeVisible
-
-/** The sheet's heights as a share of the screen (the web's HALF, FULL and CLOSE_BELOW). */
-private object SheetSize {
-    const val HALF = 0.55f
-    const val FULL = 0.98f
-    const val CLOSE_BELOW = 0.35f
-    const val MIN = 0.15f
-}
-
-/** The bar at the top of the sheet: drag to resize, tap to switch between half and full height. */
-@Composable
-private fun ResizeHandle(onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onTap: () -> Unit) =
-    SheetBar(Modifier.height(32.dp).draggable(androidx.compose.foundation.gestures.rememberDraggableState(onDrag), androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { onDragEnd() }), "Resize the Assistant: drag, or tap for half or full height", onTap)
 
 /** The bar that says a sheet can be pulled up or down; [drag] is how. */
 @Composable
