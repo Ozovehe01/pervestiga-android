@@ -1,0 +1,949 @@
+[
+ {
+  "name": "colours",
+  "columns": 40,
+  "lines": 5,
+  "feed": [
+   "\u001b[1;32mok\u001b[0m plain \u001b[38;5;208morange\u001b[39m \u001b[48;2;1;2;3mexact\u001b[m\r\n\u001b[2;3;4mx\u001b[22;23;24my"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 1,
+   "column": 2
+  },
+  "show": [
+   [
+    {
+     "text": "ok",
+     "style": {
+      "bold": true,
+      "fg": 2
+     }
+    },
+    {
+     "text": " plain ",
+     "style": {}
+    },
+    {
+     "text": "orange",
+     "style": {
+      "fg": 208
+     }
+    },
+    {
+     "text": " ",
+     "style": {}
+    },
+    {
+     "text": "exact",
+     "style": {
+      "bg": 16843267
+     }
+    }
+   ],
+   [
+    {
+     "text": "x",
+     "style": {
+      "dim": true,
+      "italic": true,
+      "underline": true
+     }
+    },
+    {
+     "text": "y",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "ok",
+     "style": {
+      "bold": true,
+      "fg": 2
+     }
+    },
+    {
+     "text": " plain ",
+     "style": {}
+    },
+    {
+     "text": "orange",
+     "style": {
+      "fg": 208
+     }
+    },
+    {
+     "text": " ",
+     "style": {}
+    },
+    {
+     "text": "exact",
+     "style": {
+      "bg": 16843267
+     }
+    }
+   ],
+   [
+    {
+     "text": "x",
+     "style": {
+      "dim": true,
+      "italic": true,
+      "underline": true
+     }
+    },
+    {
+     "text": "y",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "a progress bar",
+  "columns": 40,
+  "lines": 5,
+  "feed": [
+   "Loading 10%\rLoading 100%\r\ndone",
+   "\r\n\u001b[Ka\rb"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 1
+  },
+  "show": [
+   [
+    {
+     "text": "Loading 100%",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "done",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "b",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "Loading 100%",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "done",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "b",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "two bars, redrawn upwards",
+  "columns": 30,
+  "lines": 6,
+  "feed": [
+   "a 0%\r\nb 0%\r\n",
+   "\u001b[2A\u001b[Ka 50%\r\n\u001b[Kb 20%\r\n",
+   "\u001b[2A\u001b[Ka 100%\r\n\u001b[Kb 100%\r\n"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 0
+  },
+  "show": [
+   [
+    {
+     "text": "a 100%",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "b 100%",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "a 100%",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "b 100%",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "a long line is one line",
+  "columns": 10,
+  "lines": 4,
+  "feed": [
+   "abcdefghijklmnopqrstuvwxy\r\nnext"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 3,
+   "column": 4
+  },
+  "show": [
+   [
+    {
+     "text": "abcdefghijklmnopqrstuvwxy",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "next",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "abcdefghijklmnopqrstuvwxy",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "next",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "exactly as wide",
+  "columns": 5,
+  "lines": 4,
+  "feed": [
+   "abcde\r\nfghij\r\nk"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 1
+  },
+  "show": [
+   [
+    {
+     "text": "abcde",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "fghij",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "k",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "abcde",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "fghij",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "k",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "history",
+  "columns": 20,
+  "lines": 3,
+  "feed": [
+   "1\r\n2\r\n3\r\n4\r\n5"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 1
+  },
+  "show": [
+   [
+    {
+     "text": "1",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "2",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "3",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "4",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "5",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "1",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "2",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "3",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "4",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "5",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "codes cut in two",
+  "columns": 20,
+  "lines": 3,
+  "feed": [
+   "a\u001b",
+   "[3",
+   "1mred",
+   "\u001b]0;title",
+   "\u0007\u001b[0m\ud83d",
+   "\ude00."
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 0,
+   "column": 7
+  },
+  "show": [
+   [
+    {
+     "text": "a",
+     "style": {}
+    },
+    {
+     "text": "red",
+     "style": {
+      "fg": 1
+     }
+    },
+    {
+     "text": "😀.",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "a",
+     "style": {}
+    },
+    {
+     "text": "red",
+     "style": {
+      "fg": 1
+     }
+    },
+    {
+     "text": "😀.",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "a whole-screen program, still on",
+  "columns": 12,
+  "lines": 4,
+  "feed": [
+   "$ vim\r\n\u001b[?1049h\u001b[H\u001b[2Jhello\u001b[4;1H\u001b[7m-- INSERT --\u001b[0m\u001b[1;3H"
+  ],
+  "whole": true,
+  "cursor": {
+   "row": 0,
+   "column": 2
+  },
+  "show": [
+   [
+    {
+     "text": "hello",
+     "style": {}
+    }
+   ],
+   [],
+   [],
+   [
+    {
+     "text": "-- INSERT --",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "he",
+     "style": {}
+    },
+    {
+     "text": "l",
+     "style": {
+      "inverse": true
+     }
+    },
+    {
+     "text": "lo",
+     "style": {}
+    }
+   ],
+   [],
+   [],
+   [
+    {
+     "text": "-- INSERT --",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "a whole-screen program, left",
+  "columns": 12,
+  "lines": 4,
+  "feed": [
+   "before\r\n\u001b[?1049h\u001b[Hinside",
+   "\u001b[?1049lafter"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 1,
+   "column": 5
+  },
+  "show": [
+   [
+    {
+     "text": "before",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "after",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "before",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "after",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "scroll region, insert and delete",
+  "columns": 10,
+  "lines": 5,
+  "feed": [
+   "a\r\nb\r\nc\r\nd\r\ne\u001b[2;4r\u001b[4;1H\nX\u001b[r\u001b[1;1H\u001b[Lnew\u001b[3;1H\u001b[Mz\u001b[5;1H12345\u001b[1;2H\u001b[2P\u001b[@"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 0,
+   "column": 1
+  },
+  "show": [
+   [
+    {
+     "text": "n",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "a",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "z",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "X",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "12345",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "n",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ],
+   [
+    {
+     "text": "a",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "z",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "X",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "12345",
+     "style": {}
+    }
+   ]
+  ]
+ },
+ {
+  "name": "erasing",
+  "columns": 8,
+  "lines": 4,
+  "feed": [
+   "aaaaaaaa\r\nbbbbbbbb\r\ncccccccc\u001b[2;4H\u001b[1K\u001b[1;4H\u001b[K\u001b[3;2H\u001b[3X\u001b[3;7H\u001b[J"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 2,
+   "column": 6
+  },
+  "show": [
+   [
+    {
+     "text": "aaa",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "    bbbb",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "c   cc",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "aaa",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "    bbbb",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "c   cc",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "coloured blank",
+  "columns": 6,
+  "lines": 2,
+  "feed": [
+   "\u001b[44m\u001b[2K\u001b[0m"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 0,
+   "column": 0
+  },
+  "show": [
+   [
+    {
+     "text": "      ",
+     "style": {
+      "bg": 4
+     }
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": " ",
+     "style": {
+      "bg": 4,
+      "inverse": true
+     }
+    },
+    {
+     "text": "     ",
+     "style": {
+      "bg": 4
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "borders, wide letters, accents",
+  "columns": 8,
+  "lines": 4,
+  "feed": [
+   "\u001b(0lqk\u001b(B日本é",
+   "語x"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 1,
+   "column": 3
+  },
+  "show": [
+   [
+    {
+     "text": "┌─┐日本é語x",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "┌─┐日本é語x",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "tabs and backspace",
+  "columns": 24,
+  "lines": 2,
+  "feed": [
+   "a\tb\tc\b\bX"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 0,
+   "column": 16
+  },
+  "show": [
+   [
+    {
+     "text": "a       b      Xc",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "a       b      X",
+     "style": {}
+    },
+    {
+     "text": "c",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "moves",
+  "columns": 10,
+  "lines": 4,
+  "feed": [
+   "\u001b[3;5Hx\u001b[A\u001b[2Dy\u001b[Bz\u001b[Gq\u001b[4dw\u001b[99Cr\u001b7\u001b[H1\u001b82"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 3,
+   "column": 9
+  },
+  "show": [
+   [
+    {
+     "text": "1",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "   y",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "q   z",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": " w       2",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "1",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "   y",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "q   z",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": " w       ",
+     "style": {}
+    },
+    {
+     "text": "2",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "bash's own prompt line",
+  "columns": 20,
+  "lines": 3,
+  "feed": [
+   "\u001b[?2004h$ lx\b\u001b[Ks\r\n\u001b[?2004la b"
+  ],
+  "whole": false,
+  "cursor": {
+   "row": 1,
+   "column": 3
+  },
+  "show": [
+   [
+    {
+     "text": "$ ls",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "a b",
+     "style": {}
+    }
+   ]
+  ],
+  "caret": [
+   [
+    {
+     "text": "$ ls",
+     "style": {}
+    }
+   ],
+   [
+    {
+     "text": "a b",
+     "style": {}
+    },
+    {
+     "text": " ",
+     "style": {
+      "inverse": true
+     }
+    }
+   ]
+  ]
+ }
+]

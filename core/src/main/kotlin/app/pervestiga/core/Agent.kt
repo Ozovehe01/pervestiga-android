@@ -83,6 +83,9 @@ data class AgentCall(
     val about: String? = null,
     val background: Boolean? = null,
     val job: String? = null,
+    /** shell: it runs in a terminal to type in. shell_type: [text] is typed, then [keys] pressed. */
+    val interactive: Boolean? = null,
+    val keys: List<String>? = null,
     /** save_to_github: the folder, and what this save holds; [repo] is where it goes. */
     val folder: String? = null,
     val message: String? = null,
@@ -129,6 +132,8 @@ data class AgentRequest(
     /** This app has the cloud's machine (the web's agentRequest.machine), and the phone's own (agentRequest.phoneMachine). */
     val machine: Boolean? = null,
     val phoneMachine: Boolean? = null,
+    /** This app can make shell_type (the web's agentRequest.typing). */
+    val typing: Boolean? = null,
     /** What the user wrote while it worked, new with this step: read for what it allows, such as a GPU (the web's said). */
     val said: List<String>? = null,
     /** The user agreed to a GPU earlier in this request (the server said so). */
@@ -970,6 +975,7 @@ private suspend fun notesCall(call: AgentCall, reach: Reach?): Pair<String, Agen
 private fun doingText(call: AgentCall): String = when (call.tool) {
     "shell" -> call.about.orEmpty().ifEmpty { "Running a command…" }
     "shell_more" -> "Waiting for the command…"
+    "shell_type" -> "Typing in the terminal…"
     "shell_stop" -> "Stopping the command…"
     "save_to_github" -> "Asking to save to GitHub…"
     "find_notes" -> "Looking through your notes…"
@@ -1367,7 +1373,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             if (note.papers != null) asking = asking.copy(papers = true)
             if (note.writesCellNotes) asking = asking.copy(cellNotes = true)
             note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
-            note.machines?.let { m -> asking = asking.copy(machine = true.takeIf { m.cloud != null }, phoneMachine = true.takeIf { m.phone != null }) }
+            note.machines?.let { m -> asking = asking.copy(machine = true.takeIf { m.cloud != null }, phoneMachine = true.takeIf { m.phone != null }, typing = true) }
             var reply: AgentReply? = null
             var attempt = 0
             var limitTries = 0

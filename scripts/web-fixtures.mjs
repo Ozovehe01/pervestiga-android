@@ -125,7 +125,7 @@ const constList = (name) => {
   if (!m) throw new Error(`${name} not found in markdown-format.ts`);
   return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 };
-for (const f of ["markdown_format.json", "live_markdown.json", "cell_notes.json"]) copyFileSync(join(web, "tests/fixtures", f), join(out, f));
+for (const f of ["markdown_format.json", "live_markdown.json", "cell_notes.json", "screen.json"]) copyFileSync(join(web, "tests/fixtures", f), join(out, f));
 write("markdown_format_buttons.json", constList("MARKDOWN_FORMATS"));
 write("markdown_format_sheet.json", constList("SHEET_FORMATS"));
 
@@ -366,7 +366,8 @@ write("agent.json", {
 });
 // The standard library's module names, so the phone tells them from libraries only the server has.
 copyFileSync(join(web, "src/lib/run/python-stdlib.json"), resolve(import.meta.dirname, "../core/src/main/resources/python-stdlib.json"));
-// The commands that install themselves, the same in the phone's Linux as on the cloud machine.
+// The lasting shell and the commands that install themselves, the same in the phone's Linux as on the cloud machine.
+copyFileSync(join(web, "src/lib/server/pv_shell.sh"), resolve(import.meta.dirname, "../engine/src/main/resources/linux/shell"));
 copyFileSync(join(web, "src/lib/server/pv_get.sh"), resolve(import.meta.dirname, "../engine/src/main/resources/linux/get"));
 // The phone runs the same capture module as the browser and the server.
 copyFileSync(join(web, "public/workers/pv_capture.py"), resolve(import.meta.dirname, "../app/src/main/python/pv_capture.py"));

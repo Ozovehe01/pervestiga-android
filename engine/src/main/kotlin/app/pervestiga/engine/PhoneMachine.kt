@@ -125,7 +125,10 @@ class PhoneMachine(
         (t.keys ?: throw FriendlyException("That command isn’t waiting for typing.")).trySend(text)
     }
 
-    private fun Task.say(text: String) {
+    /** Words of the app's own, among what the command prints. */
+    private fun Task.say(text: String) = put(if (tty == null) text else text.replace("\n", "\r\n"))
+
+    private fun Task.put(text: String) {
         val bytes = text.toByteArray()
         synchronized(out) {
             if (size > MAX_OUT) return
@@ -151,7 +154,7 @@ class PhoneMachine(
             try {
                 val end = box.run(
                     t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty(), at.env,
-                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), input = t.keys, tty = t.tty, onOutput = { t.say(it) },
+                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), input = t.keys, tty = t.tty, onOutput = { t.put(it) },
                 )
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
@@ -219,12 +222,18 @@ class PhoneMachine(
     override suspend fun poll(job: String, at: Long, wait: Double, mark: String?): ShellOutput = withContext(Dispatchers.IO) {
         val t = task(job)
         val began = System.nanoTime()
+        var had = -1L
+        var grew = began
         fun waited() = (System.nanoTime() - began) / 1e9
         val from = at.coerceAtLeast(0)
         while (true) {
-            // A quick command answers whole; a long one as soon as it has said something new.
-            if (t.end != null || t.size - from >= CHUNK || waited() >= wait.coerceIn(0.0, 50.0) || (t.size > from && waited() > 1.5)) break
-            delay(40)
+            if (t.size != had) { had = t.size; grew = System.nanoTime() }
+            val quiet = (System.nanoTime() - grew) / 1e9
+            // A quick command answers whole; a long one as soon as it has said something new, and paused.
+            // In a terminal someone is watching: at once.
+            val news = t.size > from && if (t.tty != null) quiet > 0.03 else waited() > 1.5 && (quiet > 0.15 || waited() > 3)
+            if (t.end != null || t.size - from >= CHUNK || waited() >= wait.coerceIn(0.0, 50.0) || news) break
+            delay(if (t.tty != null) 15 else 40)
         }
         val end = t.end
         val size = t.size
@@ -253,7 +262,7 @@ class PhoneMachine(
 
     private fun shown(t: Task): TerminalJob {
         val from = (t.size - TAIL).coerceAtLeast(0)
-        return TerminalJob(t.id, t.command.take(4_000), String(part(t.out, from, TAIL, true)).trimStart('\uFFFD'), from > 0, t.end)
+        return TerminalJob(t.id, t.command.take(4_000), String(part(t.out, from, TAIL, true)).trimStart('\uFFFD'), from > 0, t.end, t.size, t.tty?.columns, t.tty?.lines)
     }
 
     override suspend fun jobs(): TerminalNow = withContext(Dispatchers.IO) {

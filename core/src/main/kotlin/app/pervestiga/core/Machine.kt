@@ -50,7 +50,10 @@ data class ShellOutput(
 
 /** One command in the terminal, the user's or the agent's: the end of what it printed, and how it ended. */
 @Serializable
-data class TerminalJob(val job: String, val command: String, val text: String = "", val cut: Boolean = false, val done: JobEnd? = null)
+data class TerminalJob(val job: String, val command: String, val text: String = "", val cut: Boolean = false, val done: JobEnd? = null,
+    /** All it has printed, in bytes; and its terminal, when it runs in one. */
+    val size: Long = 0, val columns: Int? = null, val lines: Int? = null,
+)
 
 /** The terminal as it stands. [asleep]: the machine isn't running, and wakes with the first command. */
 @Serializable

@@ -117,7 +117,7 @@ class LinuxBox(
         val tmp = File(home, "tmp").apply { mkdirs() }
         val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
         File(after, "shell").writeText(part("shell"))
-        File(after, "at").writeText(cwd)
+        File(after, "cwd").writeText(cwd)
         File(after, "command").writeText(command)
         if (tty != null) File(after, "size").writeText("cols ${tty.columns} rows ${tty.lines}")
         File(root, AFTER).mkdirs() // PRoot would make it itself, as a folder nobody can open
@@ -130,7 +130,7 @@ class LinuxBox(
                 "-0", "-r", root.path,
                 "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK") + (folders + standIns()).flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-b", "${after.path}:$AFTER", "-w", "/",
                 "/usr/bin/env", "-i",
-            ) + (BASE_ENV + env).map { (k, v) -> "$k=$v" } + if (tty != null) listOf("/usr/bin/script", "-qefc", "exec /bin/bash $AFTER/shell", "/dev/null") else listOf("/bin/bash", "$AFTER/shell"),
+            ) + (BASE_ENV + mapOf("PV_HOME" to AFTER, "PV_RUN" to AFTER, "PV_WORKDIR" to WORK) + env).map { (k, v) -> "$k=$v" } + if (tty != null) listOf("/usr/bin/script", "-qefc", "exec /bin/bash $AFTER/shell", "/dev/null") else listOf("/bin/bash", "$AFTER/shell"),
         ).redirectErrorStream(true).apply {
             environment().clear()
             environment()["PROOT_TMP_DIR"] = tmp.path
@@ -163,7 +163,7 @@ class LinuxBox(
                 p.waitFor(5, TimeUnit.SECONDS)
                 fun left(name: String) = runCatching { File(after, name).readText().trimEnd('\n') }.getOrDefault("")
                 val now = left("cwd").ifEmpty { cwd }
-                CommandEnd(if (inTime) p.exitValue() else null, !inTime, now, elapsed(), left("env.new").ifEmpty { kept })
+                CommandEnd(if (inTime) p.exitValue() else null, !inTime, now, elapsed(), left("env").ifEmpty { kept })
             }
         } finally {
             stopping.set(true)

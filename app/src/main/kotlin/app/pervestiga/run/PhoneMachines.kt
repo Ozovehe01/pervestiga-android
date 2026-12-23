@@ -42,7 +42,7 @@ object PhoneMachines {
         val app = context.applicationContext
         machines[noteId]?.let { return it }
         val box = box(app).takeIf { it.available } ?: return null
-        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold).also { machines[noteId] = it }
+        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app)) { if (PhoneActions.allFiles(app)) mapOf("/sdcard" to android.os.Environment.getExternalStorageDirectory()) else emptyMap() }.also { machines[noteId] = it }
     }
 
     /** The network's own name servers: some networks answer only through theirs. */

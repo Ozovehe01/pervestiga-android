@@ -55,6 +55,21 @@ class AgentMachineTest {
     private val phone = FakePhone()
     private val both = Note(Machines(cloud, phone))
 
+    @Test fun aProgramThatAsksIsTypedTo() = runBlocking {
+        val undo = AgentUndo()
+        phone.out = ShellOutput("p1", "name? \u001b[6n", 6, null, "/work", listOf("p1"))
+        phone.more = ShellOutput("p1", "", 6, null, "/work", listOf("p1"))
+        val opened = makeCall(AgentCall("shell", command = "ask", about = "Asking", where = "phone", interactive = true), both, undo).first
+        assertTrue(opened, opened.startsWith("Open in a terminal as job p1.") && opened.endsWith("name?"))
+        assertTrue("type p1 \u001b[1;7R" in phone.asked)
+        phone.more = ShellOutput("p1", "Ada\r\nhello Ada\r\n", 20, JobEnd(0, "", 2.0), "/work")
+        val then = makeCall(AgentCall("shell_type", job = "p1", text = "Ada", keys = listOf("enter")), both, undo).first
+        assertTrue(then, then.startsWith("Exit code 0") && then.endsWith("name? Ada\nhello Ada"))
+        assertTrue("type p1 Ada\r" in phone.asked)
+        assertEquals("a\rb\r\u0003\u001b[A\tx", typed("a\nb", listOf("enter", "Ctrl+C", "up", "tab", "x")))
+        assertEquals("\u001bOB\u001b", typed("", listOf("down", "Esc"), true))
+    }
+
     @Test fun aCommandGoesWhereItIsAsked() = runBlocking {
         val undo = AgentUndo()
         makeCall(AgentCall("shell", command = "ls", about = "Looking", where = "cloud"), both, undo)
