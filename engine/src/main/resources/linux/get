@@ -81,6 +81,7 @@ name=${0##*/}
 case "$name" in
   open|xdg-open|*-browser)
     case "${1:-}" in
+      http://localhost*|http://127.*|http://0.0.0.0*|http://\[::*|localhost:*|127.0.0.1:*) echo "$1 is on this cloud machine, so your browser can't open it. Read it here with curl." >&2; exit 1 ;;
       http://*|https://*) url=$(printf %s "$1" | tr -d '\000-\037'); { printf '\033]777;open;%s\007' "$url" >/dev/tty; } 2>/dev/null || echo "Open this page in a browser: $url"; exit 0 ;;
       *) echo "$name: only web addresses open from here" >&2; exit 1 ;;
     esac ;;

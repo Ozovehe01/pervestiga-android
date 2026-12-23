@@ -376,17 +376,24 @@ internal fun completed(line: String, word: String, options: List<String>): Pair<
 
 private val ARROWS = mapOf("ArrowUp" to "A", "ArrowDown" to "B", "ArrowRight" to "C", "ArrowLeft" to "D", "Home" to "H", "End" to "F")
 private val NAMED = mapOf(
-    "Enter" to "\r", "Tab" to "\t", "Escape" to "\u001b", "Backspace" to "\u007f", "Delete" to "\u001b[3~", "Insert" to "\u001b[2~", "PageUp" to "\u001b[5~", "PageDown" to "\u001b[6~",
-    "F1" to "\u001bOP", "F2" to "\u001bOQ", "F3" to "\u001bOR", "F4" to "\u001bOS", "F5" to "\u001b[15~", "F6" to "\u001b[17~", "F7" to "\u001b[18~", "F8" to "\u001b[19~", "F9" to "\u001b[20~", "F10" to "\u001b[21~", "F11" to "\u001b[23~", "F12" to "\u001b[24~",
+    "Enter" to "\r", "Tab" to "\t", "Escape" to "\u001b", "Backspace" to "\u007f",
 )
+private val NUMBERED = mapOf("Insert" to 2, "Delete" to 3, "PageUp" to 5, "PageDown" to 6, "F5" to 15, "F6" to 17, "F7" to 18, "F8" to 19, "F9" to 20, "F10" to 21, "F11" to 23, "F12" to 24)
+private val FIRST_FOUR = mapOf("F1" to "P", "F2" to "Q", "F3" to "R", "F4" to "S")
 
 /** A key pressed: the character it writes, or its name (the web's KeyboardEvent.key). */
 data class KeyPress(val key: String, val ctrl: Boolean = false, val alt: Boolean = false, val shift: Boolean = false)
 
 /** What a key press sends to a program in a terminal; null when it is only text. */
 fun keyBytes(k: KeyPress, app: Boolean = false): String? {
+    val held = 1 + (if (k.shift) 1 else 0) + (if (k.alt) 2 else 0) + (if (k.ctrl) 4 else 0)
+    FIRST_FOUR[k.key]?.let { return if (held > 1) "\u001b[1;$held$it" else "\u001bO$it" }
+    NUMBERED[k.key]?.let { return "\u001b[$it${if (held > 1) ";$held" else ""}~" }
+    // A line of its own in what is being written, where Enter alone sends it: what programs take for that is Alt and Enter.
+    if (k.key == "Enter" && k.shift) return "\u001b\r"
+    if (k.key == "Enter" && k.ctrl) return if (k.alt) "\u001b\n" else "\n"
+    if (k.key == "Backspace" && k.ctrl) return "\u0017"
     ARROWS[k.key]?.let { a ->
-        val held = 1 + (if (k.shift) 1 else 0) + (if (k.alt) 2 else 0) + (if (k.ctrl) 4 else 0)
         return if (held > 1) "\u001b[1;$held$a" else "\u001b" + (if (app) "O" else "[") + a
     }
     NAMED[k.key]?.let { n -> return (if (k.alt) "\u001b" else "") + if (k.key == "Tab" && k.shift) "\u001b[Z" else n }
@@ -396,6 +403,38 @@ fun keyBytes(k: KeyPress, app: Boolean = false): String? {
         return if (k.key == " " || k.key == "@") "\u0000" else if (c in '@'..'_') (c.code and 31).toChar().toString() else null
     }
     return if (k.alt) "\u001b${k.key}" else null
+}
+
+/** A line after a key: the line, where the cursor is, and what was cut (Ctrl Y puts it back). */
+data class Edited(val line: String, val at: Int, val cut: String? = null)
+private val WORD_BEFORE = Regex("[\\p{L}\\p{N}_]*[^\\p{L}\\p{N}_]*$")
+private val WORD_AFTER = Regex("^[^\\p{L}\\p{N}_]*[\\p{L}\\p{N}_]*")
+private val LAST_WORD = Regex("\\S+\\s*$")
+/** What moves and changes a line as bash has it, besides letters; null: the key does nothing to it. */
+fun edited(line: String, from: Int, to: Int, k: KeyPress, kept: String = ""): Edited? {
+    val before = line.substring(0, from)
+    val after = line.substring(to)
+    val left by lazy { from - WORD_BEFORE.find(before)!!.value.length }
+    val right by lazy { to + WORD_AFTER.find(after)!!.value.length }
+    fun go(at: Int) = Edited(line, at.coerceIn(0, line.length))
+    fun cut(a: Int, b: Int) = Edited(line.removeRange(a, b), a, line.substring(a, b))
+    return when ((if (k.ctrl) "ctrl " else if (k.alt) "alt " else "") + if (k.key.length == 1) k.key.lowercase() else k.key) {
+        "ctrl a", "Home" -> go(before.lastIndexOf('\n') + 1)
+        "ctrl e", "End" -> go(to + after.indexOf('\n').let { if (it < 0) after.length else it })
+        "ctrl b", "ArrowLeft" -> go(from - 1)
+        "ctrl f", "ArrowRight" -> go(to + 1)
+        "alt b", "alt ArrowLeft", "ctrl ArrowLeft" -> go(left)
+        "alt f", "alt ArrowRight", "ctrl ArrowRight" -> go(right)
+        "ctrl h", "Backspace" -> if (from < to) Edited(before + after, from) else Edited(before.dropLast(1) + after, (from - 1).coerceAtLeast(0))
+        "ctrl d", "Delete" -> Edited(before + if (from < to) after else after.drop(1), from)
+        "alt d", "ctrl Delete" -> cut(from, right)
+        "alt Backspace", "ctrl Backspace" -> cut(left, to)
+        "ctrl w" -> cut(before.replace(LAST_WORD, "").length, to)
+        "ctrl u" -> cut(0, to)
+        "ctrl k" -> cut(from, line.length)
+        "ctrl y" -> Edited(before + kept + after, from + kept.length)
+        else -> null
+    }
 }
 
 private val SECRET = Regex("(?:pass(?:word|phrase|code)|token|secret|api key|pin)[^\\n:?]*[:?]\\s*$", RegexOption.IGNORE_CASE)
@@ -426,6 +465,10 @@ fun signInOf(b: Ran?): SignIn? {
 private fun returnsTo(page: String) = RETURNS.find(page)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..65535 }
 private fun linksOf(b: Ran) = b.screen.show().takeLast(60).flatMap { l -> l.mapNotNull { it.style.link } }
 private fun sameHost(a: String, b: String) = a.split('/').getOrNull(2) == b.split('/').getOrNull(2)
+
+private val LOCAL = Regex("^https?://(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1?])(?::\\d+)?(?:[/?#]|$)")
+/** The page a program that goes on has on the computer it runs on: the last address of its own that it shows. */
+fun servedAt(blocks: List<Ran>): String? = blocks.asReversed().firstNotNullOfOrNull { b -> if (b.going && !b.screen.whole) linksOf(b).lastOrNull(LOCAL::containsMatchIn)?.let(::reachable) else null }
 
 private val EVERYWHERE = Regex("^(https?://)(?:0\\.0\\.0\\.0|\\[::])(?=[:/]|$)")
 /** An address as a browser on the same computer opens it: a server that listens everywhere says so, and that is no place to go to. */

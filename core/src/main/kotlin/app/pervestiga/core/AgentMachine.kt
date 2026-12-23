@@ -116,8 +116,11 @@ private suspend fun follow(m: Machine, first: ShellOutput, command: String, seco
 
 private fun lastLine(output: String) = output.split("\n").lastOrNull { it.isNotBlank() }?.trim()?.let { ": ${firstLine(it, 80)}" }.orEmpty()
 
-/** What each named key sends. */
-private val KEYS = mapOf("enter" to "\r", "tab" to "\t", "esc" to "\u001b", "backspace" to "\u007f", "delete" to "\u001b[3~", "up" to "A", "down" to "B", "right" to "C", "left" to "D", "home" to "H", "end" to "F", "pageup" to "\u001b[5~", "pagedown" to "\u001b[6~", "space" to " ")
+/** The keys by name, as a keyboard gives them; f1 to f12 besides. */
+private val KEYS = mapOf("enter" to "Enter", "tab" to "Tab", "esc" to "Escape", "backspace" to "Backspace", "delete" to "Delete", "insert" to "Insert", "up" to "ArrowUp", "down" to "ArrowDown", "right" to "ArrowRight", "left" to "ArrowLeft", "home" to "Home", "end" to "End", "pageup" to "PageUp", "pagedown" to "PageDown", "space" to " ")
+private val OTHER_NAMES = mapOf("return" to "enter", "escape" to "esc", "del" to "delete", "ins" to "insert", "pgup" to "pageup", "pgdn" to "pagedown")
+private val HELD_KEYS = Regex("(?is)^((?:(?:ctrl|control|c|shift|alt|option|meta)[-+ ])*)(.+)$")
+private val F_KEY = Regex("f(?:[1-9]|1[0-2])")
 /** How far one scroll goes, in lines. */
 private const val SCROLL = 10
 private val SCROLLS = Regex("(?i)^scroll[-_ ]?(up|down)$")
@@ -126,17 +129,21 @@ private val CLICKS = Regex("(?is)^click:\\s*(.+)$")
 fun typed(text: String, keys: List<String> = emptyList(), app: Boolean = false, screen: Screen? = null): String = text.replace("\r\n", "\n").replace('\n', '\r') + keys.joinToString("") { k ->
     SCROLLS.find(k.trim())?.let { m ->
         val way = m.groupValues[1].lowercase()
-        return@joinToString screen?.wheel(if (way == "up") -SCROLL else SCROLL) ?: KEYS.getValue("page$way")
+        return@joinToString screen?.wheel(if (way == "up") -SCROLL else SCROLL) ?: keyBytes(KeyPress(if (way == "up") "PageUp" else "PageDown"))!!
     }
     CLICKS.find(k.trim())?.let { m ->
         val words = m.groupValues[1]
         val (row, column) = screen?.find(words) ?: throw FriendlyException("“$words” isn’t on its screen. Copy the words exactly as they show there.")
         return@joinToString screen.click(row, column) ?: throw FriendlyException("This program doesn’t take clicks. Use the keys.")
     }
-    val name = k.trim().lowercase().replace(Regex("^(?:ctrl|control|c)[-+ ]"), "ctrl-")
-    val ctrl = Regex("^ctrl-([a-z\\\\\\[\\]])$").find(name)?.groupValues?.get(1)
-    if (ctrl != null) (ctrl.uppercase()[0].code and 31).toChar().toString()
-    else KEYS[when (name) { "return" -> "enter"; "escape" -> "esc"; else -> name }]?.let { s -> if (s.length == 1 && s[0] in 'A'..'Z') "\u001b${if (app) "O" else "["}$s" else s } ?: k
+    val (first, last) = HELD_KEYS.find(k.trim().ifEmpty { k })?.destructured ?: throw FriendlyException("There is no key “$k”. What is to be typed goes in text.")
+    val held = first.lowercase().split('-', '+', ' ')
+    val ctrl = held.any { it.startsWith("c") }
+    val shift = "shift" in held
+    val name = last.lowercase()
+    val key = if (last.codePointCount(0, last.length) == 1) last else KEYS[OTHER_NAMES[name] ?: name] ?: name.takeIf(F_KEY::matches)?.uppercase()
+    key?.let { keyBytes(KeyPress(it, ctrl, held.any { h -> h == "alt" || h == "option" || h == "meta" }, shift), app) ?: if (ctrl) null else if (shift) it.uppercase() else it }
+        ?: throw FriendlyException("There is no key “$k”. What is to be typed goes in text.")
 }
 
 /** The terminal a program the agent types to is given. */
@@ -188,6 +195,7 @@ private fun told(job: String, command: String, about: String, last: ShellOutput,
         d == null && open != null -> "Open in a terminal as job $job. Its screen is below. Type to it with shell_type; shell_stop ends it.${beside(open)}"
         d == null -> "${if (background) "Running in the background" else "Still running"} as job $job. Its output so far is below; call shell_more with job $job for the rest, or shell_stop."
         d.why == "stopped" -> "Stopped after ${timeText(d.seconds)}."
+        d.why == "restarted" -> "Ended: the machine restarted. Files are kept; run it again if it is still needed."
         d.why == "limit" -> "Ended at its time limit, after ${timeText(d.seconds)}. Give minutes for longer work, or run it with background."
         d.why == "output" -> "Ended: it printed more than 50 MB. Send its output to a file."
         d.why.isNotEmpty() -> "Ended: ${d.why}"

@@ -69,6 +69,8 @@ class AgentMachineTest {
         assertTrue("type p1 Ada\r" in phone.asked)
         assertEquals("a\rb\r\u0003\u001b[A\tx", typed("a\nb", listOf("enter", "Ctrl+C", "up", "tab", "x")))
         assertEquals("\u001bOB\u001b", typed("", listOf("down", "Esc"), true))
+        assertEquals("\u001b[Z\u001b\r\u001b[1;5D\u001b[F\u001b[5~\u001b[15~\u001b[1;6A\u001bb A", typed("", listOf("shift-tab", "Alt+Enter", "ctrl-left", "End", "PgUp", "F5", "ctrl shift up", "alt-b", "space", "shift-a")))
+        assertTrue("There is no key “continue”" in runCatching { typed("", listOf("continue")) }.exceptionOrNull()?.message.orEmpty())
         // Scrolled and clicked as the program takes it.
         val s = Screen(20, 5)
         fun of(key: String) = typed("", listOf(key), false, s)

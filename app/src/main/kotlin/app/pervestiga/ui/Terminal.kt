@@ -3,6 +3,10 @@ package app.pervestiga.ui
 import android.content.Context
 import android.view.KeyEvent as AndroidKey
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -35,10 +39,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,6 +90,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -109,6 +117,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.pervestiga.core.drawn
+import app.pervestiga.core.edited
 import app.pervestiga.core.legible
 import app.pervestiga.core.HELD
 import app.pervestiga.core.KeyPress
@@ -129,6 +138,7 @@ import app.pervestiga.core.isHandBack
 import app.pervestiga.core.keyBytes
 import app.pervestiga.core.retyped
 import app.pervestiga.core.reachable
+import app.pervestiga.core.servedAt
 import app.pervestiga.core.signInOf
 import app.pervestiga.core.signs
 import app.pervestiga.core.tabName
@@ -172,11 +182,18 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
     }
 }
 
-/** The keys a phone's keyboard doesn't have, and the marks it hides. */
-private val KEYS = listOf("esc", "tab", "ctrl", "^C", "↑", "↓", "←", "→", "|", "/", "-", "~", "$", "&", ">", "*", "'", "\"", "\\")
+/** The keys a phone's keyboard doesn't have, all in view, the arrows as they lie on a real one; and the rarer ones, with the marks it hides. */
+private val KEYS = listOf(listOf("esc", "ctrl", "alt", "shift", "home", "↑", "end", "pgup"), listOf("tab", "^C", "/", "more", "←", "↓", "→", "pgdn"))
+private val MORE = listOf("|", "-", "~", "_", "$", "&", ">", "<", "*", "'", "\"", "`", "\\", "=", ":", ";", "{", "}", "[", "]", "del", "ins") + (1..12).map { "F$it" }
+private val HOLDS = setOf("ctrl", "alt", "shift")
+/** Held down, these go on. */
+private val REPEATS = setOf("↑", "↓", "←", "→", "pgup", "pgdn", "del")
+/** The height of the two rows of keys. */
+private const val KEYS_TALL = 81
 private val EMPTY = TextFieldValue(HELD, TextRange(1))
-private val NAMED = mapOf("esc" to KeyPress("Escape"), "tab" to KeyPress("Tab"), "^C" to KeyPress("c", ctrl = true), "↑" to KeyPress("ArrowUp"), "↓" to KeyPress("ArrowDown"), "←" to KeyPress("ArrowLeft"), "→" to KeyPress("ArrowRight"))
-private val SPOKEN = mapOf("↑" to "Up", "↓" to "Down", "←" to "Left", "→" to "Right", "^C" to "Control C")
+private val NAMED = mapOf("esc" to KeyPress("Escape"), "tab" to KeyPress("Tab"), "^C" to KeyPress("c", ctrl = true), "↑" to KeyPress("ArrowUp"), "↓" to KeyPress("ArrowDown"), "←" to KeyPress("ArrowLeft"), "→" to KeyPress("ArrowRight"),
+    "home" to KeyPress("Home"), "end" to KeyPress("End"), "pgup" to KeyPress("PageUp"), "pgdn" to KeyPress("PageDown"), "del" to KeyPress("Delete"), "ins" to KeyPress("Insert")) + (1..12).associate { "F$it" to KeyPress("F$it") }
+private val SPOKEN = mapOf("↑" to "Up", "↓" to "Down", "←" to "Left", "→" to "Right", "^C" to "Control C", "esc" to "Escape", "pgup" to "Page up", "pgdn" to "Page down", "del" to "Delete", "ins" to "Insert", "more" to "More keys")
 
 private val MONO = TextStyle(fontFamily = Type.mono, fontSize = 13.sp, lineHeight = 1.5.em, fontFeatureSettings = "calt 0, liga 0")
 /** Lines of output drawn as one piece: only the last piece is drawn again as more comes. */
@@ -209,14 +226,16 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
     val drawer = rememberDrawer("terminal_height", first = 0.48f, least = 0.22f, room, onClose)
     /** A program that takes the whole screen has all of it, once, and it stays so until the user makes it shorter. */
     var grown by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().height(screen * drawer.shown).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
+    val dark = isDark()
+    val otherwise = LocalUriHandler.current
+    CompositionLocalProvider(LocalUriHandler provides remember(context, dark, otherwise) { PagesOver(context, dark, otherwise) }) { Column(Modifier.fillMaxWidth().height(screen * drawer.shown).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
         SheetBar(Modifier.height(24.dp).then(drawer.drag), "Resize the terminal: drag, or tap for full height", drawer::toggle)
         androidx.compose.runtime.key(machine) {
             Shell(
                 machine, at == Machines.PHONE, working, drawer.drag,
                 tall = drawer.tall,
                 onWhole = { if (it && !grown) { grown = true; if (screen < 900.dp) drawer.fill() } },
-                full = screen * Drawer.MOST - (24 + 44 + 45 + (if (both) 48 else 0)).dp,
+                full = screen * Drawer.MOST - (24 + 44 + KEYS_TALL + (if (both) 48 else 0)).dp,
                 onTall = drawer::toggle,
                 places = if (both) ({
                     Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
@@ -225,7 +244,7 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
                 onClose = onClose,
             )
         }
-    }
+    } }
 }
 
 @Composable
@@ -381,7 +400,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
     }
 
-    Typing(term, live, whole, phone, focus, filled, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
+    fun page(up: Boolean) { scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.height * if (up) 0.9f else -0.9f) } }
+    Typing(term, live, whole, phone, focus, filled, seen, ::end, ::page) { if (tabs.all.size > 1) close(term) else onClose() }
 }
 
 /**
@@ -454,6 +474,7 @@ private fun firstWord(command: String) = commandShown(command).trim().substringB
 private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onPick: (String) -> Unit, onAgain: () -> Unit) {
     val lines = b.screen.show(live)
     if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("$tab ${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
+    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("The cloud computer restarted, so this ended. Your files are kept.", style = Type.sm) }
     for (from in (0 until lines.size step PIECE).reversed()) item("$tab ${b.key} $from") {
         SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t, onPick.takeIf { live }), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
     }
@@ -464,10 +485,10 @@ private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean
 private fun Asked(term: Terminal, b: Ran, live: Boolean, printed: Boolean, @Suppress("UNUSED_PARAMETER") seen: Int, onAgain: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var open by remember { mutableStateOf(false) }
-    val failed = !b.going && (b.done?.let { it.exit != 0 } ?: !b.problem.isNullOrEmpty())
+    val failed = !b.going && (b.done?.let { it.exit != 0 && it.why != RESTARTED } ?: !b.problem.isNullOrEmpty())
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Row(Modifier.fillMaxWidth().plainClick(enabled = !b.going) { open = !open }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("❯", style = MONO, color = if (b.going) t.run else if (failed) t.fail else t.ok)
+            Text("❯", style = MONO, color = if (b.going) t.run else if (failed) t.fail else if (b.done?.why == RESTARTED) t.faint else t.ok)
             Text(commandShown(b.command), Modifier.weight(1f), style = MONO, color = t.fg)
             if (b.going) Arc(t.run, 14.dp, Modifier.padding(top = 3.dp))
             else ending(b).takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(top = 2.dp), style = Type.xs, color = if (failed) t.fail else t.faint) }
@@ -485,6 +506,9 @@ private fun Asked(term: Terminal, b: Ran, live: Boolean, printed: Boolean, @Supp
     }
 }
 
+/** Why something ended that was on a machine that is no more. */
+private const val RESTARTED = "restarted"
+
 /** Words of the machine's own about why it ended, too long for the end of a line. */
 private fun longWhy(b: Ran) = b.done?.why?.takeIf { ' ' in it }
 
@@ -492,7 +516,7 @@ private fun longWhy(b: Ran) = b.done?.why?.takeIf { ' ' in it }
 private fun ending(b: Ran): String {
     val d = b.done ?: return if (b.problem.isNullOrEmpty()) "Not run" else ""
     val time = if (d.seconds < 1) "" else if (d.seconds < 60) "%.1f s".format(java.util.Locale.ROOT, d.seconds) else "${(d.seconds / 60).toInt()} min ${(d.seconds % 60).toInt()} s"
-    val how = if (d.why == "stopped" || d.exit == 130) "stopped" else when (d.why) { "" -> d.exit?.takeIf { it != 0 }?.let { "exit $it" }.orEmpty(); "limit" -> "out of time"; "output" -> "too much output"; else -> if (longWhy(b) != null) "failed" else d.why }
+    val how = if (d.why == "stopped" || d.exit == 130) "stopped" else when (d.why) { "" -> d.exit?.takeIf { it != 0 }?.let { "exit $it" }.orEmpty(); "limit" -> "out of time"; "output" -> "too much output"; RESTARTED -> "ended"; else -> if (longWhy(b) != null) "failed" else d.why }
     return listOf(how, time).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
@@ -540,16 +564,26 @@ private fun TextLook.span(t: Tokens, text: String): SpanStyle {
 
 /** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
 @Composable
-private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, focus: FocusRequester, /** How words from the screen get into the line. */ filled: MutableState<(String) -> Unit>, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
+private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, focus: FocusRequester, /** How words from the screen get into the line. */ filled: MutableState<(String) -> Unit>, seen: Int, onSend: () -> Unit, onPage: (Boolean) -> Unit, onExit: () -> Unit) {
     // What is typed and not sent stays with its tab.
     val drafts = remember { HashMap<Terminal, MutableState<TextFieldValue>>() }
-    var field by drafts.getOrPut(term) { mutableStateOf(TextFieldValue()) }
-    var ctrl by remember { mutableStateOf(false) }
+    val draft = drafts.getOrPut(term) { mutableStateOf(TextFieldValue()) }
+    var field by draft
+    /** Keys of the row that are held: for the next key (tapped), or, true, until tapped again (tapped twice). */
+    var mods by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var more by remember { mutableStateOf(false) }
+    val lastMod = remember { arrayOf<Pair<String, Long>?>(null) }
+    /** What Ctrl W, U and K took out, for Ctrl Y. */
+    val cutOut = remember { arrayOf("") }
+    fun withHeld(k: KeyPress) = k.copy(ctrl = k.ctrl || "ctrl" in mods, alt = k.alt || "alt" in mods, shift = k.shift || "shift" in mods)
+    fun letGo() { lastMod[0] = null; if (mods.containsValue(false)) mods = mods.filterValues { it } }
+    val context = LocalContext.current
     var options by remember(term) { mutableStateOf<List<String>>(emptyList()) }
     /** Going back through what was given before: the place in it, and what had been typed. */
     var past by remember(term) { mutableStateOf<Pair<Int, String>?>(null) }
     val scope = rememberCoroutineScope()
-    val line = field.text
+    // As it is now, also between two keys that come before this is drawn again.
+    val line by remember(draft) { derivedStateOf { draft.value.text } }
     val secret = remember(seen, live) { asksSecret(live) }
     val signIn = remember(seen, live) { signInOf(live) }
     val app = live?.screen?.appKeys == true
@@ -567,11 +601,21 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
     }
     fun passOn(address: String) { scope.launch { pass(address) } }
     // The browser is on this phone, so its return is heard here and passed on to the cloud.
-    if (!phone && signIn != null) LaunchedEffect(term, live, signIn.page) { catchReturn(signIn.port) { withContext(Dispatchers.Main) { pass(it) } } }
+    if (!phone && signIn != null) LaunchedEffect(term, live, signIn.page) {
+        catchReturn(signIn.port) { withContext(Dispatchers.Main) {
+            // Signed in: its last page has a moment to say so, then the terminal is back.
+            pass(it).also { no -> if (no == null) scope.launch { delay(1_500); PageOver.close(context) } }
+        } }
+    }
 
     fun submit() {
         if (isHandBack(line)) { passOn(line); return change("") }
-        if (live != null) { term.type(line.replace('\n', '\r') + "\r"); change(""); return onSend() }
+        if (live != null) {
+            // Several lines go as one, to a program that can tell.
+            if ('\n' in line) { term.paste(line); term.type("\r") } else term.type(line + "\r")
+            change("")
+            return onSend()
+        }
         val command = line.trim()
         if (command.isEmpty()) return
         if (unfinished(line)) return change(line + "\n")
@@ -599,13 +643,24 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             options = more
         }
     }
+    /** Moves in the line, or changes it, as bash does. */
+    fun edit(k: KeyPress): Boolean {
+        val e = edited(line, field.selection.min, field.selection.max, k, cutOut[0]) ?: return false
+        e.cut?.takeIf { it.isNotEmpty() }?.let { cutOut[0] = it }
+        if (e.line != line) change(e.line, e.at) else field = field.copy(selection = TextRange(e.at))
+        return true
+    }
+    /** A page up or down in what is written here. */
+    fun page(name: String): Boolean { if (name != "PageUp" && name != "PageDown") return false; onPage(name == "PageUp"); return true }
     /** A key that means something; false: it is only text. */
     fun key(k: KeyPress): Boolean {
         val name = if (k.ctrl) k.key.lowercase() else ""
         if (live != null) {
-            val own = !whole && line.isNotEmpty() && !k.ctrl && k.key in listOf("ArrowLeft", "ArrowRight", "Home", "End", "Backspace", "Delete")
+            val own = !whole && line.isNotEmpty() && !k.ctrl && !k.alt && k.key in listOf("ArrowLeft", "ArrowRight", "Home", "End", "Backspace", "Delete")
             if (own || (!whole && name == "v")) return false
-            if (!whole && k.key == "Enter") { submit(); return true }
+            // Shift and Enter: another line in what is being written here.
+            if (!whole && k.key == "Enter") { if (k.shift) return false; submit(); return true }
+            if (!whole && k.shift && page(k.key)) return true
             val bytes = keyBytes(k, app) ?: return false
             // What was typed so far goes first, so the program can complete it, or go back in it.
             term.type((if (whole) "" else line) + bytes)
@@ -624,34 +679,45 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             name == "r" -> earlier(1, true)
             name == "p" -> earlier(1)
             name == "n" -> earlier(-1)
-            name == "u" -> change(line.substring(to), 0)
-            name == "k" -> change(line.substring(0, from))
-            name == "w" -> line.substring(0, from).replace(Regex("\\S+\\s*$"), "").let { change(it + line.substring(to), it.length) }
+            name == "d" && line.isEmpty() -> onExit()
+            name == "j" || name == "m" -> submit()
+            page(k.key) -> Unit
             k.key == "ArrowUp" && '\n' !in line.substring(0, from) -> earlier(1)
             k.key == "ArrowDown" && '\n' !in line.substring(to) -> earlier(-1)
             (k.key == "ArrowRight" || k.key == "End" || name == "e") && ghost.isNotEmpty() && to == line.length -> change(line + ghost)
             k.key == "Escape" -> options = emptyList()
-            else -> return false
+            // The plain ones are the field's own to do.
+            else -> return (k.ctrl || k.alt) && edit(k)
         }
         return true
     }
     /** From the row of keys: the same as pressed, or put in where the cursor is. */
     fun press(k: String) {
-        if (k == "ctrl") { ctrl = !ctrl; return }
-        val held = ctrl
-        ctrl = false
-        NAMED[k]?.let { n ->
-            if (!key(n) && line.isNotEmpty()) field = field.copy(selection = TextRange((field.selection.min + if (k == "←") -1 else 1).coerceIn(0, line.length)))
+        if (k == "more") { more = !more; return }
+        if (k in HOLDS) {
+            val now = System.nanoTime() / 1_000_000
+            val twice = lastMod[0]?.let { it.first == k && now - it.second < 400 } == true
+            lastMod[0] = k to now
+            mods = if (twice) mods + (k to true) else if (k in mods) mods - k else mods + (k to false)
             return
         }
-        if (whole) { field = EMPTY; return term.type(if (held) keyBytes(KeyPress(k, ctrl = true)) ?: k else k) }
+        val held = withHeld(NAMED[k] ?: KeyPress(k))
+        letGo()
+        if (k in NAMED) { if (!key(held)) edit(held); return }
+        if ((held.ctrl || held.alt) && key(held)) return
+        if (whole) { field = EMPTY; return term.type(k) }
         val from = field.selection.min
         change(line.replaceRange(from, field.selection.max, k), from + k.length)
     }
 
+    // What a key does goes with what is on the screen now; the keys themselves stay as they are.
+    val pressing = remember { arrayOf<(String) -> Unit>({}) }
+    SideEffect { pressing[0] = ::press }
+    val onKey = remember { { k: String -> pressing[0](k) } }
     LaunchedEffect(whole, term) { field = if (whole) EMPTY else if (HELD in field.text) TextFieldValue() else field }
 
     val browser = LocalUriHandler.current
+    val served = remember(seen, term, phone, live) { if (phone) servedAt(term.blocks) else null }
     val asker = live ?: term.blocks.lastOrNull()
     // Asked for by what the user has just typed or run: it opens by itself. Later, its row waits to be tapped.
     LaunchedEffect(asker?.toOpen) { asker?.toOpen?.let { if (runCatching { browser.openUri(reachable(it)) }.isSuccess) term.opened(asker) } }
@@ -659,12 +725,19 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
         Arc(size = 14.dp)
         Muted("No connection. The program is still running. Reconnecting…", Modifier.weight(1f), Type.sm)
     }
-    (signIn?.page ?: asker?.screen?.asked)?.let { url ->
+    val asked = signIn?.page ?: asker?.screen?.asked
+    if (asked != null) asked.let { url ->
         Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Muted("${if (signIn != null) "Sign in at" else "It asks you to open"} ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
             Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(reachable(url)) }; asker?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
+        }
+    }
+    else if (served != null && !whole) Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Running at ${served.split('/')[2]}", Modifier.weight(1f), style = Type.sm, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(served) } }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
         }
     }
     if (signIn != null && !phone) {
@@ -706,42 +779,72 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
                 if (whole) {
                     // Each letter goes to the program as it comes; the field keeps them, for what the keyboard corrects.
                     val (back, text) = retyped(field.text, v.text)
-                    val code = if (ctrl && back.isEmpty() && text.length == 1) keyBytes(KeyPress(text, ctrl = true)) else null
-                    if (text.isNotEmpty()) ctrl = false
+                    val one = if (back.isEmpty() && text.length == 1) withHeld(KeyPress(if (text == "\r") "Enter" else text)) else null
+                    val code = one?.let { keyBytes(it, app) ?: if (it.shift) text.uppercase() else null }
+                    if (text.isNotEmpty()) letGo()
                     if (isHandBack(text)) passOn(text)
                     else if (code != null) term.type(code)
                     else if (back.isEmpty() && text.length > 1) term.paste(text)
                     else if (back.isNotEmpty() || text.isNotEmpty()) term.type(back + text)
                     field = if (code != null || '\r' in text || isHandBack(text)) EMPTY else if (v.text.startsWith(HELD)) v else TextFieldValue(HELD + v.text.replace(HELD, "")).let { it.copy(selection = TextRange(it.text.length)) }
-                } else if (ctrl && v.text.length == line.length + 1) {
-                    ctrl = false
-                    key(KeyPress(v.text[(v.selection.min - 1).coerceAtLeast(0)].toString(), ctrl = true))
+                } else if (mods.isNotEmpty() && v.text.length == line.length + 1) {
+                    val at = (v.selection.min - 1).coerceAtLeast(0)
+                    val k = withHeld(KeyPress(v.text[at].toString()))
+                    letGo()
+                    if (k.ctrl || k.alt) key(k) else change(v.text.replaceRange(at, at + 1, k.key.uppercase()), v.selection.min)
                 } else if (v.text != line) {
                     field = v; options = emptyList(); past = null
                     if (isHandBack(v.text)) { passOn(v.text); change("") }
                 } else field = v
             },
             Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = if (live != null) "Type to ${firstWord(live.command)}" else "Command" }
-                .onPreviewKeyEvent { e -> if (e.type != KeyEventType.KeyDown || e.isMetaPressed) false else pressed(e)?.let(::key) ?: false },
+                .onPreviewKeyEvent { e -> if (e.type != KeyEventType.KeyDown || e.isMetaPressed) false else pressed(e)?.let { k -> key(withHeld(k)).also { letGo() } } ?: false },
             textStyle = type.copy(color = t.fg), cursorBrush = SolidColor(t.run), maxLines = 6,
             visualTransformation = if (secret && !whole) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (whole) { term.type("\r"); field = EMPTY } else submit() }),
+            keyboardActions = KeyboardActions(onSend = {
+                val k = withHeld(KeyPress("Enter"))
+                letGo()
+                if (!key(k)) field.selection.let { change(line.replaceRange(it.min, it.max, "\n"), it.min + 1) }
+            }),
             decorationBox = { inner ->
                 if (ghost.isNotEmpty()) Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Transparent)) { append(line) }; append(ghost) }, style = type, color = t.faint, maxLines = 1)
                 inner()
             },
         )
     }
-    Row(Modifier.fillMaxWidth().topLine(t.line).horizontalScroll(rememberScrollState())) {
-        KEYS.forEach { k ->
-            val on = k == "ctrl" && ctrl
-            Box(Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).background(if (on) t.fg else Color.Transparent).plainClick { press(k) }.semantics { contentDescription = SPOKEN[k] ?: k }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                Text(k, style = MONO.copy(fontSize = 15.sp), color = if (on) t.bg else t.muted)
-            }
-        }
+    if (more) Row(Modifier.fillMaxWidth().topLine(t.line).horizontalScroll(rememberScrollState())) {
+        MORE.forEach { k -> KeyCap(k, Modifier.widthIn(min = 44.dp).padding(horizontal = 10.dp), large = true, onPress = onKey) }
+    }
+    Column(Modifier.fillMaxWidth().topLine(t.line)) {
+        KEYS.forEach { row -> Row(Modifier.fillMaxWidth()) { row.forEach { k -> KeyCap(k, Modifier.weight(1f), on = if (k == "more") more else if (k in HOLDS) k in mods else null, stays = mods[k] == true, onPress = onKey) } } }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+/** One key of the row. Held down, an arrow goes on; [stays]: held for more than the next key. */
+@Composable
+private fun KeyCap(k: String, modifier: Modifier, on: Boolean? = null, stays: Boolean = false, large: Boolean = false, onPress: (String) -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val down by touch.collectIsPressedAsState()
+    val went = remember { booleanArrayOf(false) }
+    LaunchedEffect(down) {
+        went[0] = false
+        if (down && k in REPEATS) { delay(420); while (true) { went[0] = true; onPress(k); delay(70) } }
+    }
+    val ink = if (on == true) t.bg else if (down) t.fg else t.muted
+    Box(
+        Modifier.background(if (on == true) t.fg else if (down) t.tint else Color.Transparent)
+            .clickable(touch, null, role = Role.Button) { if (!went[0]) onPress(k) }
+            .semantics { contentDescription = SPOKEN[k] ?: k; if (on != null) toggleableState = ToggleableState(on) }
+            .then(modifier).height(40.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (k == "more") "•••" else k, softWrap = false, maxLines = 1, color = ink,
+            style = MONO.copy(fontSize = if (k in "↑↓←→") 17.sp else if (large) 15.sp else 13.sp, textDecoration = if (stays) TextDecoration.Underline else null),
+        )
+    }
 }
 
 /** A key of a real keyboard (or one the phone's sends as such) by the name the terminal knows; null when it is only text. */

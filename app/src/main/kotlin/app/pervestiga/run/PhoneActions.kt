@@ -10,6 +10,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
@@ -41,8 +42,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.pervestiga.R
 import app.pervestiga.core.FriendlyException
+import app.pervestiga.core.reachable
 import app.pervestiga.engine.PhoneCommands
 import app.pervestiga.engine.PhoneSaid
+import app.pervestiga.ui.PageOver
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -83,7 +86,7 @@ class PhoneActions(private val app: Context) : PhoneCommands {
         "open" to Command("LINK|FILE", "open it in the app for it") { a, file ->
             val what = need(a, "a link or a file")
             val link = Uri.parse(what)
-            if (link.scheme != null && link.scheme != "file" && !File(what).exists()) show(Intent(Intent.ACTION_VIEW, link)) else shared(file(link.path ?: what)).let { u -> show(Intent(Intent.ACTION_VIEW).setDataAndType(u, type(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+            if (link.scheme != null && link.scheme != "file" && !File(what).exists()) { if (!page(Uri.parse(reachable(what)))) show(Intent(Intent.ACTION_VIEW, link)) } else shared(file(link.path ?: what)).let { u -> show(Intent(Intent.ACTION_VIEW).setDataAndType(u, type(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
             "Opened."
         },
         "share" to Command("FILE…|WORDS", "send it with any app: you choose which") { a, file ->
@@ -219,11 +222,15 @@ class PhoneActions(private val app: Context) : PhoneCommands {
     }
 
     /** Opens a screen; with the app out of sight Android won't, so it waits in a notification. */
+    /** A web page, over the app when that is what is on the screen. */
+    private suspend fun page(link: Uri) = (link.scheme == "http" || link.scheme == "https") && inFront() && main { runCatching { PageOver.open(link, app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) }.getOrDefault(false) }
+
+    private fun inFront() = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+
     private fun show(i: Intent) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val me = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
         try {
-            if (me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) app.startActivity(i)
+            if (inFront()) app.startActivity(i)
             else post("Tap to go on with what the terminal asked for", PendingIntent.getActivity(app, counter.getAndIncrement(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT))
         } catch (_: android.content.ActivityNotFoundException) { throw FriendlyException("No app on this phone can do that.") }
         catch (_: SecurityException) { throw FriendlyException("Android doesn’t let an app open that.") }

@@ -235,6 +235,35 @@ class TerminalTest {
         assertEquals(listOf("\u001b[A", "\u001bOA", "\u0003", "\u001b[1;5D", "\u001b[Z", null, "\u001bb"), listOf(k("ArrowUp"), k("ArrowUp", app = true), k("c", ctrl = true), k("ArrowLeft", ctrl = true), k("Tab", shift = true), k("a"), k("b", alt = true)))
     }
 
+    @Test fun keysHeldWithOthers() {
+        fun k(key: String, vararg held: String) = keyBytes(KeyPress(key, "ctrl" in held, "alt" in held, "shift" in held))
+        assertEquals(
+            listOf("\u001b[H", "\u001b[F", "\u001b[1;2F", "\u001b[5~", "\u001b[6;5~", "\u001b[3;5~", "\u001bOP", "\u001b[1;2P", "\u001b[15~", "\u001b[15;5~", "\u001b\r", "\u001b\r", "\u001b\u007f", "\u001b[Z"),
+            listOf(k("Home"), k("End"), k("End", "shift"), k("PageUp"), k("PageDown", "ctrl"), k("Delete", "ctrl"), k("F1"), k("F1", "shift"), k("F5"), k("F5", "ctrl"), k("Enter", "shift"), k("Enter", "alt"), k("Backspace", "alt"), k("Tab", "shift")),
+        )
+    }
+
+    @Test fun aLineIsEditedAsInBash() {
+        fun e(key: String, held: String = "", line: String = "git commit -m fix", at: Int = 10, kept: String = "") = edited(line, at, at, KeyPress(key, held == "ctrl", held == "alt"), kept)
+            ?.let { r -> r.line.substring(0, r.at) + "|" + r.line.substring(r.at) + (r.cut?.let { " cut $it" } ?: "") }
+        assertEquals(
+            listOf("|git commit -m fix", "git commit -m fix|", "|git commit -m fix", "git commit -m fix|", "git commi|t -m fix", "git commit |-m fix", "git |commit -m fix", "git commit -m| fix"),
+            listOf(e("Home"), e("End"), e("a", "ctrl"), e("e", "ctrl"), e("ArrowLeft"), e("ArrowRight"), e("b", "alt"), e("ArrowRight", "ctrl")),
+        )
+        assertEquals(
+            listOf("git | -m fix cut commit", "| -m fix cut git commit", "git commit| cut  -m fix", "git commit| fix cut  -m", "git commit|-m fix", "git commit|-m fix", "git commi| -m fix", "aX|b", "ab|\ncd", null),
+            listOf(e("w", "ctrl"), e("u", "ctrl"), e("k", "ctrl"), e("d", "alt"), e("Delete"), e("d", "ctrl"), e("h", "ctrl"), e("y", "ctrl", "ab", 1, "X"), e("End", "", "ab\ncd", 0), e("q", "ctrl")),
+        )
+    }
+
+    @Test fun whereAServerIs() {
+        fun ran(said: String, done: JobEnd? = null) = Ran(1, "1", "serve", Screen(80, 24), done = done).apply { screen.feed(said) }
+        assertEquals("http://localhost:8000/", servedAt(listOf(ran("Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ..."))))
+        assertEquals("http://127.0.0.1:8888/lab?token=a1", servedAt(listOf(ran("see https://example.com\r\n  http://localhost:8888/lab?token=a1\r\n  http://127.0.0.1:8888/lab?token=a1"), ran("ls"))))
+        assertEquals(null, servedAt(listOf(ran("http://localhost:3000", JobEnd(0)), ran("http://localhost.example.com/"))))
+        assertEquals(null, servedAt(listOf(ran("\u001b[?1049hhttp://localhost:3000"))))
+    }
+
     @Test fun goesOnInAnotherLine() {
         for (c in listOf("echo 'a", "ls |", "make &&", "a \\", "cat <<E\nx", "echo \"it's")) assertTrue(c, unfinished(c))
         for (c in listOf("echo 'a'", "ls | wc", "cat <<E\nx\nE", "echo it # don't", "echo \\'", "cat <<'E'\nx\nE\nls")) assertTrue(c, !unfinished(c))
