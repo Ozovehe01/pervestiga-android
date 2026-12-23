@@ -20,10 +20,11 @@ class TerminalTest {
         val asked = mutableListOf<String>()
         val polls = HashMap<String, CompletableDeferred<ShellOutput>>()
         private var n = 0
+        var passed = ShellOutput("0")
         override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?): ShellOutput {
             asked += if (tab == 1) "run $command" else "run $tab $command"
             val job = "${++n}"
-            return if (command.startsWith("quick")) ShellOutput(job, "ok\r\n", 4, JobEnd(0, "", 0.1), "/work")
+            return if ("curl" in command) passed else if (command.startsWith("quick")) ShellOutput(job, "ok\r\n", 4, JobEnd(0, "", 0.1), "/work")
                 else if (command.startsWith("cd ")) ShellOutput(job, "", 0, JobEnd(0, "", 0.1), "/work/${command.drop(3)}") else ShellOutput(job, "name? ", 6)
         }
         override suspend fun type(job: String, text: String) { asked += "type $job $text" }
@@ -108,11 +109,32 @@ class TerminalTest {
     @Test fun aSignInIsPassedOn() = test { t ->
         assertEquals(listOf(true, true, false, false, false), listOf("http://localhost:8976/oauth/callback?code=a&state=b", " http://127.0.0.1:5000/?code=x\n", "http://localhost:3000/", "https://example.com/?code=1", "curl http://localhost:1/?a").map(::isHandBack))
         t.run("wrangler login"); runCurrent()
-        assertTrue(!awaitsHandBack(t.live))
+        assertNull(signInOf(t.live))
         f.say("1", ShellOutput("1", "Open https://x.com/oauth?redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Fcb\r\n", 90)); runCurrent()
-        assertTrue(awaitsHandBack(t.live))
-        t.handBack("http://localhost:8976/cb?code=it's"); runCurrent()
-        assertEquals("run curl -sS -o /dev/null -- 'http://localhost:8976/cb?code=it%27s'", f.asked.last())
+        assertEquals(SignIn("https://x.com/oauth?redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Fcb", 8976), signInOf(t.live))
+        fun ended(exit: Int, text: String): String? {
+            f.passed = ShellOutput("9", text, 3, JobEnd(exit))
+            var said: String? = "not yet"
+            backgroundScope.launch { said = t.handBack("http://localhost:8976/cb?code=it's") }; runCurrent()
+            return said
+        }
+        assertEquals("The program is no longer waiting for this sign-in. Run it again.", ended(7, "000"))
+        assertEquals("The program didn’t accept this address. Start the sign-in again.", ended(0, "400"))
+        assertEquals(8976, signInOf(t.live)?.port)
+        assertNull(ended(0, "200"))
+        // To its last page: some programs wait for that one.
+        assertEquals("run curl -sSL --max-redirs 5 -m 25 -o /dev/null -w '%{http_code}' -- 'http://localhost:8976/cb?code=it%27s'", f.asked.last())
+        assertNull(signInOf(t.live))
+    }
+
+    @Test fun aSignInLinkTheScreenHasNoRoomForIsStillWhole() = runTest {
+        val t = Terminal(f, backgroundScope, Tty(30, 5))
+        t.run("codex"); runCurrent()
+        val page = "https://auth.example.com/authorize?client_id=app_0123456789012345678901234567890123456789&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth"
+        val rows = (0..2).joinToString("") { "\u001b[${it + 3};1H\u001b]8;;$page\u0007${page.substring(it * 30, it * 30 + 30)}\u001b]8;;\u0007" }
+        f.say("1", ShellOutput("1", "\u001b[?1049h\u001b[HSign in:\r\n\r\n$rows", 90)); runCurrent()
+        assertTrue("1455" !in t.live!!.screen.text())
+        assertEquals(SignIn(page, 1455), signInOf(t.live))
     }
 
     @Test fun tab() {

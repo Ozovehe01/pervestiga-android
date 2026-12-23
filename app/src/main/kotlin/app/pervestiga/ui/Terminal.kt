@@ -71,11 +71,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -108,20 +108,23 @@ import app.pervestiga.core.Terminals
 import app.pervestiga.core.TextLook
 import app.pervestiga.core.TextRun
 import app.pervestiga.core.asksSecret
-import app.pervestiga.core.awaitsHandBack
+import app.pervestiga.core.catchReturn
 import app.pervestiga.core.commandShown
 import app.pervestiga.core.folderName
 import app.pervestiga.core.goTo
 import app.pervestiga.core.isHandBack
 import app.pervestiga.core.keyBytes
+import app.pervestiga.core.signInOf
 import app.pervestiga.core.tabName
 import app.pervestiga.core.unfinished
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.data.WorkPlace
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The note's terminal, under its cells (the web's components/notes/terminal-dock.tsx), on this phone or on the
 // cloud's computer. Each tab is a shell of its own; the first is the Assistant's too. What it knows: core/Terminal.kt.
@@ -192,15 +195,21 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
 
     var share by remember { mutableFloatStateOf(TerminalKept.height(context)) }
     val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    /** A program that takes the whole screen has all of it, until it ends or the user makes it shorter. */
+    var filled by remember { mutableStateOf(false) }
+    val high = if (filled) MOST else share
     val perDp = LocalDensity.current.density
     fun settle() { if (share < 0.14f) { share = TerminalKept.height(context); onClose() } else { share = share.coerceIn(LEAST, MOST); TerminalKept.height(context, share) } }
-    val drag = Modifier.draggable(rememberDraggableState { dy -> share = (share - dy / perDp / screen.value).coerceIn(0.08f, MOST) }, Orientation.Vertical, onDragStopped = { settle() })
-    Column(Modifier.fillMaxWidth().height(minOf(screen * share, room - 8.dp)).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
+    val drag = Modifier.draggable(rememberDraggableState { dy -> share = ((if (filled) MOST else share) - dy / perDp / screen.value).coerceIn(0.08f, MOST); filled = false }, Orientation.Vertical, onDragStopped = { settle() })
+    val onTall = { if (filled && share <= MOST - 0.05f) filled = false else { share = if (share > MOST - 0.05f) 0.48f else MOST; TerminalKept.height(context, share) } }
+    Column(Modifier.fillMaxWidth().height(minOf(screen * high, room - 8.dp)).background(t.shell).topLine(t.line).semantics { contentDescription = "Terminal" }) {
+        SheetBar(Modifier.height(24.dp).then(drag), "Resize the terminal: drag, or tap for full height", onTall)
         androidx.compose.runtime.key(machine) {
             Shell(
                 machine, at == Machines.PHONE, working, drag,
-                tall = share > MOST - 0.05f,
-                onTall = { share = if (share > MOST - 0.05f) 0.48f else MOST; TerminalKept.height(context, share) },
+                tall = high > MOST - 0.05f,
+                onWhole = { filled = it && screen < 900.dp },
+                onTall = onTall,
                 places = if (both) ({
                     Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
                 }) else null,
@@ -212,7 +221,7 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, drag: Modifier, tall: Boolean, onTall: () -> Unit, places: (@Composable () -> Unit)?, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, drag: Modifier, tall: Boolean, onWhole: (Boolean) -> Unit, onTall: () -> Unit, places: (@Composable () -> Unit)?, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val tabs = remember { Terminals(machine, scope, words = { Accounts.message(it, "run_server") }) }
     val focus = remember { FocusRequester() }
@@ -238,6 +247,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
 
     val live = seen.let { term.live }
     val whole = live?.screen?.whole == true
+    LaunchedEffect(whole) { onWhole(whole) }
     val list = rememberLazyListState()
     // It stays at its end, unless the user went up to read.
     var up by remember { mutableStateOf(false) }
@@ -313,7 +323,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (!ready) Arc()
             else Column {
-                Muted(if (!phone) "A Linux computer for this note. What you install stays, and the Assistant uses the same one." else if (folders.isEmpty()) "Linux on this phone. What you install stays, and the Assistant uses the same one." else "Linux on this phone, with ${folders.joinToString(", ") { it.name }}. What you change there is saved in ${if (folders.size == 1) "your folder" else "your folders"}.")
+                Muted(if (!phone) "A Linux computer for this note. What you install stays, and the Assistant uses the same one. For more room, drag or tap the bar at the top." else if (folders.isEmpty()) "Linux on this phone. What you install stays, and the Assistant uses the same one." else "Linux on this phone, with ${folders.joinToString(", ") { it.name }}. What you change there is saved in ${if (folders.size == 1) "your folder" else "your folders"}.")
                 if (phone && folders.isEmpty()) TextBtn("Work in a folder on this phone", add, underline = true)
             }
         }
@@ -323,7 +333,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
     }
 
-    Typing(term, live, whole, focus, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
+    Typing(term, live, whole, phone, focus, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
 }
 
 /** One terminal's name in the bar: what runs in it, or the folder it is in. */
@@ -451,7 +461,7 @@ private const val HELD = "\u200b"
 
 /** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
 @Composable
-private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusRequester, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
+private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, focus: FocusRequester, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
     // What is typed and not sent stays with its tab.
     val drafts = remember { HashMap<Terminal, MutableState<TextFieldValue>>() }
     var field by drafts.getOrPut(term) { mutableStateOf(TextFieldValue()) }
@@ -462,14 +472,25 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusReque
     val scope = rememberCoroutineScope()
     val line = field.text
     val secret = remember(seen, live) { asksSecret(live) }
-    val signIn = remember(seen, live) { awaitsHandBack(live) }
+    val signIn = remember(seen, live) { signInOf(live) }
     val app = live?.screen?.appKeys == true
 
     fun change(v: String, caret: Int = v.length) { field = TextFieldValue(v, TextRange(caret)); options = emptyList(); past = null }
     val ghost = if (live == null && line.isNotEmpty() && '\n' !in line && past == null) seen.let { term.history() }.firstOrNull { it.startsWith(line) && it != line && '\n' !in it }?.drop(line.length).orEmpty() else ""
 
+    /** The address the browser ended on, to the program that waits for it. */
+    var passing by remember(term) { mutableStateOf(false) }
+    var refused by remember(term, live) { mutableStateOf<String?>(null) }
+    suspend fun pass(address: String): String? {
+        passing = true; refused = null
+        return try { term.handBack(address) } finally { passing = false }.also { refused = it }
+    }
+    fun passOn(address: String) { scope.launch { pass(address) } }
+    // The browser is on this phone, so its return is heard here and passed on to the cloud.
+    if (!phone && signIn != null) LaunchedEffect(term, live, signIn.page) { catchReturn(signIn.port) { withContext(Dispatchers.Main) { pass(it) } } }
+
     fun submit() {
-        if (isHandBack(line)) { term.handBack(line); return change("") }
+        if (isHandBack(line)) { passOn(line); return change("") }
         if (live != null) { term.type(line.replace('\n', '\r') + "\r"); change(""); return onSend() }
         val command = line.trim()
         if (command.isEmpty()) return
@@ -549,16 +570,28 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusReque
 
     LaunchedEffect(whole, term) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
 
-    live?.screen?.asked?.let { url ->
+    (signIn?.page ?: live?.screen?.asked)?.let { url ->
         val browser = LocalUriHandler.current
         Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Muted("It asks you to open ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
-            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(url) }; term.opened(live) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Muted("${if (signIn != null) "Sign in at" else "It asks you to open"} ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
+            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(url) }; live?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
         }
     }
-    if (signIn) Muted("Sign in with the link above. If it ends on a page that doesn’t open, paste that page’s address here.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Type.xs)
+    if (signIn != null && !phone) {
+        val clipboard = LocalClipboardManager.current
+        Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Muted("The sign-in finishes here by itself. If it doesn’t, copy the last page’s address.", Modifier.weight(1f).padding(vertical = 8.dp), Type.sm)
+            Box(Modifier.heightIn(min = 48.dp).widthIn(min = 56.dp).plainClick {
+                val copied = clipboard.getText()?.text.orEmpty()
+                if (passing) Unit else if (isHandBack(copied)) passOn(copied) else refused = "Copy the whole address. It starts with http://127.0.0.1:${signIn.port} or http://localhost:${signIn.port}."
+            }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                if (passing) Arc() else Text("Paste", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
+            }
+        }
+    }
+    refused?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = Type.sm, color = t.fail) }
     if (options.isNotEmpty()) Row(Modifier.fillMaxWidth().topLine(t.line).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
         options.forEach { o ->
             val shown = o.removeSuffix("/").substringAfterLast('/') + if (o.endsWith("/")) "/" else ""
@@ -586,14 +619,14 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, focus: FocusReque
                     val text = v.text.replace(HELD, "").replace('\n', '\r')
                     val out = if (HELD !in v.text && text.isEmpty()) "\u007f" else if (ctrl && text.length == 1) keyBytes(KeyPress(text, ctrl = true)) ?: text else text
                     if (text.isNotEmpty()) ctrl = false
-                    if (out.length > 1) term.paste(out) else if (out.isNotEmpty()) term.type(out)
+                    if (isHandBack(out)) passOn(out) else if (out.length > 1) term.paste(out) else if (out.isNotEmpty()) term.type(out)
                     field = TextFieldValue(HELD, TextRange(1))
                 } else if (ctrl && v.text.length == line.length + 1) {
                     ctrl = false
                     key(KeyPress(v.text[(v.selection.min - 1).coerceAtLeast(0)].toString(), ctrl = true))
                 } else if (v.text != line) {
                     field = v; options = emptyList(); past = null
-                    if (isHandBack(v.text)) { term.handBack(v.text); change("") }
+                    if (isHandBack(v.text)) { passOn(v.text); change("") }
                 } else field = v
             },
             Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = if (live != null) "Type to ${firstWord(live.command)}" else "Command" }

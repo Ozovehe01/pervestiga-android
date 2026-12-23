@@ -327,15 +327,19 @@ private object SheetSize {
 
 /** The bar at the top of the sheet: drag to resize, tap to switch between half and full height. */
 @Composable
-private fun ResizeHandle(onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onTap: () -> Unit) {
+private fun ResizeHandle(onDrag: (Float) -> Unit, onDragEnd: () -> Unit, onTap: () -> Unit) =
+    SheetBar(Modifier.height(32.dp).draggable(androidx.compose.foundation.gestures.rememberDraggableState(onDrag), androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { onDragEnd() }), "Resize the Assistant: drag, or tap for half or full height", onTap)
+
+/** The bar that says a sheet can be pulled up or down; [drag] is how. */
+@Composable
+internal fun SheetBar(drag: Modifier, label: String, onTap: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(32.dp)
-            .draggable(androidx.compose.foundation.gestures.rememberDraggableState(onDrag), androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { onDragEnd() })
+        Modifier.fillMaxWidth().then(drag)
             .plainClick(onClick = onTap)
-            .semantics { contentDescription = "Resize the Assistant: drag, or tap for half or full height" },
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.width(36.dp).height(3.dp).background(t.faint))
+        Box(Modifier.width(40.dp).height(4.dp).background(t.muted))
     }
 }
 

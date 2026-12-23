@@ -31,6 +31,8 @@ class Ran internal constructor(
     var done = done; internal set
     /** It never started, or can't be followed: why. */
     var problem: String? = null; internal set
+    /** The sign-in page whose return was passed on to it, so it isn't asked for again. */
+    internal var signedIn: String? = null
     /** Still going, or about to. */
     val going get() = done == null && problem == null
 }
@@ -67,6 +69,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         val all = blocks.toMutableList()
         var after = 0
         for (j in now.jobs) {
+            if (PASS_ON in j.command) continue
             val known = all.indexOfFirst { it.job == j.job && it.command == j.command }
             if (known >= 0) {
                 after = known + 1
@@ -147,12 +150,22 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
 
     /**
      * A sign-in in the browser that ended on this computer's own address (http://localhost:…), which only a
-     * program here can hear: the address, pasted, is passed on to it.
+     * program there can hear: the address is opened there, as the browser would, to its last page (some programs
+     * wait for that one). What went wrong, in words; null when it was taken.
      */
-    fun handBack(address: String) {
-        scope.launch {
-            try { machine.run("curl -sS -o /dev/null -- '${address.trim().replace("'", "%27")}'", wait = 10.0, limit = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-        }
+    suspend fun handBack(address: String, b: Ran? = live): String? {
+        val page = signInOf(b)?.page
+        val at = b?.job?.substringAfter('@', "").orEmpty()
+        val there = if (at.isEmpty()) "" else if (at == "gpu") "gpu " else "on $at "
+        try {
+            val r = machine.run("$there$PASS_ON '%{http_code}' -- '${address.trim().replace("'", "%27")}'", wait = 20.0, limit = 30, gpuOk = if (there.isEmpty()) null else true)
+            val exit = r.done?.exit ?: 0
+            if (exit == 7) return "The program is no longer waiting for this sign-in. Run it again."
+            if (exit != 0 || REFUSED.containsMatchIn(r.text)) return "The program didn’t accept this address. Start the sign-in again."
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { return words(e) }
+        if (page != null) b?.signedIn = page
+        changed()
+        return null
     }
 
     /** Typed to the program that is being typed to, exactly as given. */
@@ -334,11 +347,26 @@ private val SECRET = Regex("(?:pass(?:word|phrase|code)|token|secret|api key|pin
 fun asksSecret(b: Ran?) = b != null && SECRET.containsMatchIn(b.screen.text().takeLast(300))
 
 private val BACK = Regex("https?://(?:localhost|127\\.0\\.0\\.1|\\[::1]):\\d+/\\S*[?&]\\S*")
-private val ASKS_BACK = Regex("https://[^\\s]*(?:localhost|127\\.0\\.0\\.1)(?::|%3A)\\d+", RegexOption.IGNORE_CASE)
 /** The address a sign-in in the browser ended on, meant for a program on the machine. */
 fun isHandBack(text: String) = BACK.matches(text.trim())
-/** The program waits for a sign-in that will end on such an address. */
-fun awaitsHandBack(b: Ran?) = b != null && b.going && ASKS_BACK.containsMatchIn(b.screen.text().takeLast(3_000).replace("\n", ""))
+/** Opens an address on the machine, to where it leads. */
+private const val PASS_ON = "curl -sSL --max-redirs 5 -m 25 -o /dev/null -w"
+private val REFUSED = Regex("[45]\\d\\d\\s*$")
+private val RETURNS = Regex("^https://.*(?:localhost|127\\.0\\.0\\.1)(?::|%3A)(\\d+)", RegexOption.IGNORE_CASE)
+/** A sign-in's page, and the port on the machine that it ends at. */
+data class SignIn(val page: String, val port: Int)
+/**
+ * The sign-in a program waits for that will end on such an address. The page is taken from the link, which
+ * is whole even where the screen has no room for all of it.
+ */
+fun signInOf(b: Ran?): SignIn? {
+    if (b == null || !b.going) return null
+    for (page in b.screen.show().takeLast(60).flatMap { l -> l.mapNotNull { it.style.link } }.asReversed()) {
+        val port = RETURNS.find(page)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
+        return if (page == b.signedIn) null else SignIn(page, port)
+    }
+    return null
+}
 
 /** A folder as said in few words: the note's own is nothing, then a folder in it, or its path. */
 fun folderName(cwd: String): String = shortFolder(cwd).replace(Regex("^/lab/env/[^/]+/home"), "home").replace(Regex("^/root(?=/|$)"), "home")
