@@ -102,6 +102,16 @@ class PhoneMachineTest {
         assertEquals(listOf("false say|two\nlines|it's 5", "false read|here.txt", "false read|/sdcard/a.txt", "false open|https://example.com", "false no"), asked)
     }
 
+    @Test fun whatTheUserRunsHasTheirOwnSignInAndCodexTheInternet() = runBlocking {
+        suspend fun end(command: String, gpuOk: Boolean?): String { var r = m.run(command, 10.0, tty = app.pervestiga.core.Tty(80, 24), gpuOk = gpuOk); while (r.done == null) r = m.poll(r.job, 0, 10.0); return r.text.trim() }
+        sh("mkdir -p ~/.config/gh; echo x > ~/.config/gh/hosts.yml")
+        try {
+            assertTrue(end("cat \"\$GIT_CONFIG_SYSTEM\"", null).contains("!gh auth git-credential"))
+            assertEquals("none", end("echo \"\${GIT_CONFIG_SYSTEM:-none}\"", false)) // the Assistant's
+            assertTrue("network_access = true" in sh("cat /etc/codex/config.toml").text)
+        } finally { sh("rm -rf ~/.config/gh") }
+    }
+
     @Test fun whatIsTypedReachesTheProgram() = runBlocking {
         val first = m.run("read -p 'name? ' n; echo \"hello \$n\"", 1.0, tty = app.pervestiga.core.Tty(80, 24))
         assertNull(first.done)

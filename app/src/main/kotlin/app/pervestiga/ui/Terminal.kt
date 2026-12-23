@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.pervestiga.core.HELD
 import app.pervestiga.core.KeyPress
 import app.pervestiga.core.Machine
 import app.pervestiga.core.Machines
@@ -115,6 +116,7 @@ import app.pervestiga.core.folderName
 import app.pervestiga.core.goTo
 import app.pervestiga.core.isHandBack
 import app.pervestiga.core.keyBytes
+import app.pervestiga.core.retyped
 import app.pervestiga.core.signInOf
 import app.pervestiga.core.tabName
 import app.pervestiga.core.unfinished
@@ -159,6 +161,7 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
 
 /** The keys a phone's keyboard doesn't have, and the marks it hides. */
 private val KEYS = listOf("esc", "tab", "ctrl", "^C", "↑", "↓", "←", "→", "|", "/", "-", "~", "$", "&", ">", "*", "'", "\"", "\\")
+private val EMPTY = TextFieldValue(HELD, TextRange(1))
 private val NAMED = mapOf("esc" to KeyPress("Escape"), "tab" to KeyPress("Tab"), "^C" to KeyPress("c", ctrl = true), "↑" to KeyPress("ArrowUp"), "↓" to KeyPress("ArrowDown"), "←" to KeyPress("ArrowLeft"), "→" to KeyPress("ArrowRight"))
 private val SPOKEN = mapOf("↑" to "Up", "↓" to "Down", "←" to "Left", "→" to "Right", "^C" to "Control C")
 
@@ -474,7 +477,6 @@ private fun TextLook.span(t: Tokens): SpanStyle {
 }
 
 /** TerminalKept in the field while each key goes to the program, so the keyboard's backspace has something to take away. */
-private const val HELD = "\u200b"
 
 /** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
 @Composable
@@ -546,6 +548,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             val bytes = keyBytes(k, app) ?: return false
             // What was typed so far goes first, so the program can complete it, or go back in it.
             term.type((if (whole) "" else line) + bytes)
+            if (whole) field = EMPTY
             if (!whole && line.isNotEmpty()) change("")
             onSend()
             return true
@@ -580,12 +583,12 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             if (!key(n) && line.isNotEmpty()) field = field.copy(selection = TextRange((field.selection.min + if (k == "←") -1 else 1).coerceIn(0, line.length)))
             return
         }
-        if (whole) return term.type(if (held) keyBytes(KeyPress(k, ctrl = true)) ?: k else k)
+        if (whole) { field = EMPTY; return term.type(if (held) keyBytes(KeyPress(k, ctrl = true)) ?: k else k) }
         val from = field.selection.min
         change(line.replaceRange(from, field.selection.max, k), from + k.length)
     }
 
-    LaunchedEffect(whole, term) { field = if (whole) TextFieldValue(HELD, TextRange(1)) else if (field.text == HELD) TextFieldValue() else field }
+    LaunchedEffect(whole, term) { field = if (whole) EMPTY else if (HELD in field.text) TextFieldValue() else field }
 
     val browser = LocalUriHandler.current
     val asker = live ?: term.blocks.lastOrNull()
@@ -635,12 +638,15 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
                 // One pressed as a program with the whole screen ended still has what was held for it.
                 val v = if (whole || HELD !in typed.text) typed else typed.text.replace(HELD, "").let { TextFieldValue(it, TextRange(it.length)) }
                 if (whole) {
-                    // Each letter goes to the program as it comes, and the field is as it was.
-                    val text = v.text.replace(HELD, "").replace('\n', '\r')
-                    val out = if (HELD !in v.text && text.isEmpty()) "\u007f" else if (ctrl && text.length == 1) keyBytes(KeyPress(text, ctrl = true)) ?: text else text
+                    // Each letter goes to the program as it comes; the field keeps them, for what the keyboard corrects.
+                    val (back, text) = retyped(field.text, v.text)
+                    val code = if (ctrl && back.isEmpty() && text.length == 1) keyBytes(KeyPress(text, ctrl = true)) else null
                     if (text.isNotEmpty()) ctrl = false
-                    if (isHandBack(out)) passOn(out) else if (out.length > 1) term.paste(out) else if (out.isNotEmpty()) term.type(out)
-                    field = TextFieldValue(HELD, TextRange(1))
+                    if (isHandBack(text)) passOn(text)
+                    else if (code != null) term.type(code)
+                    else if (back.isEmpty() && text.length > 1) term.paste(text)
+                    else if (back.isNotEmpty() || text.isNotEmpty()) term.type(back + text)
+                    field = if (code != null || '\r' in text || isHandBack(text)) EMPTY else if (v.text.startsWith(HELD)) v else TextFieldValue(HELD + v.text.replace(HELD, "")).let { it.copy(selection = TextRange(it.text.length)) }
                 } else if (ctrl && v.text.length == line.length + 1) {
                     ctrl = false
                     key(KeyPress(v.text[(v.selection.min - 1).coerceAtLeast(0)].toString(), ctrl = true))
@@ -654,7 +660,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             textStyle = type.copy(color = t.fg), cursorBrush = SolidColor(t.run), maxLines = 6,
             visualTransformation = if (secret && !whole) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (whole) term.type("\r") else submit() }),
+            keyboardActions = KeyboardActions(onSend = { if (whole) { term.type("\r"); field = EMPTY } else submit() }),
             decorationBox = { inner ->
                 if (ghost.isNotEmpty()) Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Transparent)) { append(line) }; append(ghost) }, style = type, color = t.faint, maxLines = 1)
                 inner()

@@ -419,3 +419,17 @@ fun unfinished(command: String): Boolean {
     HERE.find(command)?.let { return !Regex("\\n\\s*${it.groupValues[2]}\\s*(\\n|$)").containsMatchIn(command) }
     return quote != ' ' || Regex("(\\||&&)\\s*$").containsMatchIn(plain)
 }
+
+/** One mark kept in the field a whole-screen program is typed in, so the keyboard's backspace always has something to take away. */
+const val HELD = "\u200b"
+/**
+ * What a change of that field means to the program: what is taken back, then what is new. The keyboard changes
+ * words it has already given (a correction, a suggestion, a swipe), so what went away is taken back first.
+ */
+fun retyped(was: String, now: String): Pair<String, String> {
+    val (a, b) = listOf(was, now).map { it.replace(HELD, "").codePoints().toArray() }
+    if (a.isEmpty() && b.isEmpty()) return (if (HELD in now) "" else "\u007f") to ""
+    var same = 0
+    while (same < a.size && same < b.size && a[same] == b[same]) same++
+    return "\u007f".repeat(a.size - same) to String(b, same, b.size - same).replace(Regex("\r?\n"), "\r")
+}

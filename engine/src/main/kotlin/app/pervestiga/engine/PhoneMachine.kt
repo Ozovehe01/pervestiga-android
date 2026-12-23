@@ -78,7 +78,7 @@ class PhoneMachine(
     @Serializable
     private data class Past(val jobs: List<TerminalJob> = emptyList())
 
-    private class Task(val id: String, val command: String, val out: File, val tty: Tty?, val tab: Int) {
+    private class Task(val id: String, val command: String, val out: File, val tty: Tty?, val tab: Int, /** Typed by the user, not run by the Assistant. */ val own: Boolean) {
         /** What is typed to it; a command without a terminal reads nothing. */
         val keys = if (tty == null) null else Channel<String>(Channel.UNLIMITED)
         @Volatile var end: JobEnd? = null
@@ -121,7 +121,7 @@ class PhoneMachine(
     override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?): ShellOutput {
         if (command.isBlank()) throw FriendlyException("Give a command to run.")
         if (!box.available) throw FriendlyException("This phone can’t run Linux programs.")
-        val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n"), tty, tab).also { it.out.createNewFile(); tasks[n] = it } }
+        val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n"), tty, tab, own = tty != null && gpuOk == null).also { it.out.createNewFile(); tasks[n] = it } }
         forget()
         // It is one of the note's terminals from its first command.
         if (tab != 1 && !shellFile(tab).exists()) { settle(tab); keep(tab, shell(tab)) }
@@ -163,7 +163,7 @@ class PhoneMachine(
             val bridge = phone?.let { PhoneBridge(it, asked = t.tty != null) { p -> place(whole(p), here) } }
             try {
                 val end = box.run(
-                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty(), at.env,
+                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
                     here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), input = t.keys, tty = t.tty, onOutput = { t.put(it) },
                 )
                 exit = end.exit

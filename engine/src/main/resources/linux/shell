@@ -10,13 +10,34 @@ pv_at=$(cat "$PV_HOME/cwd" 2>/dev/null)
 # An empty name would leave it where it is, which must never be anywhere but the workspace.
 { [ -n "$pv_at" ] && cd "$pv_at" 2>/dev/null; } || cd "$PV_WORKDIR" || exit 1
 [ -t 0 ] && [ -f "$PV_RUN/size" ] && { stty $(cat "$PV_RUN/size"); tty > "$PV_RUN/tty"; } 2>/dev/null
+# What the user runs themselves ($PV_OWN) reaches GitHub with the sign-in they made here (gh auth login). The
+# Assistant's commands go on through the gate, which asks the user before anything is saved there.
+if [ -n "${PV_OWN:-}" ] && [ -s "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ]; then
+  {
+    awk '/^\[/ { gate = /^\[(url|http|credential) / } !gate' "${PV_GITCONFIG:-/etc/gitconfig}"
+    printf '[credential "https://github.com"]\n\thelper =\n\thelper = !gh auth git-credential\n'
+  } > "$PV_RUN/gitconfig" 2>/dev/null && export GIT_CONFIG_SYSTEM="$PV_RUN/gitconfig"
+fi
+# Codex keeps its commands off the internet unless told otherwise, so git, gh and installers fail in it. This
+# machine is already a sandbox of the user's own. What they set themselves (~/.codex/config.toml) comes first.
+pv_codex='# Kept by Pervestiga. Your own settings go in ~/.codex/config.toml and come before these.
+developer_instructions = """
+This terminal belongs to a note in Pervestiga, and the user is often on a phone. The note'"'"'s folder starts empty, so it is normal that it has no git repository or GitHub remote. When the user wants to work with GitHub, do it for them instead of asking for a URL or giving them git commands to type: `gh auth status` says who is signed in, `gh repo list` lists their repositories, and `gh repo clone` copies the one they mean into this folder, already linked. To put these files on GitHub, agree on a name, then create a private repository with `gh repo create`.
+"""
+
+[sandbox_workspace_write]
+network_access = true'
+pv_etc=${PV_ETC:-/etc}
+if [ -t 0 ] && [ -w "$pv_etc" ] && { [ ! -e "$pv_etc/codex/config.toml" ] || [[ $(<"$pv_etc/codex/config.toml") == "# Kept by Pervestiga."* && $(<"$pv_etc/codex/config.toml") != "$pv_codex" ]]; }; then
+  mkdir -p "$pv_etc/codex" && printf '%s\n' "$pv_codex" > "$pv_etc/codex/config.toml"
+fi 2>/dev/null
 command_not_found_handle() { echo "$1: command not found. To look for it: apt search $1" >&2; return 127; }
 pv_keep() {
   pwd > "$PV_HOME/cwd.$$" && mv "$PV_HOME/cwd.$$" "$PV_HOME/cwd"
   {
     for pv_v in $(compgen -v); do
       # Bash's own, what each command is given anew, and the user's keys: never written down.
-      case " $PV_PRIVATE HF_TOKEN CI TERM COLORTERM GIT_TERMINAL_PROMPT DIRSTACK EUID UID PPID FUNCNAME GROUPS HOSTTYPE MACHTYPE OSTYPE LINENO OPTERR OPTIND PIPESTATUS PWD OLDPWD RANDOM SRANDOM SECONDS SHELLOPTS SHLVL COLUMNS LINES _ " in *" $pv_v "*) continue ;; esac
+      case " $PV_PRIVATE HF_TOKEN CI TERM COLORTERM GIT_TERMINAL_PROMPT GIT_CONFIG_SYSTEM DIRSTACK EUID UID PPID FUNCNAME GROUPS HOSTTYPE MACHTYPE OSTYPE LINENO OPTERR OPTIND PIPESTATUS PWD OLDPWD RANDOM SRANDOM SECONDS SHELLOPTS SHLVL COLUMNS LINES _ " in *" $pv_v "*) continue ;; esac
       case $pv_v in BASH*|COMP_*|EPOCH*|PV_*|pv_*) continue ;; esac
       [[ ${!pv_v@a} == *r* ]] || declare -p "$pv_v"
     done

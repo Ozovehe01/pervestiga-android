@@ -80,6 +80,15 @@ class TerminalTest {
         assertEquals(listOf(null to "https://a.co/", null to null), t.blocks.filter { it.job in setOf("5", "6") }.map { it.toOpen to it.screen.asked })
     }
 
+    @Test fun whatTheKeyboardCorrectsIsCorrectedInTheProgram() {
+        val del = "\u007f"
+        assertEquals("" to "i", retyped(HELD, HELD + "i"))
+        assertEquals(del + del to "I'm ", retyped(HELD + "ik", HELD + "I'm "))
+        assertEquals(del.repeat(4) to "minal ", retyped(HELD + "the terinal", HELD + "the terminal "))
+        assertEquals(del to "", retyped(HELD, ""))
+        assertEquals(del to "\r", retyped(HELD + "a😀", HELD + "a\n"))
+    }
+
     @Test fun eachTabIsAShellOfItsOwn() = runTest {
         f.now = TerminalNow(cwd = "/work")
         val all = Terminals(f, backgroundScope)
