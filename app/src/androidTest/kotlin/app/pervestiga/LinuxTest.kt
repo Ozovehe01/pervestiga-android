@@ -63,7 +63,7 @@ class LinuxTest {
         ok("pip install modal && modal --version && pip install numpy && python3 -c 'import modal, numpy; print(numpy.arange(4).sum())'", 400_000).let { assertTrue(it, it.trim().endsWith("6") && "Successfully installed" in it) }
         // git isn't there yet: asking for it installs it (Debian's own installer, dpkg and all).
         ok("git init -q -b main . && git config user.name T && git config user.email t@example.com && echo one > f && git add f && git commit -qm first && echo two >> f && git diff --stat && git commit -qam second && git log --oneline", 400_000)
-            .let { assertTrue(it, "Installing git, once" in it && "first" in it && "second" in it) }
+            .let { assertTrue(it, "Installing git…" in it && "first" in it && "second" in it) }
         assertTrue(ok("git clone -q --depth 1 https://github.com/octocat/Hello-World.git h && ls h", 120_000).contains("README"))
         ok("sudo apt install tree && tree --version", 300_000)
         ok("python3 -m venv env && . env/bin/activate && pip install -q cowsay && python3 -c 'import cowsay, sys; print(sys.prefix)'", 200_000).let { assertTrue(it, "/work/env" in it) }
