@@ -52,21 +52,15 @@ val LightTokens = LIGHT.tokens(false)
 
 val LocalTokens = staticCompositionLocalOf { DarkTokens }
 
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private fun archivo(weight: Int, wide: Float = 100f) = Font(
-    R.font.archivo, FontWeight(weight),
-    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(weight), androidx.compose.ui.text.font.FontVariation.width(wide)),
-)
-
 /**
  * The type, as the web's: Archivo, one family from a hairline to a slab: at ease for reading, wide and
- * heavy for titles (`mighty`). JetBrains Mono for code. Bundled in res/font (SIL Open Font License), so
- * every phone shows the same.
+ * heavy for titles (`mighty`). JetBrains Mono for code. Bundled in res/font (SIL Open Font License), one
+ * file for each weight: some phones (Xiaomi's) swap a variable font set to a weight for the phone's own.
  */
 object Type {
     /** Titles: the interface's own letters at their widest and heaviest. */
-    val display = FontFamily(archivo(780, 125f))
-    val sans = FontFamily(archivo(400), archivo(500), archivo(600))
+    val display = FontFamily(Font(R.font.archivo_mighty, FontWeight(780)))
+    val sans = FontFamily(Font(R.font.archivo_regular, FontWeight.Normal), Font(R.font.archivo_medium, FontWeight.Medium), Font(R.font.archivo_semibold, FontWeight.SemiBold))
     val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium))
     val body = TextStyle(fontFamily = sans, fontSize = 15.sp, lineHeight = 1.5.em)
     val sm = TextStyle(fontFamily = sans, fontSize = 14.sp, lineHeight = 20.sp)
@@ -88,12 +82,16 @@ object Type {
 
 /** The app's own letters for what is drawn straight on a canvas (charts, the map). */
 object Letters {
-    private var face: android.graphics.Typeface? = null
-    fun load(context: Context) { face = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.archivo) }.getOrNull() }
+    private var plain: android.graphics.Typeface? = null
+    private var bold: android.graphics.Typeface? = null
+    fun load(context: Context) {
+        fun face(id: Int) = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, id) }.getOrNull()
+        plain = face(R.font.archivo_regular)
+        bold = face(R.font.archivo_semibold)
+    }
 
     fun on(paint: android.graphics.Paint, strong: Boolean = false) {
-        paint.typeface = face ?: if (strong) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-        if (face != null) paint.fontVariationSettings = "'wght' ${if (strong) 600 else 400}, 'wdth' 100"
+        paint.typeface = if (strong) bold ?: android.graphics.Typeface.DEFAULT_BOLD else plain ?: android.graphics.Typeface.DEFAULT
     }
 }
 

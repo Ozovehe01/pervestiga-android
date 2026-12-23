@@ -87,6 +87,8 @@ else
   echo "google: Credential Manager UI in front ($(focus))"; back
 fi
 alive; waitfor "Create an account" 10
+adb shell settings put secure show_ime_with_hard_keyboard 1 || true
+tap "Email or username"; alive; shot 2-typing; adb shell input keyevent 4; sleep 1; alive; shot 2-typed
 tap "Create an account"; alive; shot 3-create-account
 tap "Email"; type_text "not-an-email"; adb shell input keyevent 4; sleep 1; tap "Create account" last; alive
 waitfor "Password needs at least 8 characters." 5; shot 4-validation

@@ -193,7 +193,7 @@ private fun GoogleButton(enabled: Boolean, onError: (String) -> Unit) {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.pervestiga.R.drawable.ic_google_g), contentDescription = null, Modifier.size(18.dp))
             Text(
                 "Continue with Google", Modifier.padding(start = 10.dp),
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.25.sp),
+                style = TextStyle(fontFamily = Type.sans, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.25.sp),
                 color = if (dark) Color(0xFFE3E3E3) else Color(0xFF1F1F1F),
             )
         }

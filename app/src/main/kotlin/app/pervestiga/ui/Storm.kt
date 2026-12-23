@@ -23,9 +23,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import app.pervestiga.core.Clear
 import app.pervestiga.core.strikeOn
@@ -49,6 +52,8 @@ private const val REST = 0.95f
 private class Sky {
     val clear = HashMap<Any, Rect>()
     var origin = androidx.compose.ui.geometry.Offset.Zero
+    /** The sky's own size: the tallest the screen has been at this width. The keyboard passes over it. */
+    var size = IntSize.Zero
 }
 
 private val LocalSky = staticCompositionLocalOf<Sky?> { null }
@@ -63,10 +68,10 @@ fun Modifier.insulates(): Modifier = composed {
 
 /** `at`: where along the top it comes down, 0 to 1. `spread`: how far it reaches, against the longer side. */
 @Composable
-fun Strike(at: Double, spread: Double, seed: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun Strike(at: Double, spread: Double, seed: Int, modifier: Modifier = Modifier, moving: Boolean = motionAllowed(), content: @Composable BoxScope.() -> Unit) {
     val sky = remember { Sky() }
     val density = LocalDensity.current.density
-    val moves by rememberUpdatedState(motionAllowed())
+    val moves by rememberUpdatedState(moving)
     val ground = t.bg
     val ink = t.fg
     val storm = remember { StormThread() }
@@ -87,7 +92,7 @@ fun Strike(at: Double, spread: Double, seed: Int, modifier: Modifier = Modifier,
                 var turn = 0
                 detectTapGestures { p ->
                     val here = p + sky.origin
-                    if (sky.clear.values.none { it.contains(here) }) strike((p.x / size.width).toDouble().coerceIn(0.02, 0.98), ++turn, size.width, size.height, moves)
+                    if (sky.clear.values.none { it.contains(here) }) strike((p.x / size.width).toDouble().coerceIn(0.02, 0.98), ++turn, sky.size.width, sky.size.height, moves)
                 }
             },
         ) {
@@ -100,22 +105,28 @@ fun Strike(at: Double, spread: Double, seed: Int, modifier: Modifier = Modifier,
                             private var width = 0
                             private var height = 0
                             private fun size(s: SurfaceTexture, w: Int, h: Int, first: Boolean) {
-                                // The keyboard makes the screen shorter for a while: what is there stays.
-                                if (!first && w == width && h <= height) return
+                                if (w == width && h == height) return
                                 width = w; height = h
                                 val scale = min(2f, density) / density
                                 s.setDefaultBufferSize((w * scale).roundToInt(), (h * scale).roundToInt())
+                                storm.on(s) // a drawing surface of the new size: an old one would leave part of it torn
                                 // After this layout, so it knows where the words are.
                                 post { strike(at, 0, w, h, first && moves) }
                             }
-                            override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { width = 0; storm.on(s); size(s, w, h, true) }
+                            override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { width = 0; size(s, w, h, true) }
                             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) = size(s, w, h, false)
                             override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { storm.off(s); return false }
                             override fun onSurfaceTextureUpdated(s: SurfaceTexture) = Unit
                         }
                     }
                 },
-                modifier = Modifier.matchParentSize(),
+                // Never resized by the keyboard: a resized surface is torn until it is drawn again, and the
+                // lightning would jump each time someone starts to type.
+                modifier = Modifier.matchParentSize().layout { sheet, space ->
+                    if (space.maxWidth != sky.size.width || space.maxHeight > sky.size.height) sky.size = IntSize(space.maxWidth, space.maxHeight)
+                    val whole = sheet.measure(Constraints.fixed(sky.size.width, sky.size.height))
+                    layout(space.maxWidth, space.maxHeight) { whole.place(0, 0) }
+                },
             )
             content()
         }
@@ -147,7 +158,7 @@ private class StormThread {
 
     private fun rest() { there = true; gl?.run { draw(Moment(1f, 0f, REST)); show() } }
 
-    fun on(s: SurfaceTexture) { hand.post { gl = StormGl.open(s); staged = null; paint() } }
+    fun on(s: SurfaceTexture) { hand.post { stop(); gl = StormGl.open(s); staged = null; paint() } }
 
     /** The view's surface is gone; it is let go once nothing draws to it. */
     fun off(s: SurfaceTexture) { if (!hand.post { stop(); s.release() }) s.release() }
