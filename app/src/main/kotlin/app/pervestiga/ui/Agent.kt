@@ -288,8 +288,8 @@ fun AgentBar(session: AgentSession, onOpen: () -> Unit) {
 
 /**
  * One request to the assistant (the web's assistant-panel.tsx): your message on the right; while it
- * works, what it says it's doing, each thing done in the note, on one line, and a live line with
- * the time; when it's done, the steps fold into one line ("Worked 41 s · ran 2 cells") above the
+ * works, what it says as it says it, what it did between folded into one line each time, and a live
+ * line with the time; when it's done, the steps fold into one line ("Worked 41 s · ran 2 cells") above the
  * answer, with Copy, Undo and Delete.
  */
 @Composable
@@ -312,32 +312,36 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
         Asked(item.request, item.voice)
         item.said.forEach { Asked(it, false) }
         if (s is AgentState.Working) {
-            var thoughtsOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var open by androidx.compose.runtime.remember { mutableStateOf(false) }
             val cards = actions.filter { it.detail?.kind in CARDS }
-            val steps = did.filter { it.detail?.kind !in CARDS }
-            val hasDetails = s.plan != null || narration.isNotEmpty() || steps.isNotEmpty()
-            val stepBadge = if (steps.isNotEmpty()) " · ${steps.size} ${if (steps.size == 1) "step" else "steps"}" else ""
+            // What it says, as it says it, and what it did between, folded into one line each time. No
+            // command, code or output shows unless it is opened; cards that ask something always do.
+            app.pervestiga.core.toldParts(narration, did.filter { it.detail?.kind !in CARDS }).forEachIndexed { i, p ->
+                androidx.compose.runtime.key(i) {
+                    when (p) {
+                        is app.pervestiga.core.ToldPart.Words -> AnswerWithReferee(p.text)
+                        is app.pervestiga.core.ToldPart.Did -> DidLine(p.actions)
+                    }
+                }
+            }
+            if (cards.isNotEmpty()) Activity(cards)
+            // What it is doing now; a tap opens the plan and the command that is running.
+            val more = s.plan != null || s.live != null
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                    .then(if (hasDetails) Modifier.plainClick { thoughtsOpen = !thoughtsOpen } else Modifier)
-                    .semantics { contentDescription = if (thoughtsOpen) "Hide thinking" else "Show thinking" },
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).plainClick(enabled = more) { open = !open }
+                    .semantics { if (more) contentDescription = "${s.doing} ${if (open) "Hide" else "Show"} the plan and the running command" },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Arc(t.run)
                 ShimmerText(s.doing, Modifier.weight(1f))
-                Text(duration(secs) + stepBadge, style = Type.code, color = t.faint)
-                if (hasDetails) BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp, modifier = Modifier.rotate(if (thoughtsOpen) 90f else 0f))
+                Text(duration(secs), style = Type.code, color = t.faint)
+                if (more) BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
             }
-            if (thoughtsOpen && hasDetails) {
-                Told(260.dp) {
-                    s.plan?.let { PlanList(it, working = true) }
-                    ToldInOrder(narration, steps)
-                }
+            if (open) {
+                s.plan?.let { PlanList(it, working = true) }
+                s.live?.let { TerminalBlock(it.command, it.output.trimEnd().split("\n").takeLast(12).joinToString("\n"), live = true) }
             }
-            // The command running now, as the terminal shows it.
-            s.live?.let { TerminalBlock(it.command, it.output.trimEnd().split("\n").takeLast(12).joinToString("\n"), live = true) }
-            if (cards.isNotEmpty()) Activity(cards)
             Text("You can leave the app. It keeps going.", style = Type.xs, color = t.faint)
         } else {
             Finished(
@@ -454,6 +458,23 @@ private fun ToldInOrder(narration: List<String>, actions: List<app.pervestiga.co
 private fun Told(most: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    }
+}
+
+/** What it did between two things it said: one thing as its own line, more as one line that opens to them (the web's DidLine). */
+@Composable
+private fun DidLine(actions: List<app.pervestiga.core.AgentAction>) {
+    if (actions.size == 1) return ActivityRow(actions[0])
+    var open by androidx.compose.runtime.remember { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 32.dp).plainClick { open = !open }.semantics { stateDescription = if (open) "Open" else "Folded" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(app.pervestiga.core.didLine(actions), style = Type.code, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            BjIcon(Icons.Chevron, tint = t.faint, size = 12.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
+        }
+        if (open) Box(Modifier.leftLine(t.line).padding(start = 12.dp)) { Activity(actions) }
     }
 }
 

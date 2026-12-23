@@ -149,6 +149,14 @@ class AgentMachineTest {
         assertEquals(listOf(ToldPart.Words("x"), ToldPart.Did(listOf(a))), toldParts(listOf("x"), listOf(a)))
     }
 
+    @Test fun whatItDidBetweenItsWordsReadsAsOneLine() {
+        fun ran(tone: String) = AgentAction("Look at the data · 2 s", tone, detail = ActionDetail("terminal", ""))
+        assertEquals("Ran 2 commands · changed 1 file · 2 other steps · 1 failed", didLine(listOf(ran("ok"), ran("fail"), AgentAction("Changed fit.py · line 3"), AgentAction("Changed cell 2"), AgentAction("Read note Plan"))))
+        assertEquals("Ran 2 cells · read 1 file", didLine(listOf(AgentAction("Ran cell 1 · 2 s"), AgentAction("Ran cell 2 · 1 s"), AgentAction("Read data.csv"))))
+        assertEquals("2 steps", didLine(listOf(AgentAction("Looked in Data · 2 files"), AgentAction("Added cell 1 · Python"))))
+        assertEquals("w0", toldInOrder(AgentState.Working(List(20) { AgentDone("w$it", emptyList()) }, "")).first.first())
+    }
+
     @Test fun workspaceUndoesOnlyWhatItIsTold() {
         val dir = Files.createTempDirectory("ws").toFile()
         val w = Workspace(dir, maxKept = 10)

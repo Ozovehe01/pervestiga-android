@@ -347,10 +347,10 @@ fun KeptAction.shown() = AgentAction(text, tone, cellId, detail?.let { d ->
     }
 }, after)
 
-/** What it said along the way (its last words are the answer once it is done), and what it did, each knowing the words it came after (the web's toldInOrder). */
+/** What it said along the way (its last words are the answer once it is done), and what it did, each knowing the words it came after (the web's toldInOrder). While it works, all it said is read; the last of it is kept with the turn. */
 fun toldInOrder(s: AgentState): Pair<List<String>, List<AgentAction>> {
     val said = s.steps.mapIndexedNotNull { i, st -> st.message.trim().takeIf { it.isNotEmpty() }?.let { i to it } }
-    val kept = (if (s is AgentState.Done) said.dropLast(1) else said).takeLast(12)
+    val kept = (if (s is AgentState.Done) said.dropLast(1) else said).let { if (s is AgentState.Working) it else it.takeLast(12) }
     val actions = s.steps.flatMapIndexed { i, st ->
         val after = kept.indexOfLast { it.first <= i }
         st.actions.map { if (after < 0) it else it.copy(after = after) }
@@ -378,6 +378,23 @@ fun toldParts(narration: List<String>, actions: List<AgentAction>): List<ToldPar
     say(narration.size)
     return out
 }
+
+/** Several things done one after the other, in one line (the web's didLine): "Ran 5 commands · changed 2 files · 1 failed". */
+fun didLine(actions: List<AgentAction>): String {
+    val kinds = listOf<Triple<(AgentAction) -> Boolean, String, String>>(
+        Triple({ it.detail?.kind == "terminal" }, "ran", "command"),
+        Triple({ it.text.startsWith("Ran cell ") }, "ran", "cell"),
+        Triple({ it.text.startsWith("Read ") && !it.text.startsWith("Read note ") }, "read", "file"),
+        Triple({ CHANGED_FILE.containsMatchIn(it.text) }, "changed", "file"),
+    )
+    val by = actions.groupingBy { a -> kinds.indexOfFirst { it.first(a) } }.eachCount()
+    fun s(n: Int) = if (n == 1) "" else "s"
+    val parts = kinds.mapIndexedNotNull { i, (_, did, what) -> by[i]?.let { "$did $it $what${s(it)}" } }.toMutableList()
+    by[-1]?.let { parts += "$it ${if (parts.isEmpty()) "" else "other "}step${s(it)}" }
+    actions.count { it.tone == "fail" }.let { if (it > 0) parts += "$it failed" }
+    return parts.joinToString(" · ").replaceFirstChar { it.uppercaseChar() }
+}
+private val CHANGED_FILE = Regex("^(Created|Rewrote|Changed) (?!cell )")
 
 /** What a finished request keeps with its turn (the web's keptAnswer): the summary the history reads, its answer, how it went, and what Undo needs. */
 fun keptReply(final: AgentState, undo: AgentUndo, secs: Long, language: String): AssistantReply {

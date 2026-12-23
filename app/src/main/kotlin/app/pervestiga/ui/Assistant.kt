@@ -376,7 +376,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
     // The conversation scrolls in whatever height the sheet has; the newest stays in view.
     val thread = rememberScrollState()
     val latest = agent.items.lastOrNull()?.state
-    LaunchedEffect(history.turns.size, agent.items.size, latest?.steps?.size, latest is AgentState.Working, agent.waiting.size) { thread.animateScrollTo(thread.maxValue) }
+    LaunchedEffect(history.turns.size, agent.items.size, agent.waiting.size) { thread.animateScrollTo(thread.maxValue) }
+    // What it writes is followed until the reader scrolls up, and again once they are back at the end.
+    var atEnd by remember { mutableStateOf(true) }
+    LaunchedEffect(thread) {
+        var was = 0
+        androidx.compose.runtime.snapshotFlow { thread.value }.collect { at -> if (at >= thread.maxValue - 80) atEnd = true else if (at < was) atEnd = false; was = at }
+    }
+    LaunchedEffect(latest?.steps?.size, latest is AgentState.Working) { if (atEnd) thread.animateScrollTo(thread.maxValue) }
     androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }, LocalMachines provides remember(agent) { { agent.note.machines } }) {
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(thread), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (emptyThread) {
