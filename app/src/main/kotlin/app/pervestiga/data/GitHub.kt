@@ -33,8 +33,8 @@ object GitHub {
         prefs.edit().apply { if (login == null) clear() else { if (login != prefs.getString("login", null)) remove("id"); putString("login", login); id?.let { putLong("id", it) } } }.apply()
     }
 
-    /** git's settings in the phone's Linux. */
-    fun settings(): String = gitConfig(gate.base, prefs.getString("login", null)?.let { GitUser(it, prefs.getLong("id", 0).takeIf { n -> n > 0 }) })
+    /** git's settings in the phone's Linux. [own]: for what the user runs themselves, not the Assistant. */
+    fun settings(own: Boolean = false): String = gitConfig(if (own) gate.ownBase else gate.base, prefs.getString("login", null)?.let { GitUser(it, prefs.getLong("id", 0).takeIf { n -> n > 0 }) })
 
     private fun GitHubStatus.known() = also { held = null; remember(login, null) }
     suspend fun status(): GitHubStatus = WebApi.github("GET").also { remember(it.login, null) }

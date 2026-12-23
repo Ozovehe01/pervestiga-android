@@ -42,8 +42,8 @@ class LinuxBox(
     private val signal: (pid: Int, signal: Int) -> Unit,
     /** The network's own name servers now, asked before the two that answer everywhere. */
     private val names: () -> List<String> = { emptyList() },
-    /** git's settings in it now ([GitGate]); null leaves them. */
-    private val git: () -> String? = { null },
+    /** git's settings in it now ([GitGate]), or those for what the user runs themselves (true); null leaves them. */
+    private val git: (own: Boolean) -> String? = { null },
 ) {
     val root = File(home, "root")
     private val made = File(home, "made")
@@ -113,12 +113,13 @@ class LinuxBox(
         fun setting(path: String, now: String) = File(root, path).let { f -> if (runCatching { f.readText() }.getOrNull() != now) runCatching { f.writeText(now) } }
         // Android has no /etc/resolv.conf to copy. Three are read, so the last always answers anywhere.
         setting("etc/resolv.conf", (names().take(2) + "1.1.1.1" + "8.8.8.8").distinct().take(3).joinToString("") { "nameserver $it\n" })
-        git()?.let { setting("etc/gitconfig", it) }
+        git(false)?.let { setting("etc/gitconfig", it) }
         val tmp = File(home, "tmp").apply { mkdirs() }
         val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
         File(after, "shell").writeText(part("shell"))
         File(after, "cwd").writeText(cwd)
         File(after, "command").writeText(command)
+        if ("PV_OWN" in env) File(after, "own").writeText(git(true).orEmpty())
         if (tty != null) File(after, "size").writeText("cols ${tty.columns} rows ${tty.lines}")
         File(root, AFTER).mkdirs() // PRoot would make it itself, as a folder nobody can open
         if (kept.isNotEmpty()) File(after, "env").writeText(kept)
@@ -260,7 +261,7 @@ class LinuxBox(
         private fun part(name: String) = LinuxBox::class.java.getResourceAsStream("/linux/$name")!!.use { it.reader().readText() }
 
         /** Android's: the programs in the app's native library folder. */
-        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, git: () -> String? = { null }) = LinuxBox(
+        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, git: (own: Boolean) -> String? = { null }) = LinuxBox(
             proot = File(libDir, "libproot.so"),
             prootEnv = buildMap {
                 put("LD_LIBRARY_PATH", libDir.path)

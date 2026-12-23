@@ -30,7 +30,7 @@ object PhoneMachines {
     @Synchronized
     private fun box(app: Context): LinuxBox = box ?: LinuxBox.android(
         File(app.applicationInfo.nativeLibraryDir), home(app), android.os.Process::sendSignal,
-        names = { nameservers(app) }, git = { runCatching { GitHub.settings() }.getOrNull() },
+        names = { nameservers(app) }, git = { own -> runCatching { GitHub.settings(own) }.getOrNull() },
     ).also { box = it }
 
     /** Whether this phone can have it. */

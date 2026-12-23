@@ -59,12 +59,12 @@ class GitGateTest {
         val out = p.inputStream.bufferedReader().readText()
         return out to p.waitFor()
     }
-    private fun git(command: String): Pair<String, Int> {
-        File(dir, "gitconfig").writeText(gitConfig(gate.base, GitUser("Ada", 7)))
+    private fun git(command: String, base: String = gate.base): Pair<String, Int> {
+        File(dir, "gitconfig").writeText(gitConfig(base, GitUser("Ada", 7)))
         return run(command, mapOf("GIT_CONFIG_SYSTEM" to File(dir, "gitconfig").path))
     }
     private fun there(path: String) = run("git -C hub/ada/notes.git show main:$path").let { (out, code) -> out.takeIf { code == 0 } }
-    private fun save() = git(saveScript(work.path, "ada/notes", "First save", skip = listOf("Thesis")))
+    private fun save(base: String = gate.base) = git(saveScript(work.path, "ada/notes", "First save", skip = listOf("Thesis")), base)
     private fun hub() { assumeTrue("needs git", run("git --version").second == 0); run("git init -q --bare -b main hub/ada/notes.git") }
 
     @Test fun savesTheFolderAndAddsToWhatIsThere() {
@@ -102,6 +102,17 @@ class GitGateTest {
         assertEquals(0, git("${openCommand("ada/notes")}").second)
         assertEquals("one\n", File(work, "notes/a.txt").readText())
         assertEquals(null, seen.last())
+    }
+
+    @Test fun whatTheUserRunsPushesWhereTheirAccountMay() {
+        hub()
+        File(work, "a.txt").writeText("one\n")
+        key = GitKey(TOKEN, emptySet())
+        assertEquals(1, save().second)
+        assertEquals(0, save(gate.ownBase).second)
+        assertEquals("one\n", there("a.txt"))
+        key = null
+        assertEquals(1, save(gate.ownBase).second)
     }
 
     @Test fun nobodyElseGetsThrough() {

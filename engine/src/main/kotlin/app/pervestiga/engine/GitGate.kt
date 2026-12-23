@@ -23,8 +23,8 @@ class GitKey(val token: String, val repos: Set<String>)
 /**
  * git's way out of the phone's Linux to GitHub (the web's /api/git does this for the cloud's machine). git
  * there asks this, on the phone itself, and the user's key is added here, outside: a program in the
- * Linux never sees it. A push goes through only to a repository the user said yes to, and nothing
- * else of GitHub is reachable. Its address holds a secret made anew each time the app starts, so another app on
+ * Linux never sees it. The Assistant's push goes through only to a repository the user said yes to; what the
+ * user runs themselves ([ownBase]) is up to them. Nothing else of GitHub is reachable. Its address holds a secret made anew each time the app starts, so another app on
  * the phone can't use it.
  */
 class GitGate(
@@ -33,19 +33,24 @@ class GitGate(
     /** Where a request goes: github.com, or a test's own server. */
     private val open: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection },
 ) {
-    private val secret = ByteArray(24).also(SecureRandom()::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+    private fun secret() = ByteArray(24).also(SecureRandom()::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+    private val secret = secret()
+    private val ownSecret = secret()
     private val threads = Executors.newCachedThreadPool { r -> Thread(r, "git-gate").apply { isDaemon = true } }
     private var server: ServerSocket? = null
 
     /** The address git is given; the gate opens the first time it is asked for. */
-    val base: String
-        @Synchronized get() {
-            val s = server?.takeIf { !it.isClosed } ?: ServerSocket(0, 16, InetAddress.getByName("127.0.0.1")).also { s ->
-                server = s
-                threads.execute { while (!s.isClosed) try { s.accept().let { c -> threads.execute { c.use(::answer) } } } catch (_: IOException) { } }
-            }
-            return "http://127.0.0.1:${s.localPort}/$secret"
+    val base: String get() = at(secret)
+    /** The one given to what the user runs themselves. */
+    val ownBase: String get() = at(ownSecret)
+
+    @Synchronized private fun at(secret: String): String {
+        val s = server?.takeIf { !it.isClosed } ?: ServerSocket(0, 16, InetAddress.getByName("127.0.0.1")).also { s ->
+            server = s
+            threads.execute { while (!s.isClosed) try { s.accept().let { c -> threads.execute { c.use(::answer) } } } catch (_: IOException) { } }
         }
+        return "http://127.0.0.1:${s.localPort}/$secret"
+    }
 
     @Synchronized fun close() { server?.close(); server = null }
 
@@ -82,12 +87,14 @@ class GitGate(
         if (first.size < 2) throw Refused(400, "Not something git asks for.")
         val target = first[1]
         val path = target.substringBefore('?').removePrefix("/")
-        if (!MessageDigest.isEqual(path.substringBefore('/').toByteArray(), secret.toByteArray())) throw Refused(403, "Not for this program.")
+        val said = path.substringBefore('/').toByteArray()
+        val own = MessageDigest.isEqual(said, ownSecret.toByteArray())
+        if (!own && !MessageDigest.isEqual(said, secret.toByteArray())) throw Refused(403, "Not for this program.")
         val service = target.substringAfter('?', "").split("&").firstOrNull { it.startsWith("service=") }?.removePrefix("service=")
         val ask = gitAsk(first[0], path.substringAfter('/', ""), service) ?: throw Refused(404, "Not something git asks for.")
         val key = key()
         if (ask.writes && key == null) throw Refused(403, "GitHub isn't connected. Tap GitHub in the Assistant, or open Settings, to connect it.")
-        if (ask.writes && ask.repo.lowercase() !in key!!.repos) throw Refused(403, notAllowed(ask.repo))
+        if (ask.writes && !own && ask.repo.lowercase() !in key!!.repos) throw Refused(403, notAllowed(ask.repo))
 
         val out = open(ask.to)
         out.requestMethod = first[0]

@@ -10,13 +10,17 @@ pv_at=$(cat "$PV_HOME/cwd" 2>/dev/null)
 # An empty name would leave it where it is, which must never be anywhere but the workspace.
 { [ -n "$pv_at" ] && cd "$pv_at" 2>/dev/null; } || cd "$PV_WORKDIR" || exit 1
 [ -t 0 ] && [ -f "$PV_RUN/size" ] && { stty $(cat "$PV_RUN/size"); tty > "$PV_RUN/tty"; } 2>/dev/null
-# What the user runs themselves ($PV_OWN) reaches GitHub with the sign-in they made here (gh auth login). The
-# Assistant's commands go on through the gate, which asks the user before anything is saved there.
-if [ -n "${PV_OWN:-}" ] && [ -s "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ]; then
-  {
-    awk '/^\[/ { gate = /^\[(url|http|credential) / } !gate' "${PV_GITCONFIG:-/etc/gitconfig}"
-    printf '[credential "https://github.com"]\n\thelper =\n\thelper = !gh auth git-credential\n'
-  } > "$PV_RUN/gitconfig" 2>/dev/null && export GIT_CONFIG_SYSTEM="$PV_RUN/gitconfig"
+# What the user runs themselves ($PV_OWN) may do on GitHub whatever they may: with git's settings for it
+# ($PV_RUN/own), or the sign-in they made here (gh auth login). The Assistant's commands keep the machine's
+# settings, whose way to GitHub asks the user before anything is saved there.
+if [ -n "${PV_OWN:-}" ] && [ -s "$PV_RUN/own" ]; then
+  export GIT_CONFIG_SYSTEM="$PV_RUN/own"
+  if [ -s "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ]; then
+    {
+      awk '/^\[/ { gate = /^\[(url|http|credential) / } !gate' "$PV_RUN/own"
+      printf '[credential "https://github.com"]\n\thelper =\n\thelper = !gh auth git-credential\n'
+    } > "$PV_RUN/gitconfig" 2>/dev/null && GIT_CONFIG_SYSTEM="$PV_RUN/gitconfig"
+  fi
 fi
 # Codex keeps its commands off the internet unless told otherwise, so git, gh and installers fail in it. This
 # machine is already a sandbox of the user's own. What they set themselves (~/.codex/config.toml) comes first.

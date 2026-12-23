@@ -34,7 +34,7 @@ class PhoneMachineTest {
             val image = File(System.getProperty("linux.image"))
             val proot = File(System.getProperty("linux.proot"))
             assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
-            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() })
+            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { own -> "[user]\n\tname = ${if (own) "Ada" else "gate"}\n" })
             box.prepare()
         }
         @AfterClass @JvmStatic fun tearDown() = dir.deleteRecursivelyNoFollow()
@@ -104,6 +104,7 @@ class PhoneMachineTest {
 
     @Test fun whatTheUserRunsHasTheirOwnSignInAndCodexTheInternet() = runBlocking {
         suspend fun end(command: String, gpuOk: Boolean?): String { var r = m.run(command, 10.0, tty = app.pervestiga.core.Tty(80, 24), gpuOk = gpuOk); while (r.done == null) r = m.poll(r.job, 0, 10.0); return r.text.trim() }
+        assertTrue("name = Ada" in end("cat \"\$GIT_CONFIG_SYSTEM\"", null))
         sh("mkdir -p ~/.config/gh; echo x > ~/.config/gh/hosts.yml")
         try {
             assertTrue(end("cat \"\$GIT_CONFIG_SYSTEM\"", null).contains("!gh auth git-credential"))
