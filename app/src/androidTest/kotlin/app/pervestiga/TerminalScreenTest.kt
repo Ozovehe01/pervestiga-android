@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -59,7 +60,7 @@ class TerminalScreenTest {
     private fun shown(screen: String): Fake {
         val m = Fake(screen)
         compose.setContent { PervestigaTheme { Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { TerminalDock({ Machines(m, null) }, false, 600.dp, null, {}, {}) } } }
-        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Second line").fetchSemanticsNode() }.isSuccess }
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Second line", substring = true).fetchSemanticsNode() }.isSuccess }
         return m
     }
     private fun swipe(down: Boolean) = compose.onNodeWithContentDescription("Terminal").performTouchInput {
@@ -87,9 +88,16 @@ class TerminalScreenTest {
 
     @Test fun aTapIsAClickWhereItIs() {
         val m = shown("\u001b[?1049h\u001b[?1000h\u001b[?1006h\u001b[HFirst line\r\nSecond line")
-        compose.onNodeWithText("Second line").performTouchInput { click(Offset(2f, height / 2f)) }
+        compose.onNodeWithText("Second line", substring = true).performTouchInput { click(Offset(2f, height / 2f)) }
         compose.waitUntil(5_000) { m.heard().isNotEmpty() }
         assertEquals("\u001b[<0;1;2M\u001b[<0;1;2m", m.heard())
+    }
+
+    @Test fun aTapOnUnderlinedWordsPutsThemInTheLine() {
+        val m = shown("First line\r\nSecond line\r\n\u001b[4m/letter\u001b[0m to open")
+        compose.onNodeWithText("Second line", substring = true).performTouchInput { click(Offset(20f, height * 5 / 6f)) }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Type to agent").assertTextContains("/letter") }.isSuccess }
+        assertEquals("", m.heard()) // the user sends it
     }
 
     @Test fun whatAProgramCopiesIsOnTheClipboard() {

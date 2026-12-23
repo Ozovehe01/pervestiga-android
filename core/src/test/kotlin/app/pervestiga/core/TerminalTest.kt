@@ -174,6 +174,45 @@ class TerminalTest {
         assertNull(signInOf(t.live))
     }
 
+    @Test fun aSignInTheProgramOpenedItselfIsFinishedHereToo() = test { t ->
+        t.run("agent"); runCurrent()
+        val page = "https://x.com/oauth?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A41234%2Fcallback"
+        f.say("1", ShellOutput("1", "\u001b]777;open;$page\u0007Opening your browser…\r\n", 90)); runCurrent()
+        t.opened(t.live!!)
+        assertEquals(SignIn(page, 41234), signInOf(t.live))
+        // Its screen shows another way in.
+        f.say("1", ShellOutput("1", "It didn't open? https://x.com/oauth?code=true&redirect_uri=https%3A%2F%2Fx.com%2Fcode\r\nPaste code here: ", 190)); runCurrent()
+        assertEquals(41234, signInOf(t.live)?.port)
+        // Signed in: the program puts another screen in its place.
+        f.say("1", ShellOutput("1", "\u001b[2J\u001b[3J\u001b[HWelcome\r\n", 290)); runCurrent()
+        assertNull(signInOf(t.live))
+        f.say("1", ShellOutput("1", "\u001b]777;open;${page}2\u0007", 390)); runCurrent()
+        t.leaveSignIn()
+        assertNull(signInOf(t.live))
+    }
+
+    @Test fun withoutAConnectionItWaitsForTheProgram() = runTest {
+        var down: Exception? = null
+        val m = object : Machine by f { override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = down?.let { throw it } ?: f.poll(job, at, wait, mark) }
+        val t = Terminal(m, backgroundScope)
+        val b = t.run("top"); runCurrent()
+        down = Unreached("No connection.")
+        f.say("1", ShellOutput("1", "a", 90)); runCurrent(); advanceTimeBy(60_000)
+        assertTrue(b.going && b.away && t.live === b)
+        down = null
+        advanceTimeBy(5_000)
+        f.say("1", ShellOutput("1", "b", 91)); runCurrent()
+        assertTrue(!b.away && b.screen.text().trim().endsWith("ab"))
+        down = FriendlyException("The machine said no.")
+        f.say("1", ShellOutput("1", "", 91)); runCurrent()
+        assertEquals("The machine said no." to null, b.problem to t.live)
+        down = null
+        t.took(TerminalNow(listOf(TerminalJob("1", "top", "", false, null, 80, 24, 91)), "/x")); runCurrent()
+        assertTrue(b.going && t.live === b && t.blocks.size == 1)
+    }
+
+    @Test fun aServerThatListensEverywhereIsOpenedHere() = assertEquals(listOf("http://localhost:8000/", "http://localhost:8000/a", "https://0.0.0.0.example.com/", "http://localhost:3000"), listOf("http://0.0.0.0:8000/", "http://[::]:8000/a", "https://0.0.0.0.example.com/", "http://localhost:3000").map(::reachable))
+
     @Test fun aSignInLinkTheScreenHasNoRoomForIsStillWhole() = runTest {
         val t = Terminal(f, backgroundScope, Tty(30, 5))
         t.run("codex"); runCurrent()

@@ -60,6 +60,7 @@ class ScreenTest {
 
     @Test fun textTooNearItsGroundCanBeRead() {
         // The same in the web's tests/screen.test.ts.
+        assertEquals("\u25b6\u25b6 auto \u25cf ok \u2514", signs("\u23f5\u23f5 auto \u23fa ok \u23bf"))
         assertEquals(listOf("3a444a", "e6e6e7", "686868", "808080", "ffffff"), listOf(0x3a444a to 0xbcbcbc, 0x0b0d0f to 0x1757b0, 0xd0d0d0 to 0xe3e9ec, 0x808080 to 0x808080, 0xffffff to 0x005f87).map { (ink, ground) -> legible(ink, ground).toString(16) })
         assertEquals(listOf(true, true, false), listOf("─ █ ", "⠋", "a─").map(::drawn))
     }

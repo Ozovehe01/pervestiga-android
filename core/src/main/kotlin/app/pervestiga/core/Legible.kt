@@ -20,6 +20,10 @@ fun legible(ink: Int, ground: Int): Int {
     return away
 }
 
+/** Signs that hardly any phone's fonts have, or only as pictures (play, record, a corner), as the nearest the terminal's own font has. */
+private val SIGNS = mapOf('\u23f4' to '\u25c0', '\u23f5' to '\u25b6', '\u23f6' to '\u25b2', '\u23f7' to '\u25bc', '\u23f8' to '\u2016', '\u23f9' to '\u25a0', '\u23fa' to '\u25cf', '\u23bf' to '\u2514')
+fun signs(text: String): String = if (text.none { it in SIGNS }) text else buildString { text.forEach { append(SIGNS[it] ?: it) } }
+
 private val DRAWN = Regex("[\\s\u2500-\u259f\u2800-\u28ff\ue0a0-\ue0d7]*")
 /** Lines, blocks and arrows a program draws with: their colour is the picture's, not text to be read. */
 fun drawn(text: String) = DRAWN.matches(text)

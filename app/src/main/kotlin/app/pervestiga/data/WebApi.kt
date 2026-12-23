@@ -268,7 +268,7 @@ object WebApi {
     } catch (e: DataError) {
         throw FriendlyException(Accounts.message(e, "run_server"))
     } catch (e: java.io.IOException) {
-        throw FriendlyException(Accounts.message(e, "run_server"))
+        throw app.pervestiga.core.Unreached(Accounts.message(e, "run_server"))
     }
 
     private fun words(vararg fields: Pair<String, Any>) = kotlinx.serialization.json.buildJsonObject {

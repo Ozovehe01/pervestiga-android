@@ -150,3 +150,5 @@ fun userText(f: ErrorFacts, action: String? = null): String {
 
 /** An error whose message the app wrote for the user (validation, limits): shown as is. */
 open class FriendlyException(message: String) : Exception(message)
+/** What was asked couldn't be reached: there is no connection. What runs there goes on. */
+class Unreached(message: String) : FriendlyException(message)

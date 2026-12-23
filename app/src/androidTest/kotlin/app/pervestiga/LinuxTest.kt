@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.pervestiga.engine.CommandEnd
 import app.pervestiga.engine.LinuxBox
 import app.pervestiga.engine.deleteRecursivelyNoFollow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,6 +71,20 @@ class LinuxTest {
         // A page served in the workspace opens on the phone (the preview).
         assertTrue(ok("python3 -m http.server 8123 >/dev/null 2>&1 & sleep 3; python3 -c 'import urllib.request as u; print(u.urlopen(\"http://127.0.0.1:8123/f\").read().decode())'; kill %1").contains("two"))
         ok("python3 -c 'import multiprocessing as m; print(m.Lock())'; uptime || true")
+    }
+
+    /** A server started in the terminal is at this phone's own address, so its link opens in the phone's browser. */
+    @Test fun aServerIsReachedFromThePhone() = runBlocking {
+        val server = async(kotlinx.coroutines.Dispatchers.IO) { sh("echo from the terminal > page.txt; timeout 20 python3 -m http.server 8124") }
+        val page = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            (0 until 80).firstNotNullOfOrNull {
+                runCatching {
+                    java.net.Socket("127.0.0.1", 8124).use { s -> s.getOutputStream().write("GET /page.txt HTTP/1.0\r\n\r\n".toByteArray()); s.getInputStream().readBytes().decodeToString() }
+                }.getOrNull() ?: run { Thread.sleep(200); null }
+            }
+        }
+        assertTrue("$page", page?.contains("from the terminal") == true)
+        server.await(); Unit
     }
 
     @Test fun aProgramInATerminalAsksAndIsAnswered() = runBlocking {

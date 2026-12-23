@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -118,6 +119,7 @@ import app.pervestiga.core.Terminal
 import app.pervestiga.core.Terminals
 import app.pervestiga.core.TextLook
 import app.pervestiga.core.TextRun
+import app.pervestiga.core.Unreached
 import app.pervestiga.core.asksSecret
 import app.pervestiga.core.catchReturn
 import app.pervestiga.core.commandShown
@@ -126,7 +128,9 @@ import app.pervestiga.core.goTo
 import app.pervestiga.core.isHandBack
 import app.pervestiga.core.keyBytes
 import app.pervestiga.core.retyped
+import app.pervestiga.core.reachable
 import app.pervestiga.core.signInOf
+import app.pervestiga.core.signs
 import app.pervestiga.core.tabName
 import app.pervestiga.core.unfinished
 import app.pervestiga.data.Accounts
@@ -243,7 +247,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     val term = seen.let { tabs.on }
 
     suspend fun look() {
-        try { tabs.look(); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") }
+        try { tabs.look(); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // A program that goes on says so itself, and is found again.
+            problem = if (e is Unreached && tabs.all.any { o -> o.blocks.any { it.going } }) null else Accounts.message(e, "run_server")
+        }
         ready = true
     }
     LaunchedEffect(tabs, working) { look(); while (working) { delay(3_000); look() } }
@@ -326,6 +333,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(seen, term) { term.blocks.firstOrNull { it.screen.copied != null }?.let { b -> clipboard.setText(AnnotatedString(b.screen.copied.orEmpty())); term.copied(b) } }
     LaunchedEffect(whole) { up = false }
+    /** Puts words of the program's in the line being typed. */
+    val filled = remember { mutableStateOf<(String) -> Unit>({}) }
     Box(
         Modifier.fillMaxWidth().weight(1f)
             .onSizeChanged { tabs.resize(((it.width - pad) / (letter.width / 20f)).toInt().coerceIn(20, 400), lines, light) }
@@ -368,11 +377,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true, verticalArrangement = Arrangement.Top) {
             problem?.let { item("problem") { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { problem = null }) } }
-            blocks.asReversed().forEach { b -> ran("${term.tab}", term, b, b === live, seen) { end() } }
+            blocks.asReversed().forEach { b -> ran("${term.tab}", term, b, b === live, seen, { filled.value(it) }) { end() } }
         }
     }
 
-    Typing(term, live, whole, phone, focus, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
+    Typing(term, live, whole, phone, focus, filled, seen, ::end) { if (tabs.all.size > 1) close(term) else onClose() }
 }
 
 /**
@@ -442,11 +451,11 @@ private fun Choice(text: String, onClick: () -> Unit) = DropdownMenuItem(text = 
 private fun firstWord(command: String) = commandShown(command).trim().substringBefore('\n').take(60)
 
 /** One command, from its end up (the list is laid out from the bottom): what it printed, then what was typed and how it went. */
-private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onAgain: () -> Unit) {
+private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onPick: (String) -> Unit, onAgain: () -> Unit) {
     val lines = b.screen.show(live)
     if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("$tab ${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
     for (from in (0 until lines.size step PIECE).reversed()) item("$tab ${b.key} $from") {
-        SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
+        SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t, onPick.takeIf { live }), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
     }
     item("$tab ${b.key}") { Asked(term, b, live, lines.isNotEmpty(), seen, onAgain) }
 }
@@ -488,16 +497,17 @@ private fun ending(b: Ran): String {
 }
 
 /** Output in its colours, its links to be opened. */
-private fun dressed(lines: List<List<TextRun>>, t: Tokens): AnnotatedString = buildAnnotatedString {
-    lines.forEachIndexed { i, l -> if (i > 0) append('\n'); append(dressed(l, t)) }
+private fun dressed(lines: List<List<TextRun>>, t: Tokens, onPick: ((String) -> Unit)?): AnnotatedString = buildAnnotatedString {
+    lines.forEachIndexed { i, l -> if (i > 0) append('\n'); append(dressed(l, t, onPick)) }
 }
 @JvmName("dressedLine")
-private fun dressed(line: List<TextRun>, t: Tokens): AnnotatedString = buildAnnotatedString {
+private fun dressed(line: List<TextRun>, t: Tokens, onPick: ((String) -> Unit)? = null): AnnotatedString = buildAnnotatedString {
     for (r in line) withStyle(r.style.span(t, r.text)) {
-        when (val url = r.style.link) {
-            null -> append(r.text)
-            else -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(r.text) }
-        }
+        val url = r.style.link
+        if (url != null) withLink(LinkAnnotation.Url(reachable(url), TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(signs(r.text)) }
+        // Words the program underlined are there to be used (a command to give it): a tap puts them in the line being typed.
+        else if (onPick != null && r.style.underline && r.text.isNotBlank()) withLink(LinkAnnotation.Clickable("pick", linkInteractionListener = { onPick(r.text.trim()) })) { append(signs(r.text)) }
+        else append(signs(r.text))
     }
 }
 
@@ -530,7 +540,7 @@ private fun TextLook.span(t: Tokens, text: String): SpanStyle {
 
 /** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
 @Composable
-private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, focus: FocusRequester, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
+private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, focus: FocusRequester, /** How words from the screen get into the line. */ filled: MutableState<(String) -> Unit>, seen: Int, onSend: () -> Unit, onExit: () -> Unit) {
     // What is typed and not sent stays with its tab.
     val drafts = remember { HashMap<Terminal, MutableState<TextFieldValue>>() }
     var field by drafts.getOrPut(term) { mutableStateOf(TextFieldValue()) }
@@ -545,6 +555,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
     val app = live?.screen?.appKeys == true
 
     fun change(v: String, caret: Int = v.length) { field = TextFieldValue(v, TextRange(caret)); options = emptyList(); past = null }
+    SideEffect { filled.value = { words -> change(if (line.isEmpty() || line.last().isWhitespace()) line + words else "$line $words"); runCatching { focus.requestFocus() } } }
     val ghost = if (live == null && line.isNotEmpty() && '\n' !in line && past == null) seen.let { term.history() }.firstOrNull { it.startsWith(line) && it != line && '\n' !in it }?.drop(line.length).orEmpty() else ""
 
     /** The address the browser ended on, to the program that waits for it. */
@@ -643,11 +654,15 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
     val browser = LocalUriHandler.current
     val asker = live ?: term.blocks.lastOrNull()
     // Asked for by what the user has just typed or run: it opens by itself. Later, its row waits to be tapped.
-    LaunchedEffect(asker?.toOpen) { asker?.toOpen?.let { if (runCatching { browser.openUri(it) }.isSuccess) term.opened(asker) } }
+    LaunchedEffect(asker?.toOpen) { asker?.toOpen?.let { if (runCatching { browser.openUri(reachable(it)) }.isSuccess) term.opened(asker) } }
+    if (remember(seen, live) { live?.away == true }) Row(Modifier.fillMaxWidth().topLine(t.line).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Arc(size = 14.dp)
+        Muted("No connection. The program is still running. Reconnecting…", Modifier.weight(1f), Type.sm)
+    }
     (signIn?.page ?: asker?.screen?.asked)?.let { url ->
         Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Muted("${if (signIn != null) "Sign in at" else "It asks you to open"} ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
-            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(url) }; asker?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(reachable(url)) }; asker?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
         }
@@ -662,6 +677,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 if (passing) Arc() else Text("Paste", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
+            Box(Modifier.size(44.dp).plainClick { term.leaveSignIn() }.semantics { contentDescription = "Put this away" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
         }
     }
     refused?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = Type.sm, color = t.fail) }

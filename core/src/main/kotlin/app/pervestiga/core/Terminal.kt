@@ -31,8 +31,12 @@ class Ran internal constructor(
     var done = done; internal set
     /** It never started, or can't be followed: why. */
     var problem: String? = null; internal set
-    /** The sign-in page whose return was passed on to it, so it isn't asked for again. */
+    /** The sign-in page whose return was passed on to it, or that was put away, so it isn't asked for again. */
     internal var signedIn: String? = null
+    /** The page it asked to have opened, once its screen showed a link to the same place too: the sign-in is over when that goes. */
+    internal var beside: String? = null
+    /** There is no connection to it for now; it goes on, and is found again. */
+    var away = false; internal set
     /** Only the end of what it drew is here: it is asked to draw its screen again. */
     internal var stale = false
     /** A page it asks for right after the user typed or ran something: opened for them, once. */
@@ -79,7 +83,13 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
             val known = all.indexOfFirst { it.job == j.job && it.command == j.command }
             if (known >= 0) {
                 after = known + 1
-                if (all[known].going) follow(all[known])
+                val b = all[known]
+                // Lost sight of, not ended: it is there to be read on from.
+                if (b.problem != null && b.done == null) {
+                    b.problem = null
+                    if (b.open && j.done == null && live == null) live = b
+                }
+                if (b.going) follow(b)
                 continue
             }
             if (starting > 0) continue // one of these is the command just given
@@ -136,6 +146,8 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         if (b.screen.asked != null && b.screen.asked != asked && System.nanoTime() - given < 30_000_000_000L) b.toOpen = b.screen.asked
         b.at = r.at
         b.done = r.done
+        val page = b.screen.page
+        if (page != null && b.beside != page && returnsTo(page) != null && linksOf(b).any { sameHost(it, page) }) b.beside = page
         val back = b.screen.replies
         b.screen.replies = ""
         if (r.done == null) send(b, back)
@@ -151,7 +163,13 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
             try {
                 take(b, machine.poll(b.job!!, b.at, 25.0))
                 missed = 0
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                b.away = false
+            } catch (e: CancellationException) { throw e } catch (e: Unreached) {
+                // Without a connection (the phone slept, a train went under) it is waited for, however long that takes.
+                b.away = ++missed > 1
+                changed()
+                delay(minOf(missed * 800L, 4_000L))
+            } catch (e: Exception) {
                 if (++missed > 4 || e is FriendlyException) {
                     b.problem = words(e)
                     if (live === b) live = null
@@ -181,6 +199,9 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         changed()
         return null
     }
+
+    /** The user signed in another way, or won't: it isn't asked for any more. */
+    fun leaveSignIn(b: Ran? = live) { signInOf(b)?.let { b?.signedIn = it.page }; changed() }
 
     /** Typed to the program that is being typed to, exactly as given. */
     fun type(text: String) { given = System.nanoTime(); live?.let { send(it, text) } }
@@ -392,16 +413,23 @@ private val RETURNS = Regex("^https://.*(?:localhost|127\\.0\\.0\\.1)(?::|%3A)(\
 data class SignIn(val page: String, val port: Int)
 /**
  * The sign-in a program waits for that will end on such an address. The page is taken from the link, which
- * is whole even where the screen has no room for all of it.
+ * is whole even where the screen has no room for all of it, or else is the one the program asked to have opened:
+ * what it then shows may be another way in, that ends with a code to paste.
  */
 fun signInOf(b: Ran?): SignIn? {
     if (b == null || !b.going) return null
-    for (page in b.screen.show().takeLast(60).flatMap { l -> l.mapNotNull { it.style.link } }.asReversed()) {
-        val port = RETURNS.find(page)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
-        return if (page == b.signedIn) null else SignIn(page, port)
-    }
-    return null
+    val links = linksOf(b)
+    val page = links.lastOrNull { returnsTo(it) != null }
+        ?: b.screen.page?.takeIf { asked -> returnsTo(asked) != null && (b.beside != asked || links.any { sameHost(it, asked) }) } ?: return null
+    return if (page == b.signedIn) null else SignIn(page, returnsTo(page)!!)
 }
+private fun returnsTo(page: String) = RETURNS.find(page)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..65535 }
+private fun linksOf(b: Ran) = b.screen.show().takeLast(60).flatMap { l -> l.mapNotNull { it.style.link } }
+private fun sameHost(a: String, b: String) = a.split('/').getOrNull(2) == b.split('/').getOrNull(2)
+
+private val EVERYWHERE = Regex("^(https?://)(?:0\\.0\\.0\\.0|\\[::])(?=[:/]|$)")
+/** An address as a browser on the same computer opens it: a server that listens everywhere says so, and that is no place to go to. */
+fun reachable(url: String) = EVERYWHERE.replace(url, "$1localhost")
 
 /** A folder as said in few words: the note's own is nothing, then a folder in it, or its path. */
 fun folderName(cwd: String): String = shortFolder(cwd).replace(Regex("^/lab/env/[^/]+/home"), "home").replace(Regex("^/root(?=/|$)"), "home")

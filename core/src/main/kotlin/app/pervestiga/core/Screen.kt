@@ -148,6 +148,8 @@ class Screen(columns: Int = 80, lines: Int = 24) {
     val whole get() = main != null
     /** The page the program asked to have opened (the machine's `open`), until it is. */
     var asked: String? = null
+    /** The last page it asked for, opened or not: a sign-in may end there. */
+    var page: String? = null; private set
     val cursorRow get() = y
     val cursorColumn get() = minOf(x, columns - 1)
 
@@ -354,7 +356,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         }
         val m = TOLD.matchEntire(said) ?: return
         val url = m.groupValues[2].takeIf { WEB.matches(it) }
-        if (m.groupValues[1].isNotEmpty()) { if (url != null) asked = url } else { href = url; look = look }
+        if (m.groupValues[1].isNotEmpty()) { if (url != null) { asked = url; page = url } } else { href = url; look = look }
     }
 
     private fun keep() { kept = Kept(x, y, look, first, second, shifted, origin) }
