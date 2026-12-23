@@ -21,7 +21,11 @@ import java.util.concurrent.TimeUnit
 class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000) {
     val available: Boolean get() = binary.canExecute()
 
-    suspend fun check(code: String): List<RuffDiagnostic> = run(RuffSettings.checkArgs(), withoutMagics(code))
+    suspend fun check(code: String): List<RuffDiagnostic> {
+        val plain = withoutMagics(code)
+        // An import after its own pip install is where it belongs.
+        return run(RuffSettings.checkArgs(), plain).filter { plain == code || it.code != "E402" }
+    }
 
     /** The Assistant's check before a Python run: problems that would make it fail at once (RuffSettings.guardArgs). */
     suspend fun guard(code: String): List<Pair<Int, String>> = guardProblems(run(RuffSettings.guardArgs(), withoutMagics(code)))
