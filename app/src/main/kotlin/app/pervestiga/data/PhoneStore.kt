@@ -428,7 +428,7 @@ object PhoneStore : AgentFiles {
         val folders = folders()
         val paths = phonePathsIn(code, folders)
         if (paths.isEmpty()) return@withContext null
-        status("Getting files from the phone…")
+        status("Loading phone files…")
         val work = DataLibrary.workDir(app).apply { mkdirs() }
         val tops = paths.map { it.substringBefore('/') }.toSet()
         prefs.edit().putStringSet(PLACED, tops).commit()

@@ -63,7 +63,7 @@ object DataLibrary {
         for (name in names) {
             val dest = File(dir, File(name).name)
             if (dest.isFile && dest.length() == sizes[name]) continue
-            status("Getting $name…")
+            status("Loading $name…")
             runCatching { dest.writeBytes(bucket.downloadAuthenticated("$me/$name")) }
                 .onFailure { status("Couldn't get $name from your Data library.") }
         }

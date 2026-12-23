@@ -91,7 +91,7 @@ internal fun runDay(iso: String): String {
     val today = LocalDate.now()
     return when (d) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> d.format(DATE) }
 }
-private val OUTCOME = mapOf("error" to "failed", "timeout" to "ran out of time", "stopped" to "stopped")
+private val OUTCOME = mapOf("error" to "failed", "timeout" to "timed out", "stopped" to "stopped")
 
 /** The note's Runs: every run of its cells that called log(), newest first. Nothing when no runs and no Python. */
 @Composable

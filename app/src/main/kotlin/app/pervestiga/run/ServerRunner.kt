@@ -40,7 +40,7 @@ object ServerRunner {
     private fun wait(scope: CoroutineScope, language: String, code: String, events: Events): RunHandle {
         val started = System.currentTimeMillis()
         val stopped = CompletableDeferred<RunResult>()
-        events.onStatus("Running on server…")
+        events.onStatus("Running…")
         val call = scope.async {
             try {
                 val response = WebApi.runOnServer(language, code)
@@ -86,7 +86,7 @@ object ServerRunner {
         val started = System.currentTimeMillis()
         var inner: RunHandle? = null
         var stopRequested = false
-        events.onStatus("Preparing server…")
+        events.onStatus("Starting server…")
         val done = scope.async {
             val run = try {
                 begin(language, code, cellId) { stopRequested } ?: return@async RunResult(RunOutcome.Stopped, null, 0, declined = true)
@@ -128,7 +128,7 @@ object ServerRunner {
                     if (stop.isCompleted) break
                     try {
                         val next = WebApi.backgroundRun(run.id)
-                            ?: return@async RunResult(RunOutcome.Error, RunError("This server run is no longer available.", null), elapsed)
+                            ?: return@async RunResult(RunOutcome.Error, RunError("This server run is no longer available. Run it again.", null), elapsed)
                         run = if (next.status == "running" && next.live == null && run.live != null) next.copy(live = run.live) else next
                         if (next.live != null) liveAt = System.currentTimeMillis()
                         events.onLive(if (run.status == "running") run.live else null)

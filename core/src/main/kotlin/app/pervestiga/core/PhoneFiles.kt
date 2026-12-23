@@ -184,18 +184,18 @@ private const val NO_PLACE = "Nothing on the phone is connected there."
 
 /** list_files … connect_folder: what goes back to the agent, and the line the user reads. */
 internal suspend fun phoneCall(call: AgentCall, files: AgentFiles?, undo: AgentUndo): Pair<String, AgentAction> {
-    if (files == null) return "Files on the phone can't be reached here." to AgentAction("Phone files not reachable", "fail")
+    if (files == null) return "Files on the phone can't be reached here." to AgentAction("Phone files unavailable", "fail")
     fun fail(result: String, line: String) = result to AgentAction(line, "fail", detail = ActionDetail("text", result))
     if (call.tool == "connect_folder")
         return "The user sees a button to choose a folder. Finish now and say which folder to choose; what's in it can be reached once they have chosen it and answered." to
-            AgentAction("Asked for a folder on the phone", "plain", detail = ActionDetail("connect_folder", headCut(call.why.orEmpty().trim(), 300)))
+            AgentAction("Requested folder access", "plain", detail = ActionDetail("connect_folder", headCut(call.why.orEmpty().trim(), 300)))
     val folders = files.folders()
     val names = if (folders.isEmpty()) "No folder is connected: call connect_folder." else "Connected folders: ${folders.joinToString(", ") { it.name }}."
     val path = phonePath(call.path.orEmpty()) ?: return fail("That path isn't allowed. $names", "Not a path on the phone")
     val name = path.substringAfterLast('/')
 
     if (path.isEmpty() && call.tool == "list_files") return (if (folders.isEmpty()) names else "The connected folders:\n" + folders.joinToString("\n") { "- ${it.name}/${if (it.canEdit) "" else " (read only)"}" }) to
-        AgentAction("Looked at the phone’s folders", "plain", detail = if (folders.isEmpty()) null else ActionDetail("text", folders.joinToString("\n") { "- ${it.name}" }))
+        AgentAction("Listed phone folders", "plain", detail = if (folders.isEmpty()) null else ActionDetail("text", folders.joinToString("\n") { "- ${it.name}" }))
     if (call.tool == "find_files") return findFiles(call.query.orEmpty().trim(), path, folders, files)
     val folder = folderOf(path, folders) ?: return fail("$NO_PLACE $names", "No “${path.substringBefore('/')}” on the phone")
 
@@ -205,7 +205,7 @@ internal suspend fun phoneCall(call: AgentCall, files: AgentFiles?, undo: AgentU
         val lines = shown.take(PhoneLimits.LISTED).map(::lineOf)
         val more = if (shown.size > lines.size) "\n(${shown.size - lines.size} more: use find_files with words from the name.)" else ""
         return (if (all.isEmpty()) "$path is empty." else "In $path:\n${lines.joinToString("\n")}$more") to
-            AgentAction("Looked in $name · ${all.size} item${if (all.size == 1) "" else "s"}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", headCut(lines.joinToString("\n"), 6_000)))
+            AgentAction("Listed $name · ${all.size} item${if (all.size == 1) "" else "s"}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", headCut(lines.joinToString("\n"), 6_000)))
     }
 
     val entry = files.stat(path)
@@ -221,7 +221,7 @@ internal suspend fun phoneCall(call: AgentCall, files: AgentFiles?, undo: AgentU
         val change = files.write(path, bytes)
         undo.files += change
         return "${if (entry == null) "Created" else "Replaced"} ${change.path} (${kb(bytes.size.toLong())})." to
-            AgentAction("${if (entry == null) "Created" else "Rewrote"} $name on the phone", "ok", detail = ActionDetail("diff", headCut(text, 6_000), before = headCut(before.orEmpty(), 6_000)))
+            AgentAction("${if (entry == null) "Created" else "Replaced"} $name on phone", "ok", detail = ActionDetail("diff", headCut(text, 6_000), before = headCut(before.orEmpty(), 6_000)))
     }
     if (entry == null) return fail("There's no file \"$path\". Use list_files or find_files for its exact name.", "No $name there")
     return when (call.tool) {
@@ -250,16 +250,16 @@ internal suspend fun phoneCall(call: AgentCall, files: AgentFiles?, undo: AgentU
             val changed = if (e == "docx") Office.replace(bytes, find, replace) ?: return fail("In a Word document the text must be within one paragraph, without line breaks or tabs. Give a shorter piece.", "Couldn’t change $name")
                 else TextFile.of(bytes)!!.encode(before.replaceFirst(find, replace))
             undo.files += files.write(path, changed)
-            "Changed $path." to AgentAction("Changed $name on the phone", "ok", detail = ActionDetail("diff", headCut(replace, 6_000), before = headCut(find, 6_000)))
+            "Changed $path." to AgentAction("Edited $name on phone", "ok", detail = ActionDetail("diff", headCut(replace, 6_000), before = headCut(find, 6_000)))
         }
     }
 }
 
 /** Files whose name or text has every word asked for, names first; walks the folders within [PhoneLimits]. */
 private suspend fun findFiles(query: String, path: String, folders: List<PhoneFolder>, files: AgentFiles): Pair<String, AgentAction> {
-    if (folders.isEmpty()) return "No folder is connected: call connect_folder." to AgentAction("No folder is connected", "plain")
+    if (folders.isEmpty()) return "No folder is connected: call connect_folder." to AgentAction("No folder connected", "plain")
     val words = query.lowercase().split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
-    if (words.isEmpty()) return "Give words to look for." to AgentAction("Nothing to look for", "plain")
+    if (words.isEmpty()) return "Give words to look for." to AgentAction("Empty search", "plain")
     val until = System.currentTimeMillis() + PhoneLimits.WALK_MS
     val queue = ArrayDeque(if (path.isEmpty()) folders.map { it.name } else listOf(path))
     val named = mutableListOf<PhoneEntry>()
@@ -289,5 +289,5 @@ private suspend fun findFiles(query: String, path: String, folders: List<PhoneFo
     val partly = queue.isNotEmpty() || looked >= PhoneLimits.WALK_READS || System.currentTimeMillis() >= until
     val note = if (partly) "\n(Not everything was looked through: there is a lot here. Look in one folder at a time.)" else ""
     return (if (lines.isEmpty()) "No files with \"$query\" in their name or text.$note" else "Files with \"$query\":\n${lines.joinToString("\n")}$note") to
-        AgentAction("Looked for “${headCut(query, 60)}” · ${lines.size} file${if (lines.size == 1) "" else "s"}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", headCut(lines.joinToString("\n"), 6_000)))
+        AgentAction("Searched files for “${headCut(query, 60)}” · ${lines.size} file${if (lines.size == 1) "" else "s"}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", headCut(lines.joinToString("\n"), 6_000)))
 }

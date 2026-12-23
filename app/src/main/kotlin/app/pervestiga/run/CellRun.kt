@@ -207,7 +207,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; running = true
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
-        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "This code uses ${serverLibs.take(3).joinToString(", ")}, which ${if (serverLibs.size == 1 && " " !in serverLibs[0]) "runs" else "run"} on the server, so it's running there.\n")
+        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "Running on the server (requires ${serverLibs.take(3).joinToString(", ")}).\n")
         if (!onDevice) phonePathsIn(src, PhoneStore.connected.value).firstOrNull()?.let { p ->
             buffer.add(Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
         }
@@ -227,7 +227,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
             // didn't have it, the server does, so it goes on there by itself (the web's cell-block run()).
             val lacking = if (onDevice && lang == "python" && r.outcome == RunOutcome.Error && runsOnServer(lang)) missingOnDevice(r.error?.text) else null
             if (lacking == null) return@launch finish(buffer, r, onDevice, src, outDir, serverOutputs).join()
-            buffer.add(Stream.Stderr, "This code needs $lacking, which runs on the server, so it's running there.\n")
+            buffer.add(Stream.Stderr, "Running on the server (requires $lacking).\n")
             val s = ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
             handle = s
             val sr = s.done.await()

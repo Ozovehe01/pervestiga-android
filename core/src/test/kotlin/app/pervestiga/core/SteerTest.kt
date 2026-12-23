@@ -83,7 +83,7 @@ class SteerTest {
         assertEquals(CUT_SHORT, asked[1].steps[0].results[0])
         val action = (end as AgentState.Done).steps[0].actions.single()
         assertEquals("plain", action.tone)
-        assertTrue(action.text, action.text.endsWith("ended early"))
+        assertTrue(action.text, action.text.endsWith("interrupted"))
         assertNull(q.cut)
     }
 

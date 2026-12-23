@@ -9,7 +9,7 @@
       },
       "missing": null,
       "result": "Wrote cell 1's Note after run.",
-      "text": "Wrote cell 1’s Note after run",
+      "text": "Documented cell 1 · Note after run",
       "tone": "plain",
       "notes": [
         {
@@ -27,7 +27,7 @@
       },
       "missing": null,
       "result": "Wrote cell 1's Note after run.",
-      "text": "Wrote cell 1’s Note after run",
+      "text": "Documented cell 1 · Note after run",
       "tone": "plain",
       "notes": [
         {
@@ -45,7 +45,7 @@
       },
       "missing": null,
       "result": "Wrote cell 1's Note after run.",
-      "text": "Wrote cell 1’s Note after run",
+      "text": "Documented cell 1 · Note after run",
       "tone": "plain",
       "notes": [
         {
@@ -63,7 +63,7 @@
       },
       "missing": null,
       "result": "Wrote cell 1's Note after run.",
-      "text": "Wrote cell 1’s Note after run",
+      "text": "Documented cell 1 · Note after run",
       "tone": "plain",
       "notes": [
         {
@@ -81,7 +81,7 @@
       },
       "missing": null,
       "result": "Wrote cell 1's Note after run.",
-      "text": "Wrote cell 1’s Note after run",
+      "text": "Documented cell 1 · Note after run",
       "tone": "plain",
       "notes": [
         {
@@ -140,7 +140,7 @@
       },
       "missing": "Before you finish: cell 2 has no Note before run and no Note after run. Write it with write_cell_note from what the cell does and what its output shows (it has already run, so a Note before run says what it does and why, not a prediction), then call finish with your whole answer again: the user hasn't seen it.",
       "result": "Wrote cell 2's Note before run.",
-      "text": "Wrote cell 2’s Note before run",
+      "text": "Documented cell 2 · Note before run",
       "tone": "plain",
       "notes": [
         {
@@ -162,7 +162,7 @@
       },
       "missing": "Before you finish: cell 2 has no Note after run. Write it with write_cell_note from what the cell does and what its output shows (it has already run, so a Note before run says what it does and why, not a prediction), then call finish with your whole answer again: the user hasn't seen it.",
       "result": "Wrote cell 2's Note after run.",
-      "text": "Wrote cell 2’s Note after run",
+      "text": "Documented cell 2 · Note after run",
       "tone": "plain",
       "notes": [
         {
@@ -204,7 +204,7 @@
       },
       "missing": null,
       "result": "There is no cell 7; the note has 2 code cells.",
-      "text": "No cell 7",
+      "text": "Cell 7 not found",
       "tone": "fail",
       "notes": [
         {

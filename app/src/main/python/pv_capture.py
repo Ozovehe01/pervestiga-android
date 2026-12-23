@@ -909,7 +909,7 @@ def _scipy_compat(scipy):
             setattr(scipy, name, getattr(numpy, name))
 
 
-KALEIDO_NOTE = "[Pervestiga] Saving a Plotly figure as an image needs Kaleido (a whole browser), which isn't installed: the chart is shown below instead. Its menu downloads it as PNG.\n"
+KALEIDO_NOTE = "[Pervestiga] Plotly image export requires Kaleido, which isn't installed. The chart is shown below; download it as PNG from its menu.\n"
 
 
 def _patch_write_image(cls):
@@ -994,7 +994,7 @@ def _ipython(obj):
 
 
 # ---------------------------------------------------------------- GPU code without a GPU
-CPU_NOTE = "[Pervestiga] No GPU here, so this code's GPU calls ran on the CPU (it can take much longer).\n"
+CPU_NOTE = "[Pervestiga] No GPU available: GPU calls ran on the CPU, which is slower.\n"
 _cpu_noted = False
 
 
@@ -1290,7 +1290,7 @@ def _alias_spec(name):
 
 # Errors only custom GPU kernels give on a machine without a GPU, and what to say then.
 _KERNEL_ERRORS = ("CudaSupportError", "numba.cuda", "triton", "nvcc", "CUDA driver", "no CUDA-capable device", "Found no NVIDIA driver", "libcuda.so")
-KERNEL_HINT = "[Pervestiga] This code needs a GPU for its own CUDA kernels (Numba CUDA, Triton or CUDA C), which can't be moved to the CPU. Run it on the server with a GPU: add # gpu: T4 at the top of the cell.\n"
+KERNEL_HINT = "[Pervestiga] This code uses CUDA kernels and requires a GPU. Add # gpu: T4 at the top of the cell.\n"
 
 
 def gpu_hint(text):
@@ -1341,7 +1341,7 @@ class _Finder:
 _finder = _Finder()
 
 
-PROCESS_NOTE = "[Pervestiga] This device can't start new processes, so the pool runs its work in threads instead.\n"
+PROCESS_NOTE = "[Pervestiga] Process pools aren't supported here. Using threads.\n"
 _process_noted = False
 
 

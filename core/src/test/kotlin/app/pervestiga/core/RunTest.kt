@@ -40,16 +40,16 @@ ZeroDivisionError: division by zero"""
         val live = run.copy(live = RunLive("running", 42.0, "epoch 3: loss 0.412"))
         assertEquals("Running · 0:44 · epoch 3: loss 0.412", runStatusText(live, t0 + 50_000, t0 + 48_000))
         assertEquals("Saving results…", runStatusText(run.copy(live = RunLive("saving")), t0, t0))
-        assertEquals("Reconnecting… · 1:05", runStatusText(run, t0 + 65_000, null, reconnecting = true))
+        assertEquals("Reconnecting · 1:05", runStatusText(run, t0 + 65_000, null, reconnecting = true))
         assertEquals("1:02:03", elapsedText(3_723_000))
         assertEquals(2_000L, pollDelay(10_000)); assertEquals(10_000L, pollDelay(20 * 60_000))
 
         val done = run.copy(status = "done", notice = "[Pervestiga] Ran on a T4 GPU.\n", result = ServerRunResponse(outcome = RunOutcome.Ok, stdout = "acc 0.97\n", ms = 4_000))
         val (chunks, r) = backgroundResult(done, t0 + 30_000)
-        assertEquals(listOf(Chunk(Stream.Stderr, "[Pervestiga] Ran on a T4 GPU.\n[Pervestiga] Server ready in 26 s; your code ran for 4 s.\n"), Chunk(Stream.Stdout, "acc 0.97\n")), chunks)
+        assertEquals(listOf(Chunk(Stream.Stderr, "[Pervestiga] Ran on a T4 GPU.\n[Pervestiga] Startup 26 s · runtime 4 s.\n"), Chunk(Stream.Stdout, "acc 0.97\n")), chunks)
         assertEquals(RunResult(RunOutcome.Ok, null, 4_000, "r1"), r)
         assertEquals(RunOutcome.Stopped, backgroundResult(run.copy(status = "stopped"), t0 + 1_000).second.outcome)
-        assertEquals("The server run ended without sending its result.", backgroundResult(run.copy(status = "failed"), t0).second.error?.text)
+        assertEquals("The server run ended without a result. Run it again.", backgroundResult(run.copy(status = "failed"), t0).second.error?.text)
         assertTrue(runsInBackground("python") && runsInBackground("r") && runsInBackground("c") && !runsInBackground("javascript"))
     }
 
@@ -58,7 +58,7 @@ ZeroDivisionError: division by zero"""
         assertEquals("Loading Python…", runSummary(null, true, "Loading Python…"))
         assertEquals("1.23 s", runSummary(RunResult(RunOutcome.Ok, null, 1234), false, ""))
         assertEquals("Error on line 2 · 0.05 s", runSummary(RunResult(RunOutcome.Error, RunError("x", 2), 50), false, ""))
-        assertEquals("Stopped after 30 s (time limit)", runSummary(RunResult(RunOutcome.Timeout, null, 30000), false, ""))
+        assertEquals("Time limit reached · 30 s", runSummary(RunResult(RunOutcome.Timeout, null, 30000), false, ""))
     }
 
     @Test fun lastRunRoundTrip() {

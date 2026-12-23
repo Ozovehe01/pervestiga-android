@@ -141,7 +141,7 @@ class LinuxBoxTest {
         val net = listOf("http_proxy", "https_proxy").mapNotNull { k -> System.getenv(k.uppercase())?.let { "export $k=$it; " } }.joinToString("")
         val (out, end) = sh(net + "pip install -q cowsay && python3 -c 'import cowsay; print(cowsay.__name__)' && sudo tree --version && command -v tree && nosuchthing", timeoutMs = 240_000)
         assumeTrue("no network: $out", "couldn't be reached" !in out && "Temporary failure" !in out)
-        assertTrue(out, "cowsay\nInstalling tree, once" in out && "/usr/bin/tree" in out && "nosuchthing: command not found" in out)
+        assertTrue(out, "cowsay\nInstalling tree…" in out && "/usr/bin/tree" in out && "nosuchthing: command not found" in out)
         assertEquals(127, end.exit)
     }
 

@@ -86,7 +86,7 @@ class ConnectedNotesTest {
         assertEquals("Annealing at 600 C", asked[0].title)
         assertTrue(asked[1].steps.toString(), asked[1].steps.toString().contains(READ_ONLY_NOTE.take(40)))
         assertEquals("Note N1 \"Annealing at 600 C\" answers: It reached 9.3 nm.", answer)
-        assertEquals("Asked note \"Annealing at 600 C\"", action.text)
+        assertEquals("Queried note \"Annealing at 600 C\"", action.text)
         assertEquals(code, saved.cells[0].content)
         val (unknown, _) = makeCall(AgentCall("read_note", note = "N9"), Plain(null), AgentUndo(), reach)
         assertTrue(unknown.startsWith("There is no note N9"))
@@ -102,7 +102,7 @@ class ConnectedNotesTest {
         val note = Plain(fakeOthers(listOf(OtherNote("a", "Annealing", "success", "2026-11-18T09:00:00.000Z"))))
         val final = runAgent("compare with the annealing note", note, { replies.removeAt(0) }, {}, AgentUndo())
         assertTrue(final is AgentState.Done)
-        assertEquals(listOf("Looked for notes · 1 found"), final.steps.flatMap { st -> st.actions.map { it.text } })
+        assertEquals(listOf("Searched notes · 1 found"), final.steps.flatMap { st -> st.actions.map { it.text } })
     }
 
     @Test fun proposalsWaitForApplyAndAreKeptWithTheTurn() = runTest {

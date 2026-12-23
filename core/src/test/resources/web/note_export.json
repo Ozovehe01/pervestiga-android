@@ -14,7 +14,7 @@
         "run": {
           "outcome": "ok",
           "stdout": "1\n100%|██████████| 9.91M/9.91M [00:00<00:00, 12.5MB/s]\nacc 0.97\n",
-          "stderr": "[Pervestiga] Ran on a T4 GPU.\n[Pervestiga] Server ready in 26 s; your code ran for 4 s.\nwarn: slow\n",
+          "stderr": "[Pervestiga] Ran on a T4 GPU.\n[Pervestiga] Startup 26 s · runtime 4 s.\nwarn: slow\n",
           "error_line": null,
           "line": null,
           "ms": 30000,

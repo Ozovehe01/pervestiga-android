@@ -94,7 +94,7 @@ apt() {
 # Two at once wait for each other.
 exec 9>/tmp/.pv-get.lock; flock 9 2>/dev/null
 if [ -z "$(real "$name")" ]; then
-  echo "Installing $name, once…" >&2
+  echo "Installing $name…" >&2
   case "$how" in
     pip:*) python3 -m pip install -q "${how#pip:}" >"$log" 2>&1 || fail ;;
     npm:*) [ -n "$(real npm)" ] || apt nodejs npm || fail; PATH=$rest npm install -g "${how#npm:}" >"$log" 2>&1 || fail ;;

@@ -15,15 +15,15 @@ enum class ErrorKind(val id: String) {
 }
 
 val ERROR_TEXT: Map<ErrorKind, String> = mapOf(
-    ErrorKind.Offline to "You seem to be offline. Check your connection and try again.",
-    ErrorKind.Timeout to "This is taking too long. Try again in a moment.",
-    ErrorKind.RateLimited to "Too many requests right now. Try again in {wait}.",
+    ErrorKind.Offline to "No connection. Check your network and try again.",
+    ErrorKind.Timeout to "The request timed out. Try again in a moment.",
+    ErrorKind.RateLimited to "Rate limit reached. Try again in {wait}.",
     ErrorKind.Session to "Your session has ended. Sign in again to continue.",
     ErrorKind.Permission to "You don’t have access to this.",
     ErrorKind.TooLarge to "That’s too large. Try something smaller.",
     ErrorKind.Conflict to "That’s already taken. Try a different one.",
     ErrorKind.NotFound to "This couldn’t be found. It may have been deleted.",
-    ErrorKind.Server to "Something went wrong on our side. Try again in a moment.",
+    ErrorKind.Server to "Server error. Try again in a moment.",
     ErrorKind.Unknown to "Something went wrong. Try again.",
 )
 

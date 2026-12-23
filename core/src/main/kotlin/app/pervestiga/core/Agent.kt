@@ -399,7 +399,7 @@ fun didLine(actions: List<AgentAction>): String {
     actions.count { it.tone == "fail" }.let { if (it > 0) parts += "$it failed" }
     return parts.joinToString(" · ").replaceFirstChar { it.uppercaseChar() }
 }
-private val CHANGED_FILE = Regex("^(Created|Rewrote|Changed) (?!cell )")
+private val CHANGED_FILE = Regex("^(Created|Replaced|Rewrote|Edited|Changed) (?!cell |the note|note text)")
 
 /** What a finished request keeps with its turn (the web's keptAnswer): the summary the history reads, its answer, how it went, and what Undo needs. */
 fun keptReply(final: AgentState, undo: AgentUndo, secs: Long, language: String): AssistantReply {
@@ -649,7 +649,7 @@ const val GPU_ASK = "Trying a model uses one of the user's daily GPU runs, and t
 
 /** find_models, list_models, get_model, try_model, download_model and push_model (the web's modelCall). */
 private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean): Pair<String, AgentAction> {
-    if (lab == null) return "The model lab can't be reached here." to AgentAction("Models not reachable", "fail")
+    if (lab == null) return "The model lab can't be reached here." to AgentAction("Model lab unavailable", "fail")
     fun failed(what: String, e: Exception): Pair<String, AgentAction> {
         if (e is kotlinx.coroutines.CancellationException) throw e
         val why = e.message ?: "It didn't work."
@@ -659,7 +659,7 @@ private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean
     if (call.tool == "find_models") {
         val q = call.query.orEmpty().trim()
         val task = call.task.orEmpty().trim()
-        if (q.isEmpty() && task.isEmpty()) return "Give words, a task, or both." to AgentAction("Nothing to search for", "plain")
+        if (q.isEmpty() && task.isEmpty()) return "Give words, a task, or both." to AgentAction("Empty search", "plain")
         return try {
             val found = lab.find(q, task.ifEmpty { null })
             if (found.isEmpty()) "No models on Hugging Face for \"$q\"${if (task.isNotEmpty()) " ($task)" else ""}. Try other words or another task." to AgentAction("No models found", "plain")
@@ -674,7 +674,7 @@ private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean
         val repo = call.repo.orEmpty()
         return try {
             val (path, bytes) = lab.get(repo)
-            "Copied $repo into the lab at $path (${labSize(bytes)}). A server cell loads it from f\"{os.environ['PV_LAB']}/$path\"." to AgentAction("Got $repo · ${labSize(bytes)}", "plain")
+            "Copied $repo into the lab at $path (${labSize(bytes)}). A server cell loads it from f\"{os.environ['PV_LAB']}/$path\"." to AgentAction("Downloaded $repo · ${labSize(bytes)}", "plain")
         } catch (e: Exception) { failed("Couldn't get $repo", e) }
     }
     val entries = try { lab.list() } catch (e: Exception) { return failed("Couldn't read the lab", e) }
@@ -682,18 +682,18 @@ private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean
         val models = entries.filter { it.kind != "folder" }
         val lines = models.map { e -> "- ${e.path} — ${LAB_KIND_LABEL[e.kind] ?: e.kind}${e.base?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""}, ${labSize(e.size)}${if (canTry(e)) ", can be tried" else ""}" }
         return (if (models.isEmpty()) "The lab has no models yet." else "Models in the lab:\n${lines.joinToString("\n")}") to
-            AgentAction("Looked in the lab · ${n(models.size, "model")}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", lines.joinToString("\n")))
+            AgentAction("Checked model lab · ${n(models.size, "model")}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", lines.joinToString("\n")))
     }
     val want = call.model.orEmpty().trim().removePrefix("/").removePrefix("lab/").trimStart('/')
     val entry = entries.firstOrNull { it.path == want }
-        ?: return "There's no ${call.model.orEmpty().trim()} in the lab. Call list_models for the paths." to AgentAction("No such model in the lab", "plain")
+        ?: return "There's no ${call.model.orEmpty().trim()} in the lab. Call list_models for the paths." to AgentAction("Model not in lab", "plain")
     when (call.tool) {
         "try_model" -> {
-            if (!canTry(entry)) return "${entry.path} isn't a text-generation model, so it can't be tried with a prompt. Load it in a server cell instead." to AgentAction("Can't be tried with a prompt", "plain")
+            if (!canTry(entry)) return "${entry.path} isn't a text-generation model, so it can't be tried with a prompt. Load it in a server cell instead." to AgentAction("Not a text-generation model", "plain")
             if (!gpuOk) return failed("Couldn't try the model", IllegalStateException(GPU_ASK))
             return try {
                 val (reply, error) = lab.tryModel(entry, call.prompt.orEmpty())
-                if (reply != null) "${entry.path} replied: $reply" to AgentAction("Tried ${labName(entry.path)}", "plain", detail = ActionDetail("text", reply))
+                if (reply != null) "${entry.path} replied: $reply" to AgentAction("Tested ${labName(entry.path)}", "plain", detail = ActionDetail("text", reply))
                 else "It didn't reply: ${error ?: "no reply"}" to AgentAction("${labName(entry.path)} didn't reply", "fail", detail = ActionDetail("text", error.orEmpty()))
             } catch (e: Exception) { failed("Couldn't try the model", e) }
         }
@@ -703,7 +703,7 @@ private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean
         } catch (e: Exception) { failed("Couldn't make a download link", e) }
     }
     val repo = call.repo.orEmpty().trim().ifEmpty { repoNameFor(entry.path) }
-    if (!validRepoName(repo)) return "\"$repo\" can't be a repo name: letters, digits, - _ and . only." to AgentAction("Not a repo name", "plain")
+    if (!validRepoName(repo)) return "\"$repo\" can't be a repo name: letters, digits, - _ and . only." to AgentAction("Invalid repository name", "plain")
     val public = call.isPublic == true
     return try {
         val (pushedRepo, url) = lab.push(entry, repo, !public)
@@ -748,7 +748,7 @@ fun notData(url: String, name: String = ""): Boolean {
 
 /** find_papers (the web's papersCall). */
 private suspend fun papersCall(query: String, since: Int?, note: AgentNote): Pair<String, AgentAction> {
-    val search = note.papers ?: return "Paper search can't be reached here. Use web_search." to AgentAction("Paper search not reachable", "fail")
+    val search = note.papers ?: return "Paper search can't be reached here. Use web_search." to AgentAction("Paper search unavailable", "fail")
     return try {
         val found = search(query, since)
         found.result to
@@ -762,20 +762,20 @@ private suspend fun papersCall(query: String, since: Int?, note: AgentNote): Pai
 
 /** list_data, save_data, delete_data and find_datasets (the web's dataCall): what goes back to the agent, and the line the user reads. */
 private suspend fun dataCall(call: AgentCall, data: AgentData?): Pair<String, AgentAction> {
-    if (data == null) return "The Data library can't be reached here." to AgentAction("Data library not reachable", "fail")
+    if (data == null) return "The Data library can't be reached here." to AgentAction("Data library unavailable", "fail")
     when (call.tool) {
         "list_data" -> {
             val files = data.list()
             val lines = files.map { (n, sz) -> "- $n (${sizeText(sz)})" }
             return (if (files.isEmpty()) "The Data library is empty." else "The Data library (a cell that names a file in quotes, like pd.read_csv(\"${files[0].first}\"), finds it in its working folder):\n${lines.joinToString("\n")}") to
-                AgentAction("Looked in Data · ${files.size} file${if (files.size == 1) "" else "s"}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", lines.joinToString("\n")))
+                AgentAction("Checked Data library · ${files.size} file${if (files.size == 1) "" else "s"}", "plain", detail = if (lines.isEmpty()) null else ActionDetail("text", lines.joinToString("\n")))
         }
         "delete_data" -> {
             val want = call.name.orEmpty().trim()
             val file = data.list().firstOrNull { it.first == want }
-                ?: return "There's no file \"${call.name.orEmpty()}\" in the Data library: call list_data for the exact names." to AgentAction("No ${call.name.orEmpty()} in Data", "plain")
+                ?: return "There's no file \"${call.name.orEmpty()}\" in the Data library: call list_data for the exact names." to AgentAction("${call.name.orEmpty()} not found in Data library", "plain")
             return "Asked the user to delete ${file.first} (${sizeText(file.second)}) from the Data library. Nothing is deleted until they tap Delete; say in your answer which file and why, and don't count on the space until they do." to
-                AgentAction("Asked to delete ${file.first} from Data", "plain", detail = ActionDetail("delete_data", file.first, size = file.second))
+                AgentAction("Requested deletion of ${file.first}", "plain", detail = ActionDetail("delete_data", file.first, size = file.second))
         }
         "find_datasets" -> {
             val q = call.query.orEmpty().trim()
@@ -812,7 +812,7 @@ private suspend fun dataCall(call: AgentCall, data: AgentData?): Pair<String, Ag
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val why = e.message ?: "It couldn't be saved."
-                "Couldn't save it: $why If the file needs a sign-in or a script to reach, download it in a server cell instead (see the web rules)." to AgentAction("Couldn't save the file to Data", "fail", detail = ActionDetail("text", why))
+                "Couldn't save it: $why If the file needs a sign-in or a script to reach, download it in a server cell instead (see the web rules)." to AgentAction("Couldn't save to Data library", "fail", detail = ActionDetail("text", why))
             }
         }
     }
@@ -910,7 +910,7 @@ private class ReadOnlyNote(private val saved: SavedNote, private val further: Ot
 
 /** find_notes, read_note and ask_note. */
 private suspend fun notesCall(call: AgentCall, reach: Reach?): Pair<String, AgentAction> {
-    if (reach == null) return "Other notes can't be reached from here; answer from this note." to AgentAction("Other notes aren't available here", "fail")
+    if (reach == null) return "Other notes can't be reached from here; answer from this note." to AgentAction("Other notes unavailable", "fail")
     if (call.tool == "find_notes") {
         val query = call.query.orEmpty().trim()
         val found = reach.others.find(query, reach.self).filter { it.id !in reach.path }.take(NotesReach.FIND)
@@ -922,28 +922,28 @@ private suspend fun notesCall(call: AgentCall, reach: Reach?): Pair<String, Agen
             bits.joinToString(" · ")
         }
         val about = if (query.isNotEmpty()) " about \"${headCut(query, 60)}\"" else ""
-        if (lines.isEmpty()) return "No other notes$about." to AgentAction("Looked for notes$about · none")
-        return "Your other notes$about (use the N references with read_note, ask_note or propose_change):\n${lines.joinToString("\n")}" to AgentAction("Looked for notes$about · ${lines.size} found", detail = ActionDetail("text", lines.joinToString("\n")))
+        if (lines.isEmpty()) return "No other notes$about." to AgentAction("Searched notes$about · none found")
+        return "Your other notes$about (use the N references with read_note, ask_note or propose_change):\n${lines.joinToString("\n")}" to AgentAction("Searched notes$about · ${lines.size} found", detail = ActionDetail("text", lines.joinToString("\n")))
     }
     val ref = call.note.orEmpty()
-    val target = reach.refs[ref] ?: return "There is no note $ref: call find_notes first and use a reference it gives." to AgentAction("No note $ref", "fail")
+    val target = reach.refs[ref] ?: return "There is no note $ref: call find_notes first and use a reference it gives." to AgentAction("Note $ref not found", "fail")
     val name = "\"${headCut(target.title.trim().ifEmpty { "Untitled" }, 80)}\""
-    val saved = reach.others.open(target.id) ?: return "Note $ref $name is gone." to AgentAction("Note $name is gone", "fail")
+    val saved = reach.others.open(target.id) ?: return "Note $ref $name is gone." to AgentAction("Note $name no longer exists", "fail")
     if (call.tool == "read_note") {
         val graph = noteGraph(saved.title, saved.body, saved.outcome, saved.cells).ifEmpty { "It is empty." }
         return headCut("Note $ref $name:\n$graph", AgentLimits.MAX_RESULT_CHARS) to AgentAction("Read note $name", detail = ActionDetail("text", clip(graph)))
     }
     if (call.tool == "propose_change") {
-        if (reach.depth > 0) return "Only the note the user is working in can propose changes; say what should change in your answer instead." to AgentAction("Didn't propose a change to $name")
+        if (reach.depth > 0) return "Only the note the user is working in can propose changes; say what should change in your answer instead." to AgentAction("No change proposed to $name")
         val after = call.after.orEmpty().trim()
         if (after.isNotEmpty() && saved.body.split("\n").none { it.trim() == after })
-            return "Note $ref has no line \"${headCut(after, 80)}\": read_note it and copy a line exactly, or leave after empty for the end." to AgentAction("Couldn't place a change in $name", "fail")
+            return "Note $ref has no line \"${headCut(after, 80)}\": read_note it and copy a line exactly, or leave after empty for the end." to AgentAction("Change to $name not placed", "fail")
         val p = NoteProposal(target.id, target.title.trim().ifEmpty { "Untitled" }, after, call.text.orEmpty().trim())
         return "Proposed adding it to note $ref $name. Nothing changes there until the user taps Apply; tell them in your answer what you proposed and why." to
             AgentAction("Proposed a change to $name", detail = ActionDetail("proposal", p.text, noteId = p.noteId, title = p.title, after = p.after))
     }
-    if (target.id in reach.path) return "Note $ref $name is already part of this question; answer with what you have." to AgentAction("Didn't ask note $name again")
-    if (reach.budget.left < 2) return "The AI requests for asking other notes are used up for this request: answer with what you have." to AgentAction("Didn't ask note $name")
+    if (target.id in reach.path) return "Note $ref $name is already part of this question; answer with what you have." to AgentAction("Note $name already queried")
+    if (reach.budget.left < 2) return "The AI requests for asking other notes are used up for this request: answer with what you have." to AgentAction("Note $name not queried")
     // That note's own agent: the same loop and AI, on that note, read only. It may ask one note further
     // (NotesReach.DEPTH), never one already in this chain; every ask draws on the one budget.
     val counted: suspend (AgentRequest) -> AgentReply = { body ->
@@ -969,43 +969,43 @@ private suspend fun notesCall(call: AgentCall, reach: Reach?): Pair<String, Agen
         else -> ""
     }
     val answer = said.trim().ifEmpty { "It couldn't answer." }
-    return headCut("Note $ref $name answers: $answer", AgentLimits.MAX_RESULT_CHARS) to AgentAction("Asked note $name", if (final is AgentState.Done) "plain" else "fail", detail = ActionDetail("text", clip(answer)))
+    return headCut("Note $ref $name answers: $answer", AgentLimits.MAX_RESULT_CHARS) to AgentAction("Queried note $name", if (final is AgentState.Done) "plain" else "fail", detail = ActionDetail("text", clip(answer)))
 }
 
 private fun doingText(call: AgentCall): String = when (call.tool) {
-    "shell" -> call.about.orEmpty().ifEmpty { "Running a command…" }
-    "shell_more" -> "Waiting for the command…"
+    "shell" -> call.about.orEmpty().ifEmpty { "Running command…" }
+    "shell_more" -> "Waiting for command…"
     "shell_type" -> "Typing in the terminal…"
-    "shell_stop" -> "Stopping the command…"
-    "save_to_github" -> "Asking to save to GitHub…"
-    "find_notes" -> "Looking through your notes…"
-    "read_note" -> "Reading another note…"
-    "ask_note" -> "Asking another note…"
-    "propose_change" -> "Proposing a change…"
-    "list_data" -> "Looking in your Data library…"
-    "save_data" -> "Saving the file to Data…"
-    "delete_data" -> "Asking to delete a Data file…"
-    "find_datasets" -> "Searching for datasets…"
-    "find_papers" -> "Searching for papers…"
-    "list_files" -> "Looking at the phone’s files…"
-    "find_files" -> "Looking for files on the phone…"
+    "shell_stop" -> "Stopping command…"
+    "save_to_github" -> "Preparing GitHub save…"
+    "find_notes" -> "Searching notes…"
+    "read_note" -> "Reading note…"
+    "ask_note" -> "Querying note…"
+    "propose_change" -> "Drafting change…"
+    "list_data" -> "Checking Data library…"
+    "save_data" -> "Saving to Data library…"
+    "delete_data" -> "Requesting file deletion…"
+    "find_datasets" -> "Searching datasets…"
+    "find_papers" -> "Searching papers…"
+    "list_files" -> "Listing phone files…"
+    "find_files" -> "Searching phone files…"
     "read_file" -> "Reading ${call.path.orEmpty().substringAfterLast('/')}…"
     "write_file" -> "Writing ${call.path.orEmpty().substringAfterLast('/')}…"
-    "edit_file" -> "Changing ${call.path.orEmpty().substringAfterLast('/')}…"
+    "edit_file" -> "Editing ${call.path.orEmpty().substringAfterLast('/')}…"
     "copy_to_data" -> "Copying ${call.path.orEmpty().substringAfterLast('/')} to Data…"
-    "connect_folder" -> "Asking for a folder…"
-    "find_models" -> "Searching Hugging Face for models…"
-    "list_models" -> "Looking in your lab…"
-    "get_model" -> "Getting ${call.repo.orEmpty()}…"
-    "try_model" -> "Trying the model…"
-    "download_model" -> "Preparing a download link…"
+    "connect_folder" -> "Requesting folder access…"
+    "find_models" -> "Searching models…"
+    "list_models" -> "Checking model lab…"
+    "get_model" -> "Downloading ${call.repo.orEmpty()}…"
+    "try_model" -> "Testing model…"
+    "download_model" -> "Preparing download link…"
     "push_model" -> "Pushing to Hugging Face…"
-    "add_cell" -> "Writing a ${languageConfig(call.language ?: DEFAULT_LANGUAGE).label} cell…"
-    "edit_cell" -> "Changing cell ${call.cell}…"
+    "add_cell" -> "Writing ${languageConfig(call.language ?: DEFAULT_LANGUAGE).label} cell…"
+    "edit_cell" -> "Editing cell ${call.cell}…"
     "delete_cell" -> "Deleting cell ${call.cell}…"
-    "try_code" -> if (call.where == "server") "Trying code on the server…" else "Trying code…"
-    "write_note", "replace_note" -> "Writing in the note…"
-    "write_cell_note" -> "Writing the note ${call.side} cell ${call.cell}’s run…"
+    "try_code" -> if (call.where == "server") "Testing code on server…" else "Testing code…"
+    "write_note", "replace_note" -> "Updating note…"
+    "write_cell_note" -> "Documenting cell ${call.cell}…"
     else -> "Running cell ${call.cell}…"
 }
 
@@ -1079,7 +1079,7 @@ private fun sideOf(name: String?) = if (name == "after") CellNoteSide.After else
 
 /** write_cell_note (the web's): only its own words from this request are replaced; anything else there is kept, with the new text under it. */
 private suspend fun cellNoteCall(call: AgentCall, n: Int, cell: Cell, note: AgentNote, undo: AgentUndo): Pair<String, AgentAction> {
-    if (!note.writesCellNotes) return "This cell's notes can't be written here." to AgentAction("Cell notes not reachable", "fail")
+    if (!note.writesCellNotes) return "This cell's notes can't be written here." to AgentAction("Cell notes unavailable", "fail")
     val side = sideOf(call.side)
     val key = if (side == CellNoteSide.Before) "before" else "after"
     val text = call.text.orEmpty().trim()
@@ -1089,19 +1089,19 @@ private suspend fun cellNoteCall(call: AgentCall, n: Int, cell: Cell, note: Agen
     when {
         !rest.contains(text) -> note.setCellNote(cell.id, side, if (rest.isEmpty()) text else "$rest\n\n$text")
         rest != now -> note.setCellNote(cell.id, side, rest)
-        else -> return "Cell $n's ${side.label} already says that." to AgentAction("Left cell $n’s ${side.label} as it is", "plain", cell.id)
+        else -> return "Cell $n's ${side.label} already says that." to AgentAction("Cell $n · ${side.label} unchanged", "plain", cell.id)
     }
     undo.cellNotes.removeAll { it.id == cell.id && it.side == key }
     undo.cellNotes += KeptCellNote(cell.id, key, text)
-    return "Wrote cell $n's ${side.label}." to AgentAction("Wrote cell $n’s ${side.label}", "plain", cell.id, ActionDetail("text", clip(text)))
+    return "Wrote cell $n's ${side.label}." to AgentAction("Documented cell $n · ${side.label}", "plain", cell.id, ActionDetail("text", clip(text)))
 }
 
 /** Makes one call on the note: what goes back to the agent, and the line the user reads. A failure is reported, not thrown. */
 suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: Reach? = null, gpuOk: Boolean = false, onLive: ((LiveCommand) -> Unit)? = null): Pair<String, AgentAction> = try {
-    callOnMachine(call, note, undo, onLive) ?: run {
+    callOnMachine(call, note, undo, onLive, gpuOk) ?: run {
     val smell = if (call.tool == "add_cell" || call.tool == "edit_cell") fakeSmell(call.code.orEmpty()) else null
     when {
-        smell != null -> "Not put in the note: $smell. Write code that does the real work, or say plainly what can't be done." to AgentAction("Rejected code that would fake a result", "fail")
+        smell != null -> "Not put in the note: $smell. Write code that does the real work, or say plainly what can't be done." to AgentAction("Rejected code with placeholder results", "fail")
         call.tool == "add_cell" -> {
             val lang = call.language?.takeIf(::isLanguageId) ?: DEFAULT_LANGUAGE
             val id = note.add(lang, call.code.orEmpty())
@@ -1122,15 +1122,15 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
             val n = call.cell ?: 0
             val cell = cells.getOrNull(n - 1)
             when {
-                cell == null -> "There is no cell $n; the note has ${cells.size} code cell${if (cells.size == 1) "" else "s"}." to AgentAction("No cell $n", "fail")
+                cell == null -> "There is no cell $n; the note has ${cells.size} code cell${if (cells.size == 1) "" else "s"}." to AgentAction("Cell $n not found", "fail")
                 call.tool == "write_cell_note" -> cellNoteCall(call, n, cell, note, undo)
                 call.tool == "edit_cell" -> {
                     if (cell.id !in undo.added && undo.changed.none { it.first == cell.id }) undo.changed += cell.id to cell.content
                     note.setCode(cell.id, call.code.orEmpty())
-                    "Changed cell $n." to AgentAction("Changed cell $n", "plain", cell.id, ActionDetail("diff", clip(call.code.orEmpty()), before = clip(cell.content)))
+                    "Changed cell $n." to AgentAction("Edited cell $n", "plain", cell.id, ActionDetail("diff", clip(call.code.orEmpty()), before = clip(cell.content)))
                 }
                 call.tool == "delete_cell" -> if (cell.id !in undo.added) {
-                    "Cell $n isn't one you added for this request, so it stays; the user can delete it (Remove on the cell)." to AgentAction("Left cell $n in place", "plain", cell.id)
+                    "Cell $n isn't one you added for this request, so it stays; the user can delete it (Remove on the cell)." to AgentAction("Cell $n kept", "plain", cell.id)
                 } else {
                     note.remove(cell.id)
                     undo.added.remove(cell.id)
@@ -1138,7 +1138,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                 }
                 // Checked before it runs: code that would fail at once (a syntax error, a name from another cell) isn't run.
                 else -> guardRun(note, cell.language, cell.content)?.let { (text, count) ->
-                    "Cell $n wasn't run: $text" to AgentAction("Checked cell $n · not run, $count problem${if (count == 1) "" else "s"}", "fail", cell.id, ActionDetail("text", text))
+                    "Cell $n wasn't run: $text" to AgentAction("Cell $n check failed · not run, $count issue${if (count == 1) "" else "s"}", "fail", cell.id, ActionDetail("text", text))
                 } ?: run {
                     var where = runPlace(cell.language, cell.content, call.where)
                     // The phone's files aren't on the server: said before a run is spent finding out.
@@ -1177,7 +1177,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                         else -> {
                             val why = when (run.outcome) {
                                 RunOutcome.Error -> "failed" + (run.errorLine?.let { ": ${shortLine(it)}" } ?: "")
-                                RunOutcome.Timeout -> "ran out of time"
+                                RunOutcome.Timeout -> "timed out"
                                 else -> "stopped"
                             }
                             result to AgentAction("Ran cell $n · $why", "fail", cell.id, detail)
@@ -1219,12 +1219,12 @@ private suspend fun tryCode(call: AgentCall, note: AgentNote, undo: AgentUndo): 
     val label = languageConfig(lang).label
     val code = call.code.orEmpty()
     val where = if (lang == "python" || lang == "r") call.where ?: "device" else "server"
-    guardRun(note, lang, code)?.let { (text, _) -> return "That code wasn't run: $text" to AgentAction("Checked the code · not run", "fail", detail = ActionDetail("text", text)) }
+    guardRun(note, lang, code)?.let { (text, _) -> return "That code wasn't run: $text" to AgentAction("Code check failed · not run", "fail", detail = ActionDetail("text", text)) }
     val phone = phonePathsIn(code, note.files?.folders().orEmpty())
     if (phone.isNotEmpty() && (where == "server" || lang != "python" || serverOnlyImports(code).isNotEmpty()))
         return "That code wasn't run: it would run on the server. ${notOnServer(phone.first())}" to AgentAction("Code not run · the server can’t reach the phone’s files", "fail")
     note.files?.changedByRun()
-    val run = note.scratch(lang, code, where) ?: return "try_code can't run here; put the code in a cell and run it." to AgentAction("Couldn’t try code here", "fail")
+    val run = note.scratch(lang, code, where) ?: return "try_code can't run here; put the code in a cell and run it." to AgentAction("Code testing unavailable", "fail")
     undo.files += note.files?.changedByRun().orEmpty()
     val on = if (run.where == "server") " on the server" else ""
     val head = when (run.outcome) {
@@ -1245,10 +1245,10 @@ private suspend fun tryCode(call: AgentCall, note: AgentNote, undo: AgentUndo): 
     val shown = "$code\n\n${result.split("\n").drop(1).joinToString("\n").trim().ifEmpty { head }}"
     val errorLine = run.stderr.trim().split("\n").lastOrNull { it.isNotBlank() }.orEmpty()
     val text = when (run.outcome) {
-        RunOutcome.Ok -> "Tried $label code$on · ${secs(run.ms)}"
-        RunOutcome.Error -> "Tried $label code$on · failed${if (errorLine.isNotEmpty()) ": ${shortLine(errorLine)}" else ""}"
-        RunOutcome.Timeout -> "Tried $label code$on · ran out of time"
-        RunOutcome.Stopped -> "Tried $label code$on · stopped"
+        RunOutcome.Ok -> "Tested $label code$on · ${secs(run.ms)}"
+        RunOutcome.Error -> "Tested $label code$on · failed${if (errorLine.isNotEmpty()) ": ${shortLine(errorLine)}" else ""}"
+        RunOutcome.Timeout -> "Tested $label code$on · timed out"
+        RunOutcome.Stopped -> "Tested $label code$on · stopped"
     }
     return result to AgentAction(text, if (run.outcome == RunOutcome.Ok) "ok" else "fail", detail = ActionDetail("output", clip(shown)))
 }
@@ -1262,17 +1262,17 @@ private suspend fun noteCall(call: AgentCall, note: AgentNote, undo: AgentUndo):
         note.setBody(body)
         undo.note += NoteEdit(before, body, text.trim())
         val where = under?.let { "under “${headCut(it.replace(Regex("[*_#>`]"), "").trim(), 60)}”" } ?: "at the end"
-        return "Wrote it into the note's text $where." to AgentAction("Wrote in the note $where", detail = ActionDetail("text", clip(text.trim())))
+        return "Wrote it into the note's text $where." to AgentAction("Updated note $where", detail = ActionDetail("text", clip(text.trim())))
     }
     val find = call.find.orEmpty()
     val replace = call.replace.orEmpty()
     val count = if (find.isEmpty()) 0 else before.split(find).size - 1
-    if (count != 1) return (if (count == 0) "That text isn't in the note's text; copy it exactly as the note has it." else "That text is in the note's text $count times; give a longer piece that appears once.") to AgentAction("Couldn’t find that text in the note", "fail")
+    if (count != 1) return (if (count == 0) "That text isn't in the note's text; copy it exactly as the note has it." else "That text is in the note's text $count times; give a longer piece that appears once.") to AgentAction("Text not found in note", "fail")
     val after = before.replaceFirst(find, replace)
     note.setBody(after)
     undo.note += NoteEdit(before, after, replace, find)
     return (if (replace.isNotEmpty()) "Changed that part of the note's text." else "Removed that part of the note's text.") to
-        AgentAction(if (replace.isNotEmpty()) "Changed the note’s text" else "Removed text from the note", detail = ActionDetail("diff", clip(replace), before = clip(find)))
+        AgentAction(if (replace.isNotEmpty()) "Edited note text" else "Removed note text", detail = ActionDetail("diff", clip(replace), before = clip(find)))
 }
 
 /**
@@ -1348,7 +1348,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             // Where it is, kept before each step, so a request left mid-way can go on from here.
             val keptLive = live?.let { l -> liveLanguage?.takeIf { jsonSize(l) <= Live.MAX_KEPT_CHARS }?.let { KeptLive(l.toList(), it, pend) } }
             onCheckpoint?.invoke(AgentCheckpoint(step, sent.toList(), shown.toList(), checks, nudges, plan, keptLive, gpuOk, askedNotes, said.toList()))
-            report(AgentState.Working(shown.toList(), if (resume != null && step == resume.step) "Picking up where it left off…" else if (sent.isEmpty()) "Reading the note…" else "Thinking…", sent.size + 1))
+            report(AgentState.Working(shown.toList(), if (resume != null && step == resume.step) "Resuming…" else if (sent.isEmpty()) "Reading the note…" else "Thinking…", sent.size + 1))
             val (title, body, cells) = note.read()
             reach?.from = title
             val language = assistantLanguage(cells.map { it.language })
@@ -1415,7 +1415,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             }
             untickedSteps = if (r.plan != null || r.planDone != null) 0 else untickedSteps + (if (r.calls.isNotEmpty()) 1 else 0)
             if (last) {
-                shown += AgentDone(r.message.ifBlank { "It ran out of steps here; what it did is listed above." }, emptyList())
+                shown += AgentDone(r.message.ifBlank { "Step limit reached. Completed work is listed above." }, emptyList())
                 return report(AgentState.Done(shown.toList()))
             }
             if (r.cut) {
@@ -1440,7 +1440,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 if (open != null && checks < AgentChecks.CHECKS) {
                     checks++
                     // Its "done" isn't shown yet: the work isn't, and the user reads the answer it gives after checking.
-                    report(AgentState.Working(shown.toList(), "Checking its work…", sent.size + 1))
+                    report(AgentState.Working(shown.toList(), "Verifying results…", sent.size + 1))
                     keep(sentStep(r.message, emptyList(), listOf(open)))
                     continue
                 }
@@ -1448,7 +1448,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 val bare = if (open == null && note.writesCellNotes && !askedNotes) cellsWithoutNotes(note.read().third, undo.added) else null
                 if (bare != null) {
                     askedNotes = true
-                    report(AgentState.Working(shown.toList(), "Writing the cells’ notes…", sent.size + 1))
+                    report(AgentState.Working(shown.toList(), "Documenting cells…", sent.size + 1))
                     keep(sentStep(r.message, emptyList(), listOf(bare)))
                     continue
                 }
@@ -1471,7 +1471,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                 }
                 report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1))
                 val (result, action) = cuttable(steer, call) { makeCall(call, note, undo, reach, gpuOk) { report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1, live = it)) } }
-                    ?: (CUT_SHORT to AgentAction("${doingText(call).removeSuffix("…")} · ended early", "plain"))
+                    ?: (CUT_SHORT to AgentAction("${doingText(call).removeSuffix("…")} · interrupted", "plain"))
                 results += result
                 shown[shown.lastIndex] = shown.last().let { it.copy(actions = it.actions + action) }
             }
@@ -1555,7 +1555,7 @@ fun loopResult(why: String) =
 /** What the user reads when it went in circles twice (the web's stuckMessage). */
 fun stuckMessage(why: String, steps: List<AgentDone>): String {
     val tried = steps.flatMap { s -> s.actions.map { it.text } }.distinct().takeLast(6)
-    return listOf("I stopped because I was going in circles: $why.", if (tried.isNotEmpty()) "What I tried: ${tried.joinToString("; ")}." else "", "What would you like me to do next?")
+    return listOf("Stopped: repeated attempts made no progress ($why).", if (tried.isNotEmpty()) "Tried: ${tried.joinToString("; ")}." else "", "How would you like to proceed?")
         .filter { it.isNotEmpty() }.joinToString("\n\n")
 }
 

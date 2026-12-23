@@ -20,7 +20,7 @@ class TerminalTest {
         val asked = mutableListOf<String>()
         val polls = HashMap<String, CompletableDeferred<ShellOutput>>()
         private var n = 0
-        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int): ShellOutput {
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?): ShellOutput {
             asked += if (tab == 1) "run $command" else "run $tab $command"
             val job = "${++n}"
             return if (command.startsWith("quick")) ShellOutput(job, "ok\r\n", 4, JobEnd(0, "", 0.1), "/work")

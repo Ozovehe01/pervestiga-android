@@ -225,7 +225,7 @@ class PhoneMachineTest {
     @Test fun whatThePhoneEndsIsSaid() = runBlocking {
         val o = sh("sh -c 'kill -9 $$'")
         assertEquals(137, o.done?.exit)
-        assertTrue(o.text, "nearly always Android" in o.text)
+        assertTrue(o.text, "Process killed, most likely by Android's" in o.text)
         // PRoot itself: nothing it ran is left behind, and the next command works.
         val a = m.run("echo on; sleep 61", 2.0)
         fun of(what: String) = ProcessBuilder("pgrep", "-f", what).start().inputStream.bufferedReader().readLines().map(String::toInt)

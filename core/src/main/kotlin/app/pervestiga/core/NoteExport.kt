@@ -56,7 +56,7 @@ private fun fixed(x: Double, digits: Int): String = java.math.BigDecimal(x).setS
 fun exportRunSummary(r: LastRun): String {
     val gpu = Regex("""\[Pervestiga\] Ran on an? (\S+) GPU""").find(r.stderr)?.groupValues?.get(1)
     val where = if (r.where == "browser") "in the browser" else if (gpu != null) "on a $gpu GPU" else "on the server's CPU"
-    val said = Regex("""your code ran for (\d+:\d+|[\d.]+ s)""").find(r.stderr)?.groupValues?.get(1)
+    val said = Regex("""(?:your code ran for|· runtime) (\d+:\d+|[\d.]+ s)""").find(r.stderr)?.groupValues?.get(1)
     val secs = r.ms / 1000.0
     val took = said ?: if (secs >= 60) "${(secs / 60).toInt()}:${Math.round(secs % 60).toString().padStart(2, '0')}" else "${fixed(secs, if (secs < 10) 2 else 1)} s"
     return "Ran $where · $took"

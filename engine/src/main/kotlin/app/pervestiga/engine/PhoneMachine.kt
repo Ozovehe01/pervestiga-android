@@ -118,7 +118,7 @@ class PhoneMachine(
 
     // ------------------------------------------------------------------ jobs
 
-    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int): ShellOutput {
+    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?): ShellOutput {
         if (command.isBlank()) throw FriendlyException("Give a command to run.")
         if (!box.available) throw FriendlyException("This phone can’t run Linux programs.")
         val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n"), tty, tab).also { it.out.createNewFile(); tasks[n] = it } }
@@ -154,7 +154,7 @@ class PhoneMachine(
         var exit: Int? = null
         awake(true)
         try {
-            if (!box.ready) { t.say("Setting up Linux on this phone, once…\n"); box.prepare() }
+            if (!box.ready) { t.say("Setting up Linux (first use only)…\n"); box.prepare() }
             settle(t.tab)
             val at = shell(t.tab)
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
@@ -458,7 +458,7 @@ class PhoneMachine(
         private const val TAIL = 12_000L
         private val json = Json { ignoreUnknownKeys = true }
         /** Android ends an app's programs when they are many (32 across the phone, from Android 12) or take much memory; it doesn't say so itself. */
-private const val ENDED_BY_PHONE = "\nThis was ended from outside. On a phone that is nearly always Android, when a command starts many programs at once or needs more memory than there is. Run it in the cloud, or in smaller parts.\n"
+private const val ENDED_BY_PHONE = "\nProcess killed, most likely by Android's memory or process limit. Run it in the cloud or in smaller parts.\n"
 
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }

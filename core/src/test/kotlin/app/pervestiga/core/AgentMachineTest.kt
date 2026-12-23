@@ -21,9 +21,10 @@ import java.nio.file.Files
 class AgentMachineTest {
     private open class Fake(val name: String) : Machine {
         val asked = mutableListOf<String>()
+        val agreed = mutableListOf<Boolean?>()
         var out = ShellOutput("1", "hello\n", 6, JobEnd(0, "", 1.2), "/work", emptyList(), listOf(MachineFileChange("a.txt", "added")))
         var more = out
-        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int) = out.also { asked += "run $command $limit $mark" }
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?) = out.also { asked += "run $command $limit $mark"; agreed += gpuOk }
         override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = more.also { asked += "poll $job $at" }
         override suspend fun type(job: String, text: String) { asked += "type $job $text" }
         override suspend fun stop(job: String) = more.also { asked += "stop $job" }
@@ -38,9 +39,9 @@ class AgentMachineTest {
         val changes = mutableListOf<PhoneChange>()
         override suspend fun onPhone(path: String) = path.takeIf { it.startsWith("Thesis/") }
         override fun changedOnPhone() = changes.toList().also { changes.clear() }
-        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int): ShellOutput {
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?): ShellOutput {
             if ("Thesis" in command) changes += listOf(PhoneChange("Thesis/a.csv", "o1", "w1"), PhoneChange("Thesis/b.csv", "o2"))
-            return super.run(command, wait, limit, mark, tty, tab)
+            return super.run(command, wait, limit, mark, tty, tab, gpuOk)
         }
     }
     private class Note(override val machines: Machines?) : AgentNote {
@@ -134,6 +135,20 @@ class AgentMachineTest {
         assertEquals(LiveCommand("sleep 99", "hello\n"), lives.first())
     }
 
+    @Test fun anotherMachineIsTheClouds() = runBlocking {
+        makeCall(AgentCall("shell", command = "gpu 2h python3 train.py"), both, AgentUndo(), gpuOk = true)
+        makeCall(AgentCall("shell", command = "on test1 make"), both, AgentUndo())
+        makeCall(AgentCall("shell", command = "gpustat"), both, AgentUndo())
+        assertEquals(listOf<Boolean?>(true, false), cloud.agreed)
+        assertEquals(listOf<Boolean?>(false), phone.agreed)
+        val sent = mutableListOf<JsonObject>()
+        val m = CloudMachine("n1") { b -> sent += b; buildJsonObject { put("job", "3@gpu"); put("text", ""); put("at", 1); put("cwd", ""); put("done", buildJsonObject { put("exit", 0) }) } as JsonElement }
+        m.run("gpu ls", 1.0, gpuOk = true)
+        m.jobs()
+        assertEquals(JsonPrimitive(true), sent[0]["gpuOk"])
+        assertEquals(JsonPrimitive(true), sent[1]["fresh"]) // what it wrote is read again
+    }
+
     @Test fun theCloudIsAskedAsTheServerReadsIt() = runBlocking {
         val sent = mutableListOf<JsonObject>()
         val m = CloudMachine("n1") { b -> sent += b; if (sent.size == 2) throw FriendlyException("no"); buildJsonObject { put("job", "7"); put("text", "x"); put("at", 1); put("cwd", "/lab/work/n1"); put("extra", 1) } as JsonElement }
@@ -167,9 +182,9 @@ class AgentMachineTest {
 
     @Test fun whatItDidBetweenItsWordsReadsAsOneLine() {
         fun ran(tone: String) = AgentAction("Look at the data · 2 s", tone, detail = ActionDetail("terminal", ""))
-        assertEquals("Ran 2 commands · changed 1 file · 2 other steps · 1 failed", didLine(listOf(ran("ok"), ran("fail"), AgentAction("Changed fit.py · line 3"), AgentAction("Changed cell 2"), AgentAction("Read note Plan"))))
+        assertEquals("Ran 2 commands · changed 1 file · 2 other steps · 1 failed", didLine(listOf(ran("ok"), ran("fail"), AgentAction("Changed fit.py · line 3"), AgentAction("Edited cell 2"), AgentAction("Read note Plan"))))
         assertEquals("Ran 2 cells · read 1 file", didLine(listOf(AgentAction("Ran cell 1 · 2 s"), AgentAction("Ran cell 2 · 1 s"), AgentAction("Read data.csv"))))
-        assertEquals("2 steps", didLine(listOf(AgentAction("Looked in Data · 2 files"), AgentAction("Added cell 1 · Python"))))
+        assertEquals("2 steps", didLine(listOf(AgentAction("Checked Data library · 2 files"), AgentAction("Added cell 1 · Python"))))
         assertEquals("w0", toldInOrder(AgentState.Working(List(20) { AgentDone("w$it", emptyList()) }, "")).first.first())
     }
 

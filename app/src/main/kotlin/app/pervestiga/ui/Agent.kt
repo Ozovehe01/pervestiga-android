@@ -181,7 +181,7 @@ class AgentSession(private val scope: CoroutineScope, val noteId: String, val no
         beforeCells = kept.mine.toSet()
         synchronized(waiting) { waiting.clear(); waiting += kept.waiting }
         app.pervestiga.core.undoFromKept(kept.undo).let { u -> item.undo.added += u.added; item.undo.changed += u.changed; item.undo.note += u.note; item.undo.files += u.files }
-        item.state = AgentState.Working(checkpoint.shown, "Picking up where it left off…", checkpoint.sent.size + 1, checkpoint.plan)
+        item.state = AgentState.Working(checkpoint.shown, "Resuming…", checkpoint.sent.size + 1, checkpoint.plan)
         items += item
         drive(item, kept.history, kept.mine.toSet(), checkpoint)
     }
@@ -730,15 +730,17 @@ internal fun IconTap(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
 
 private fun duration(s: Long) = if (s < 60) "$s s" else "${s / 60} min ${s % 60} s"
 
-/** "Worked 41 s · ran 2 cells · wrote in the note" (the web's workedLine). */
+private val WROTE = Regex("^(Updated note|Edited note text|Removed note text|Wrote in the note)|note’s text|^Removed text")
+
+/** "Worked 41 s · ran 2 cells · updated the note" (the web's workedLine). */
 private fun workedLine(secs: Long, actions: List<app.pervestiga.core.AgentAction>): String {
     val ran = actions.count { it.text.startsWith("Ran cell") }
     val failed = actions.count { it.tone == "fail" }
-    val wrote = actions.any { it.text.startsWith("Wrote in the note") || it.text.contains("note’s text") || it.text.startsWith("Removed text") }
+    val wrote = actions.any { WROTE.containsMatchIn(it.text) }
     return buildList {
         add("Worked ${duration(secs)}")
         if (ran > 0) add("ran $ran cell${if (ran == 1) "" else "s"}")
-        if (wrote) add("wrote in the note")
-        if (failed > 0) add("$failed failed on the way")
+        if (wrote) add("updated the note")
+        if (failed > 0) add("$failed failed")
     }.joinToString(" · ")
 }

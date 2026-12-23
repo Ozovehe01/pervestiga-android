@@ -88,7 +88,7 @@ fun runSummary(result: RunResult?, running: Boolean, status: String): String {
         RunOutcome.Error -> result.error?.line?.let { "Error on line $it · $time" } ?: "Error · $time"
         RunOutcome.Timeout -> {
             val sec = ((result.limitMs ?: result.ms.takeIf { it > 0 } ?: RUN_TIMEOUT_MS) / 1000L).coerceAtLeast(1L)
-            "Stopped after $sec s (time limit)"
+            "Time limit reached · $sec s"
         }
         RunOutcome.Stopped -> "Stopped · $time"
     }
@@ -177,7 +177,7 @@ fun elapsedText(ms: Long): String {
  * with the code's own time and latest line; "Saving results…" once the code is done.
  */
 fun runStatusText(run: BackgroundRun, now: Long, liveAt: Long?, reconnecting: Boolean = false): String {
-    if (reconnecting) return "Reconnecting… · ${elapsedText(now - run.startedMs)}"
+    if (reconnecting) return "Reconnecting · ${elapsedText(now - run.startedMs)}"
     val live = run.live
     if (live == null || liveAt == null) return "Starting server · ${elapsedText(now - run.startedMs)}"
     if (live.phase == "saving") return "Saving results…"
@@ -190,7 +190,7 @@ fun runStatusText(run: BackgroundRun, now: Long, liveAt: Long?, reconnecting: Bo
 fun timingNote(totalMs: Long, codeMs: Long): String {
     val wait = maxOf(0L, totalMs - codeMs)
     fun secs(ms: Long) = if (ms < 60_000) "${maxOf(1L, Math.round(ms / 1000.0))} s" else elapsedText(ms)
-    return if (wait >= 5_000) "[Pervestiga] Server ready in ${secs(wait)}; your code ran for ${secs(codeMs)}.\n" else ""
+    return if (wait >= 5_000) "[Pervestiga] Startup ${secs(wait)} · runtime ${secs(codeMs)}.\n" else ""
 }
 
 /** How long to wait before asking again: often at first, then less. */
@@ -206,7 +206,7 @@ fun backgroundResult(run: BackgroundRun, now: Long = System.currentTimeMillis())
     if (run.status == "stopped") return emptyList<Chunk>() to RunResult(RunOutcome.Stopped, null, ms, run.id)
     val result = run.result
     if (run.status == "failed" || result == null) {
-        return emptyList<Chunk>() to RunResult(RunOutcome.Error, RunError(run.error ?: "The server run ended without sending its result.", null), ms, run.id)
+        return emptyList<Chunk>() to RunResult(RunOutcome.Error, RunError(run.error ?: "The server run ended without a result. Run it again.", null), ms, run.id)
     }
     val notice = run.notice.orEmpty() + timingNote(ms, result.ms)
     val (chunks, r) = toRunResult(result.copy(notice = notice.ifEmpty { null }))

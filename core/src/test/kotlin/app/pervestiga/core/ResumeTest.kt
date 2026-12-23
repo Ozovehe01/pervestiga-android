@@ -39,14 +39,14 @@ class ResumeTest {
         val resume = AgentCheckpoint(
             3,
             listOf(AgentStep("Writing.", listOf(AgentCall.write("", "Line one.")), listOf("Wrote it at the end of the note."))),
-            listOf(AgentDone("Writing.", listOf(AgentAction("Wrote in the note")))),
+            listOf(AgentDone("Writing.", listOf(AgentAction("Updated note")))),
             1, 0, AgentPlan(listOf("Write", "Check"), 1),
         )
         val asked = mutableListOf<AgentRequest>()
         val states = mutableListOf<String>()
         val final = runAgent("write", note, { asked += it; AgentReply("Both lines are in.", emptyList(), done = true, finished = true) }, { if (it is AgentState.Working) states += it.doing }, AgentUndo(), resume = resume)
         assertTrue(final is AgentState.Done)
-        assertEquals("Picking up where it left off…", states.first())
+        assertEquals("Resuming…", states.first())
         assertEquals("Wrote it at the end of the note.", asked[0].steps.single().results.single())
         assertEquals(listOf("Writing.", "Both lines are in."), final.steps.map { it.message })
         assertEquals(0, note.saw)

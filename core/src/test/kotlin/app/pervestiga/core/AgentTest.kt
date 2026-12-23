@@ -244,7 +244,7 @@ class AgentTest {
         val undo = AgentUndo()
         val end = runAgent("print two", note, { asked += it; replies.removeFirst() }, { states += it }, undo)
         assertTrue(end is AgentState.Done)
-        assertEquals(listOf(listOf("Added cell 2 · Python", "Ran cell 2 · failed: NameError: boom"), listOf("Changed cell 2", "Ran cell 2 · 1.2 s"), emptyList()), end.steps.map { st -> st.actions.map { it.text } })
+        assertEquals(listOf(listOf("Added cell 2 · Python", "Ran cell 2 · failed: NameError: boom"), listOf("Edited cell 2", "Ran cell 2 · 1.2 s"), emptyList()), end.steps.map { st -> st.actions.map { it.text } })
         assertEquals(listOf("fail", "ok"), end.steps.flatMap { it.actions }.filter { it.text.startsWith("Ran") }.map { it.tone })
         assertEquals(listOf("print('mine')", "print(2)"), note.cells.map { it.content })
         assertTrue(asked[1].steps[0].results[1].contains("NameError: boom"))
@@ -269,9 +269,9 @@ class AgentTest {
 
     @Test fun aMissingCellOrAFailedCallGoesBackAsTheResult() = runTest {
         val note = FakeNote(emptyList())
-        assertEquals("There is no cell 4; the note has 0 code cells." to AgentAction("No cell 4", "fail"), makeCall(AgentCall.run(4), note, AgentUndo()))
+        assertEquals("There is no cell 4; the note has 0 code cells." to AgentAction("Cell 4 not found", "fail"), makeCall(AgentCall.run(4), note, AgentUndo()))
         val broken = object : AgentNote by note { override suspend fun add(language: String, code: String): String = throw IllegalStateException("the new cell didn't appear") }
-        assertEquals("That call failed: the new cell didn't appear" to AgentAction("Writing a Python cell failed: the new cell didn't appear", "fail", detail = ActionDetail("text", "the new cell didn't appear")), makeCall(AgentCall.add("python", "x"), broken, AgentUndo()))
+        assertEquals("That call failed: the new cell didn't appear" to AgentAction("Writing Python cell failed: the new cell didn't appear", "fail", detail = ActionDetail("text", "the new cell didn't appear")), makeCall(AgentCall.add("python", "x"), broken, AgentUndo()))
     }
 
     // try_code and the check before a Python run (the web's agent-try-code.test.ts).
@@ -281,7 +281,7 @@ class AgentTest {
         val first = makeCall(AgentCall.run(1), checked, AgentUndo())
         assertEquals(emptyList<String?>(), note.ranWhere)
         assertTrue(first.first, first.first.startsWith("Cell 1 wasn't run: it would fail at once (line 1: Undefined name `df_x`). Each cell is its own program"))
-        assertEquals("Checked cell 1 · not run, 1 problem", first.second.text)
+        assertEquals("Cell 1 check failed · not run, 1 issue", first.second.text)
         makeCall(AgentCall.run(1), checked, AgentUndo())
         assertEquals(1, note.ranWhere.size)
     }
@@ -301,7 +301,7 @@ class AgentTest {
         assertEquals(listOf("python" to "device", "julia" to "server"), tried)
         assertTrue(note.cells.isEmpty() && note.ranWhere.isEmpty())
         assertTrue(ok.first, ok.first.startsWith("The Python code ran without error in 300 ms.") && "Index(['a'])" in ok.first)
-        assertEquals("Tried Python code · 300 ms", ok.second.text)
+        assertEquals("Tested Python code · 300 ms", ok.second.text)
         assertTrue(bad.first, "failed on the server after 2.0 s" in bad.first && "library API that changed" in bad.first)
         assertEquals("fail", bad.second.tone)
         assertEquals("That code wasn't run" to "fail", makeCall(AgentCall("try_code", language = "python", code = "x = ("), object : AgentNote by scratching { override suspend fun check(code: String) = listOf(1 to "Expected ')'") }, AgentUndo()).let { it.first.substringBefore(":") to it.second.tone })
@@ -400,7 +400,7 @@ class AgentTest {
         val note = FakeNote(emptyList()).apply { body = "Question\n\n**Result** _(after the runs)_\n\n## Method\nSpirals." }
         val start = note.body
         val undo = AgentUndo()
-        assertEquals("Wrote in the note under “Result (after the runs)”", makeCall(AgentCall.write("Result (after the runs)", "Depth helps on spirals."), note, undo).second.text)
+        assertEquals("Updated note under “Result (after the runs)”", makeCall(AgentCall.write("Result (after the runs)", "Depth helps on spirals."), note, undo).second.text)
         assertEquals("Question\n\n**Result** _(after the runs)_\n\nDepth helps on spirals.\n\n## Method\nSpirals.", note.body)
         makeCall(AgentCall.replaceText("Spirals.", "Two spirals."), note, undo)
         assertTrue(note.body.endsWith("Two spirals."))
@@ -559,7 +559,7 @@ class AgentTest {
         val doing = mutableListOf<String>()
         val end = runAgent("go", note, { replies.removeFirst() }, { if (it is AgentState.Working) doing += it.doing }, AgentUndo())
         assertTrue(end.steps.flatMap { s -> s.actions.map { it.text } }.none { "Checking" in it || "cut off" in it })
-        assertTrue("Checking its work…" in doing)
+        assertTrue("Verifying results…" in doing)
         assertEquals("Done in the note: Added cell 1 · Python; Ran cell 1 · 1.2 s.\n\nIt prints 1.", agentSummary(end.steps))
     }
 

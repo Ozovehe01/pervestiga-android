@@ -172,7 +172,7 @@ private fun told(job: String, command: String, about: String, last: ShellOutput,
         d == null -> "running"
         ok -> timeText(d.seconds)
         d.why == "stopped" -> "stopped"
-        d.why == "limit" -> "ran out of time"
+        d.why == "limit" -> "timed out"
         else -> "failed${lastLine(output)}"
     }
     val changed = if (fresh.isEmpty()) "" else " · ${fresh.size} file${if (fresh.size == 1) "" else "s"} changed"
@@ -183,7 +183,7 @@ private fun told(job: String, command: String, about: String, last: ShellOutput,
 }
 
 /** Makes one call on the machine at [place]: what goes back to the agent, and the line the user reads. Throws with words when it can't. */
-internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, undo: AgentUndo, onLive: ((LiveCommand) -> Unit)? = null): Pair<String, AgentAction> {
+internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, undo: AgentUndo, onLive: ((LiveCommand) -> Unit)? = null, gpuOk: Boolean = false): Pair<String, AgentAction> {
     val keep = Keeping(undo, place, m)
     val jobs = jobsOf(m)
     /** What the command changed: in the note's folder, and in the phone's connected ones (undone by their kept originals). */
@@ -201,13 +201,13 @@ internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, und
             if (call.interactive == true) {
                 (m as? PhoneShell)?.changedOnPhone()
                 val screen = Screen(AGENT_TTY.columns, AGENT_TTY.lines)
-                val first = m.run(command, 1.0, MachineLimits.COMMAND_MAX_S, mark, AGENT_TTY)
+                val first = m.run(command, 1.0, MachineLimits.COMMAND_MAX_S, mark, AGENT_TTY, gpuOk = gpuOk)
                 val last = watch(m, first, command, screen, mark, onLive)
                 if (last.done == null) jobs[first.job] = Left(command, call.about.orEmpty(), last.at, screen)
                 return told(first.job, command, call.about.orEmpty(), last, screen.text().trimEnd(), changed(last.files), background = false, open = true)
             }
             (m as? PhoneShell)?.changedOnPhone() // the user's own commands', not this request's
-            val first = m.run(command, if (background) BACKGROUND_S else FIRST_S, call.minutes?.let { Math.ceil(it * 60).toInt() } ?: if (background) MachineLimits.COMMAND_MAX_S else null, mark)
+            val first = m.run(command, if (background) BACKGROUND_S else FIRST_S, call.minutes?.let { Math.ceil(it * 60).toInt() } ?: if (background) MachineLimits.COMMAND_MAX_S else null, mark, gpuOk = gpuOk)
             val t = follow(m, first, command, if (background) 0 else FOREGROUND_S, mark, onLive)
             if (t.last.done == null) jobs[first.job] = Left(command, call.about.orEmpty(), t.last.at)
             return told(first.job, command, call.about.orEmpty(), t.last, t.output, changed(t.last.files), background)
@@ -240,12 +240,12 @@ internal suspend fun machineCall(call: AgentCall, m: Machine, place: String, und
         val w = m.write(call.path.orEmpty(), call.text.orEmpty())
         keep.wrote(w.path)
         return "${if (w.made) "Created" else "Replaced"} ${w.path} (${w.lines} lines)." to
-            AgentAction("${if (w.made) "Created" else "Rewrote"} ${fileName(w.path)} · ${w.lines} line${if (w.lines == 1) "" else "s"}", "plain", detail = ActionDetail("diff", headCut(w.after, SHOWN_CHARS), before = headCut(w.before, SHOWN_CHARS)))
+            AgentAction("${if (w.made) "Created" else "Replaced"} ${fileName(w.path)} · ${w.lines} line${if (w.lines == 1) "" else "s"}", "plain", detail = ActionDetail("diff", headCut(w.after, SHOWN_CHARS), before = headCut(w.before, SHOWN_CHARS)))
     }
     val e = m.edit(call.path.orEmpty(), call.find.orEmpty(), call.replace.orEmpty(), call.all == true)
     keep.wrote(e.path)
     return "Changed ${e.path} at line ${e.line}${if (e.count > 1) ", and in ${e.count - 1} more place${if (e.count == 2) "" else "s"}" else ""}." to
-        AgentAction("Changed ${fileName(e.path)} · line ${e.line}", "plain", detail = ActionDetail("diff", headCut(e.after, SHOWN_CHARS), before = headCut(e.before, SHOWN_CHARS)))
+        AgentAction("Edited ${fileName(e.path)} · line ${e.line}", "plain", detail = ActionDetail("diff", headCut(e.after, SHOWN_CHARS), before = headCut(e.before, SHOWN_CHARS)))
 }
 
 /** save_to_github: the button, for the user to tap. */
@@ -253,8 +253,11 @@ internal fun askToSave(call: AgentCall): Pair<String, AgentAction> {
     val folder = call.folder.orEmpty().trim()
     val repo = repoName(call.repo.orEmpty()) ?: repoSlug(call.repo.orEmpty())
     return "Asked the user to save ${folder.ifEmpty { "the note's folder" }} to GitHub as $repo. Nothing is sent until they tap Save to GitHub: finish now, and don't say it was saved." to
-        AgentAction("Asked to save to GitHub as $repo", "plain", detail = ActionDetail("github", folder, repo = repo, title = call.message.orEmpty().trim().ifEmpty { "Saved from Pervestiga" }, where = call.where.orEmpty()))
+        AgentAction("Ready to save to GitHub · $repo", "plain", detail = ActionDetail("github", folder, repo = repo, title = call.message.orEmpty().trim().ifEmpty { "Saved from Pervestiga" }, where = call.where.orEmpty()))
 }
+
+/** `gpu …` and `on test1 …` are asked of the cloud, which has those machines (the web's elsewhere). */
+private val OTHER_MACHINE = Regex("^\\s*(gpu|on[ \\t]+[a-z][a-z0-9]{0,9})(\\s|$)")
 
 /** A job's number says where it runs: the phone's start with a p. */
 fun placeOfJob(job: String) = if (job.startsWith("p")) Machines.PHONE else Machines.CLOUD
@@ -263,13 +266,13 @@ fun placeOfJob(job: String) = if (job.startsWith("p")) Machines.PHONE else Machi
  * A shell or file call, made where it belongs; null when it isn't one for a machine (the phone's own file
  * tools make it). /lab is the cloud's; a connected folder is the phone's by whatever path it is named.
  */
-internal suspend fun callOnMachine(call: AgentCall, note: AgentNote, undo: AgentUndo, onLive: ((LiveCommand) -> Unit)?): Pair<String, AgentAction>? {
+internal suspend fun callOnMachine(call: AgentCall, note: AgentNote, undo: AgentUndo, onLive: ((LiveCommand) -> Unit)?, gpuOk: Boolean = false): Pair<String, AgentAction>? {
     val all = note.machines ?: return null
     if (call.tool == "save_to_github") return askToSave(call)
     if (call.tool in SHELL_TOOLS) {
-        val place = if (call.tool != "shell") placeOfJob(call.job.orEmpty()) else if (all.cloud == null || (all.phone != null && call.where != Machines.CLOUD)) Machines.PHONE else Machines.CLOUD
+        val place = if (call.tool != "shell") placeOfJob(call.job.orEmpty()) else if (all.cloud == null || (all.phone != null && call.where != Machines.CLOUD && !OTHER_MACHINE.containsMatchIn(call.command.orEmpty()))) Machines.PHONE else Machines.CLOUD
         val m = all.at(place) ?: throw FriendlyException(if (place == Machines.PHONE) "This phone’s own machine isn’t used in this note." else "The cloud machine isn’t used in this note.")
-        return machineCall(call, m, place, undo, onLive)
+        return machineCall(call, m, place, undo, onLive, gpuOk)
     }
     if (call.tool !in FILE_TOOLS) return null
     val path = call.path.orEmpty().trim()

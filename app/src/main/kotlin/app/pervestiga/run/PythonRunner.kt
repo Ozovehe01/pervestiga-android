@@ -98,7 +98,7 @@ object PythonRunner {
             var whole = false // the code came to its end (or its own error), so what it wrote is whole
             try {
                 // Runs take turns for the phone's memory (RunTurn); the time limit starts with the code.
-                val mine = RunTurn.take(turn, { events.onStatus("Waiting for the other run to finish…") }) {
+                val mine = RunTurn.take(turn, { events.onStatus("Queued…") }) {
                     inbox.tryReceive().getOrNull()?.what == STOP
                 }
                 if (!mine) return@async RunResult(RunOutcome.Stopped, null, 0)
@@ -212,7 +212,7 @@ object PythonRunner {
             return when (reply.what) {
                 PyProtocol.RENDERED -> withContext(Dispatchers.IO) { dest.readBytes() }
                 PyProtocol.ERROR -> throw FriendlyException(reply.data.getString(PyProtocol.TEXT).orEmpty().ifEmpty { "This figure's ${format.uppercase()} couldn't be made. Run the code again to make it." })
-                else -> throw FriendlyException("Python was stopped while making the file. Try the download again.")
+                else -> throw FriendlyException("Export interrupted. Try the download again.")
             }
         } finally {
             withContext(Dispatchers.IO) { src.delete(); dest.delete() }

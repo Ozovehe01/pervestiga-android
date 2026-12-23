@@ -183,7 +183,7 @@ write("chart_html.json", htmlCases.map(([lib, version, spec, title]) => ({ lib, 
         filename: "train.py", language: "python", code: "print(1)\n", noteBefore: "Expect 1.", noteAfter: "Got [[it]].",
         run: run({
           stdout: "1\n100%|██████████| 9.91M/9.91M [00:00<00:00, 12.5MB/s]\nacc 0.97\n",
-          stderr: "[Pervestiga] Ran on a T4 GPU.\n[Pervestiga] Server ready in 26 s; your code ran for 4 s.\nwarn: slow\n",
+          stderr: "[Pervestiga] Ran on a T4 GPU.\n[Pervestiga] Startup 26 s · runtime 4 s.\nwarn: slow\n",
           ms: 30_000, where: "server",
           outputs: { dir: "d", items: [
             { kind: "table", title: "", columns: ["a", "b"], index_columns: 0, rows: [[1, "x|y"], [2.5, null]], total_rows: 3, total_columns: 2, files: { csv: "0.csv" } },

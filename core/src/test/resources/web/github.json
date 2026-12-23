@@ -170,7 +170,7 @@
         "message": ""
       },
       "result": "Asked the user to save the note's folder to GitHub as Sleep-study. Nothing is sent until they tap Save to GitHub: finish now, and don't say it was saved.",
-      "text": "Asked to save to GitHub as Sleep-study",
+      "text": "Ready to save to GitHub · Sleep-study",
       "detail": {
         "kind": "github",
         "folder": "",
@@ -187,7 +187,7 @@
         "message": "Chapter two"
       },
       "result": "Asked the user to save /work/Thesis to GitHub as ada/thesis. Nothing is sent until they tap Save to GitHub: finish now, and don't say it was saved.",
-      "text": "Asked to save to GitHub as ada/thesis",
+      "text": "Ready to save to GitHub · ada/thesis",
       "detail": {
         "kind": "github",
         "folder": "/work/Thesis",

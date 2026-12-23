@@ -18,7 +18,7 @@
         "task": ""
       },
       "result": "Give words, a task, or both.",
-      "text": "Nothing to search for",
+      "text": "Empty search",
       "tone": "plain"
     },
     {
@@ -26,7 +26,7 @@
         "tool": "list_models"
       },
       "result": "Models in the lab:\n- models/qwen-lora — LoRA adapter (Qwen/Qwen3-1.7B), 80 MB, can be tried\n- clf.joblib — scikit-learn / joblib, 2.3 MB",
-      "text": "Looked in the lab · 2 models",
+      "text": "Checked model lab · 2 models",
       "tone": "plain"
     },
     {
@@ -35,7 +35,7 @@
         "repo": "Qwen/Qwen3-0.6B"
       },
       "result": "Copied Qwen/Qwen3-0.6B into the lab at models/Qwen3-0.6B (1.4 GB). A server cell loads it from f\"{os.environ['PV_LAB']}/models/Qwen3-0.6B\".",
-      "text": "Got Qwen/Qwen3-0.6B · 1.4 GB",
+      "text": "Downloaded Qwen/Qwen3-0.6B · 1.4 GB",
       "tone": "plain"
     },
     {
@@ -45,7 +45,7 @@
         "prompt": "hi"
       },
       "result": "clf.joblib isn't a text-generation model, so it can't be tried with a prompt. Load it in a server cell instead.",
-      "text": "Can't be tried with a prompt",
+      "text": "Not a text-generation model",
       "tone": "plain"
     },
     {
@@ -55,7 +55,7 @@
         "prompt": "hi"
       },
       "result": "models/qwen-lora replied: Hello.",
-      "text": "Tried qwen-lora",
+      "text": "Tested qwen-lora",
       "tone": "plain"
     },
     {
@@ -97,7 +97,7 @@
         "public": false
       },
       "result": "\"bad name\" can't be a repo name: letters, digits, - _ and . only.",
-      "text": "Not a repo name",
+      "text": "Invalid repository name",
       "tone": "plain"
     },
     {
@@ -108,7 +108,7 @@
         "public": false
       },
       "result": "There's no nope in the lab. Call list_models for the paths.",
-      "text": "No such model in the lab",
+      "text": "Model not in lab",
       "tone": "plain"
     }
   ]

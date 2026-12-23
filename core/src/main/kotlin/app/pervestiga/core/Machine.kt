@@ -21,7 +21,7 @@ const val MACHINE_WAIT_S = 45.0
 object MachineLimits {
     /** A command's own time limit unless it asks for longer, in seconds. */
     const val COMMAND_S = 30 * 60
-    const val COMMAND_MAX_S = 4 * 3600
+    const val COMMAND_MAX_S = 24 * 3600
     /** A command the user gave in the terminal: they decide when it has gone on too long. */
     const val TERMINAL_S = 24 * 3600
 }
@@ -81,8 +81,8 @@ data class Completion(val word: String = "", val options: List<String> = emptyLi
  * first, when none is said, is the Assistant's too. Every question throws with words for whoever asked when it can't be done.
  */
 interface Machine {
-    /** Starts a command; its first output within [wait] seconds. [limit]: its own time limit in seconds. [mark]: say what changed since. [tty]: in a terminal, for a person to type in ([type]). */
-    suspend fun run(command: String, wait: Double, limit: Int? = null, mark: String? = null, tty: Tty? = null, tab: Int = 1): ShellOutput
+    /** Starts a command; its first output within [wait] seconds. [limit]: its own time limit in seconds. [mark]: say what changed since. [tty]: in a terminal, for a person to type in ([type]). [gpuOk]: from the Assistant, whether the user agreed to a GPU. */
+    suspend fun run(command: String, wait: Double, limit: Int? = null, mark: String? = null, tty: Tty? = null, tab: Int = 1, gpuOk: Boolean? = null): ShellOutput
     /** Keys typed to a command that runs in a terminal, as a keyboard sends them (Enter is \r, Ctrl+C is \u0003). */
     suspend fun type(job: String, text: String)
     /** More of a job's output, from [at]. */
@@ -119,14 +119,15 @@ class CloudMachine(private val note: String, private val post: suspend (JsonObje
         }
     }
 
-    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int) = ask("run", ShellOutput.serializer()) {
+    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?, tab: Int, gpuOk: Boolean?) = ask("run", ShellOutput.serializer()) {
         put("command", command); put("wait", wait); limit?.let { put("limit", it) }; mark?.let { put("mark", it) }
         tty?.let { put("tty", buildJsonObject { put("columns", it.columns); put("lines", it.lines) }) }
         if (tab != 1) put("tab", tab)
-    }
+        gpuOk?.let { put("gpuOk", it) }
+    }.also(::elsewhere)
     override suspend fun type(job: String, text: String) { ask("type", JsonObject.serializer()) { put("job", job); put("text", text) } }
-    override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = ask("poll", ShellOutput.serializer()) { put("job", job); put("at", at); put("wait", wait); mark?.let { put("mark", it) } }
-    override suspend fun stop(job: String) = ask("stop", ShellOutput.serializer()) { put("job", job) }
+    override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = ask("poll", ShellOutput.serializer()) { put("job", job); put("at", at); put("wait", wait); mark?.let { put("mark", it) } }.also(::elsewhere)
+    override suspend fun stop(job: String) = ask("stop", ShellOutput.serializer()) { put("job", job) }.also(::elsewhere)
     override suspend fun jobs() = ask("jobs", TerminalNow.serializer())
     override suspend fun complete(line: String, tab: Int) = ask("complete", Completion.serializer()) { put("line", line); if (tab != 1) put("tab", tab) }
     override suspend fun clear(tab: Int, close: Boolean) { ask("clear", JsonObject.serializer()) { put("tab", tab); put("close", close) } }
@@ -136,6 +137,8 @@ class CloudMachine(private val note: String, private val post: suspend (JsonObje
     override suspend fun mark(label: String) = ask("mark", Marked.serializer()) { put("label", label) }.mark
     override suspend fun undo(mark: String, only: List<String>) { ask("undo", JsonObject.serializer()) { put("mark", mark); put("only", kotlinx.serialization.json.JsonArray(only.map(::JsonPrimitive))) } }
     override fun cellRan() { fresh = true }
+    /** What another machine of theirs wrote (its jobs are named 3@gpu) is read again too. */
+    private fun elsewhere(r: ShellOutput) { if (r.done != null && "@" in r.job) fresh = true }
 
     @Serializable private data class Marked(val mark: String)
     private companion object { val json = Json { ignoreUnknownKeys = true } }
