@@ -86,6 +86,32 @@ class PhoneMachineTest {
         assertEquals("/work\n\n", sh("pwd; echo \"\$NAME\"", machine("other")).text) // another note's own
     }
 
+    @Test fun thePhoneAnswersFromItsOwnLinux() {
+        val asked = mutableListOf<String>()
+        val sd = File(tmp, "sdcard").apply { mkdirs(); File(this, "a.txt").writeText("on the phone\n") }
+        val p = PhoneMachine(box, File(tmp, "notes/bridge"), scope, { emptyList() }, phone = { args, byUser, file ->
+            asked += "$byUser ${args.joinToString("|")}"
+            when (args.first()) {
+                "read" -> PhoneSaid(file(args[1]).readText())
+                "no" -> throw app.pervestiga.core.FriendlyException("Not that.")
+                else -> PhoneSaid("done")
+            }
+        }, more = { mapOf("/sdcard" to sd) })
+        val o = sh("printf 'two\\nlines' | phone say - \"it's 5\"; echo hi > here.txt; phone read here.txt; phone read /sdcard/a.txt; cat /sdcard/a.txt; xdg-open https://example.com; phone no; echo \$?; env -u PV_PHONE phone x", p)
+        assertEquals("done\nhi\non the phone\non the phone\ndone\nNot that.\n1\nphone works in the terminal you type in yourself.\n", o.text)
+        assertEquals(listOf("false say|two\nlines|it's 5", "false read|here.txt", "false read|/sdcard/a.txt", "false open|https://example.com", "false no"), asked)
+    }
+
+    @Test fun whatIsTypedReachesTheProgram() = runBlocking {
+        val first = m.run("read -p 'name? ' n; echo \"hello \$n\"", 1.0, tty = app.pervestiga.core.Tty(80, 24))
+        assertNull(first.done)
+        m.type(first.job, "Ada\r")
+        var o = m.poll(first.job, 0, 10.0)
+        while (o.done == null) o = m.poll(first.job, 0, 10.0)
+        assertTrue(o.text, "hello Ada" in o.text)
+        assertTrue(runCatching { m.type(m.run("sleep 3", 0.1).job, "x") }.isFailure)
+    }
+
     @Test fun itStartsInTheOneFolderConnected() {
         only = "Thesis"
         File(thesis, "a.txt").writeText("mine\n")
@@ -170,7 +196,7 @@ class PhoneMachineTest {
         // PRoot itself: nothing it ran is left behind, and the next command works.
         val a = m.run("echo on; sleep 61", 2.0)
         fun of(what: String) = ProcessBuilder("pgrep", "-f", what).start().inputStream.bufferedReader().readLines().map(String::toInt)
-        val proot = of("^${System.getProperty("linux.proot")}.*sleep 61").first()
+        val proot = of("^${System.getProperty("linux.proot")}.*${tmp.path}").first()
         ProcessBuilder("kill", "-9", "$proot").start().waitFor()
         var r = m.poll(a.job, a.at, 10.0)
         while (r.done == null) r = m.poll(a.job, r.at, 5.0)
@@ -188,9 +214,9 @@ class PhoneMachineTest {
         val no = runCatching { m.edit("src/a.py", "nope", "") }.exceptionOrNull()
         assertTrue(no is FriendlyException && "isn’t in" in no.message!!)
         // Links are followed as in the machine, never out of it.
-        sh("ln -s /etc/alpine-release rel; ln -s ../../../../../../../../etc/passwd up")
-        assertTrue(m.read("rel").text.startsWith("1\t3."))
-        assertTrue("root:x:0:0" in m.read("up").text && "alpine" !in m.read("up").path)
+        sh("ln -s /etc/debian_version rel; ln -s ../../../../../../../../etc/passwd up")
+        assertTrue(m.read("rel").text.startsWith("1\t13."))
+        assertTrue("root:x:0:0" in m.read("up").text && "debian" !in m.read("up").path)
         assertEquals(File(box.root, "etc/passwd").readText().lines().first(), m.read("up").text.lines().first().substringAfter('\t'))
     }
 

@@ -1,5 +1,6 @@
 package app.pervestiga.engine
 
+import app.pervestiga.core.Tty
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -16,9 +17,10 @@ import java.util.concurrent.TimeUnit
 data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, val elapsedMs: Long, /** The variables it exported, for the next command ([LinuxBox.run]'s kept). */ val kept: String = "")
 
 /**
- * A Linux machine inside the app, without root: Alpine's files in a folder of the app's own, run by
- * PRoot, which answers every path a program asks for from that folder. The workspace is /work in it;
- * the rest of the phone, and of the app, isn't there.
+ * A Linux machine inside the app, without root: Debian with Python and pip, the same system the cloud
+ * machine starts from, in a folder of the app's own, run by PRoot, which answers every path a program
+ * asks for from that folder. The workspace is /work in it; the rest of the phone, and of the app, isn't there.
+ * Other everyday programs install themselves the first time they are asked for (resources/linux/get).
  *
  * Android lets an app run programs only from its native library folder. PRoot and its loader are there
  * (scripts/fetch-linux.sh), and the loader maps the Linux programs in, so they never need to be
@@ -32,7 +34,7 @@ class LinuxBox(
     /** PRoot's own settings: where its loader and libraries are (Android); empty for the build machine's PRoot. */
     private val prootEnv: Map<String, String>,
     private val prootArgs: List<String>,
-    /** Alpine's minirootfs, .tar.gz. */
+    /** The system's files, .tar.gz (scripts/linux-image.py). */
     private val image: File,
     /** The machine's own folder: its files (root/), PRoot's temporary ones (tmp/). */
     private val home: File,
@@ -59,8 +61,23 @@ class LinuxBox(
         val fresh = File(home, "root.new")
         fresh.deleteRecursivelyNoFollow()
         image.inputStream().use { untar(it, fresh) }
-        File(fresh, "etc/profile.d/pervestiga.sh").writeText("export PS1='\\w \$ '\nexport PIP_BREAK_SYSTEM_PACKAGES=1\n")
         File(fresh, "work").mkdirs()
+        // Debian's installer, as this machine can run it: no user of its own to drop to, nothing it doesn't need.
+        File(fresh, "etc/apt/apt.conf.d/99pervestiga").writeText("APT::Sandbox::User \"root\";\nAPT::Install-Recommends \"false\";\nAcquire::Languages \"none\";\nDpkg::Use-Pty \"0\";\nAPT::Get::Assume-Yes \"true\";\n")
+        val tools = File(fresh, "usr/local/lib/pervestiga").apply { mkdirs() }
+        for (name in listOf("get", "phone")) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
+        val bin = File(tools, "bin").apply { mkdirs() }
+        fun link(name: String, to: String) = java.nio.file.Files.createSymbolicLink(File(bin, name).toPath(), File(to).toPath())
+        for (name in Regex("NAMES=\"([^\"]+)\"").find(part("get"))!!.groupValues[1].split(' ').distinct()) link(name, "../get")
+        for (name in listOf("phone", "open", "xdg-open", "sensible-browser", "www-browser")) link(name, "../phone")
+        File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
+        // What the user keeps in their home there (sign-ins, settings, keys) outlives a new system; what was built for the old one doesn't.
+        val before = File(root, "root")
+        if (before.isDirectory) for (f in before.listFiles().orEmpty()) if (f.name !in setOf(".cache", ".local", ".npm", ".cargo", ".rustup")) {
+            val to = File(fresh, "root/${f.name}")
+            to.deleteRecursivelyNoFollow()
+            f.renameTo(to)
+        }
         root.deleteRecursivelyNoFollow()
         check(fresh.renameTo(root)) { "Couldn't set up Linux on this phone" }
         made.writeText(version)
@@ -77,7 +94,8 @@ class LinuxBox(
      * Runs [command] in [workspace] (seen as /work), from [cwd]. Output, stdout and stderr together as
      * a terminal shows them, comes as it's written. Cancelling, or the time limit, stops the
      * command and everything it started. [kept]: what an earlier command left exported ([CommandEnd.kept]).
-     * [folders]: more of the app's folders, each seen at its place in the machine. [input] is what it reads (the terminal's typed lines); null: nothing.
+     * [folders]: more folders, each seen at its place in the machine. [input] is what it reads (the terminal's typed keys); null: nothing.
+     * [tty]: it runs in a terminal of this many columns and lines, so programs talk to a person: they ask, colour and redraw.
      */
     suspend fun run(
         command: String,
@@ -88,6 +106,7 @@ class LinuxBox(
         kept: String = "",
         folders: Map<String, File> = emptyMap(),
         input: kotlinx.coroutines.channels.ReceiveChannel<String>? = null,
+        tty: Tty? = null,
         onOutput: (String) -> Unit,
     ): CommandEnd = withContext(Dispatchers.IO) {
         prepare()
@@ -97,7 +116,10 @@ class LinuxBox(
         git()?.let { setting("etc/gitconfig", it) }
         val tmp = File(home, "tmp").apply { mkdirs() }
         val after = File(tmp, "run-" + java.util.UUID.randomUUID()).apply { mkdirs() }
-        File(after, "shell").writeText(SHELL.trimIndent())
+        File(after, "shell").writeText(part("shell"))
+        File(after, "at").writeText(cwd)
+        File(after, "command").writeText(command)
+        if (tty != null) File(after, "size").writeText("cols ${tty.columns} rows ${tty.lines}")
         File(root, AFTER).mkdirs() // PRoot would make it itself, as a folder nobody can open
         if (kept.isNotEmpty()) File(after, "env").writeText(kept)
         val started = System.nanoTime()
@@ -106,9 +128,9 @@ class LinuxBox(
         val p = ProcessBuilder(
             listOf(proot.path) + prootArgs + listOf(
                 "-0", "-r", root.path,
-                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK") + folders.flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-b", "${after.path}:$AFTER", "-w", "/",
+                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK") + (folders + standIns()).flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-b", "${after.path}:$AFTER", "-w", "/",
                 "/usr/bin/env", "-i",
-            ) + (BASE_ENV + env).map { (k, v) -> "$k=$v" } + listOf("/bin/sh", "-c", WRAPPER, "pv", cwd, command),
+            ) + (BASE_ENV + env).map { (k, v) -> "$k=$v" } + if (tty != null) listOf("/usr/bin/script", "-qefc", "exec /bin/bash $AFTER/shell", "/dev/null") else listOf("/bin/bash", "$AFTER/shell"),
         ).redirectErrorStream(true).apply {
             environment().clear()
             environment()["PROOT_TMP_DIR"] = tmp.path
@@ -118,6 +140,11 @@ class LinuxBox(
             coroutineScope {
                 val ended = CompletableDeferred<Unit>()
                 val reader = async { p.inputStream.use { read(it) { text -> if (!stopping.get()) onOutput(text) } }; ended.complete(Unit) }
+                // Android ended PRoot itself: what it was running is left with nobody to answer for its files, and would hold the output open.
+                val watcher = async {
+                    while (p.isAlive) delay(250)
+                    if (p.exitValue() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
+                }
                 val writer = async {
                     runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) { w.write(line); w.flush() } } }
                 }
@@ -132,6 +159,7 @@ class LinuxBox(
                 if (!inTime) { stopping.set(true); stop(p) }
                 writer.cancel()
                 reader.await()
+                watcher.cancel()
                 p.waitFor(5, TimeUnit.SECONDS)
                 fun left(name: String) = runCatching { File(after, name).readText().trimEnd('\n') }.getOrDefault("")
                 val now = left("cwd").ifEmpty { cwd }
@@ -140,10 +168,25 @@ class LinuxBox(
         } finally {
             stopping.set(true)
             withContext(NonCancellable) { stop(p) }
-            // Android ended PRoot itself: what it was running is left with nobody to answer for its files.
             if (runCatching { p.exitValue() }.getOrNull() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
             after.deleteRecursivelyNoFollow()
         }
+    }
+
+    /** What Linux programs expect and Android keeps from an app: memory shared between programs, and a few files about the machine. */
+    private fun standIns(): Map<String, File> {
+        val made = File(home, "stand-ins").apply { mkdirs() }
+        val out = linkedMapOf("/dev/shm" to File(made, "shm").apply { mkdirs() })
+        val cpus = Runtime.getRuntime().availableProcessors()
+        val up = System.nanoTime() / 1_000_000_000
+        for ((name, text) in mapOf(
+            "loadavg" to "0.10 0.10 0.10 1/200 1000\n",
+            "uptime" to "$up.00 $up.00\n",
+            "version" to "Linux version 6.1.0 (pervestiga) #1 SMP\n",
+            "stat" to "cpu  100 0 100 1000 0 0 0 0 0 0\n" + (0 until cpus).joinToString("") { "cpu$it 100 0 100 1000 0 0 0 0 0 0\n" } + "intr 0\nctxt 0\nbtime 1700000000\nprocesses 1000\nprocs_running 1\nprocs_blocked 0\n",
+            "vmstat" to "nr_free_pages 100000\n",
+        )) if (!runCatching { File("/proc/$name").inputStream().use { it.read() } >= 0 }.getOrDefault(false)) out["/proc/$name"] = File(made, name).apply { if (!isFile || name == "uptime") writeText(text) }
+        return out
     }
 
     /**
@@ -195,22 +238,15 @@ class LinuxBox(
         private const val SIGABRT = 6
         private const val SIGKILL = 9
         /** Raise when what [prepare] writes changes, so phones set the machine up again. */
-        private const val LAYOUT = 1
+        private const val LAYOUT = 2
         private val BASE_ENV = linkedMapOf(
-            "HOME" to "/root", "USER" to "root", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "HOME" to "/root", "USER" to "root", "SHELL" to "/bin/bash", "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin:$TOOLS",
             "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat",
+            "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "xdg-open",
         )
-        // $1 the folder, $2 the command. Bash when it's installed. The folder it ends in and the variables it
-        // exported are kept for the next command, as in one shell.
-        private const val SHELL = """
-            . /etc/profile >/dev/null 2>&1
-            [ -f $AFTER/env ] && . $AFTER/env
-            cd "${'$'}1" 2>/dev/null || cd $WORK
-            trap 'pwd > $AFTER/cwd; export -p | grep -vE "^(declare -x|export) (PWD|OLDPWD|SHLVL|_)(=|${'$'})" > $AFTER/env.new' EXIT
-            shift
-            eval "${'$'}1"
-        """
-        private const val WRAPPER = "[ -x /bin/bash ] && s=/bin/bash || s=/bin/sh; exec ${'$'}{s} $AFTER/shell \"${'$'}1\" \"${'$'}2\""
+        /** The self-installing commands, after everything else on PATH. */
+        private const val TOOLS = "/usr/local/lib/pervestiga/bin"
+        private fun part(name: String) = LinuxBox::class.java.getResourceAsStream("/linux/$name")!!.use { it.reader().readText() }
 
         /** Android's: the programs in the app's native library folder. */
         fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, git: () -> String? = { null }) = LinuxBox(
@@ -220,9 +256,9 @@ class LinuxBox(
                 put("PROOT_LOADER", File(libDir, "libproot-loader.so").path)
                 File(libDir, "libproot-loader32.so").takeIf { it.isFile }?.let { put("PROOT_LOADER_32", it.path) }
             },
-            // Android doesn't let an app make hard links (git and apk do): made as links instead.
+            // Android doesn't let an app make hard links (git and dpkg do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),
-            image = File(libDir, "libalpine.so"), home = home, signal = signal, names = names, git = git,
+            image = File(libDir, "liblinux.so"), home = home, signal = signal, names = names, git = git,
         )
     }
 }

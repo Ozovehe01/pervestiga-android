@@ -1,0 +1,19 @@
+#!/bin/bash
+# The phone itself, from its own Linux: asks the app (engine/PhoneBridge.kt), which answers on this run's own port.
+name=${0##*/}
+case "$name" in xdg-open|open|sensible-browser|www-browser) set -- open "$@" ;; esac
+if [ -z "${PV_PHONE:-}" ]; then
+  if [ "${1:-}" = open ]; then echo "Open this on the phone: ${*:2}"; exit 0; fi
+  echo "phone works in the terminal you type in yourself." >&2; exit 1
+fi
+exec 3<>"/dev/tcp/127.0.0.1/${PV_PHONE%%:*}" 2>/dev/null || { echo "The phone didn't answer." >&2; exit 1; }
+text=""
+# "-" stands for what is piped in.
+for a in "$@"; do if [ "$a" = - ]; then text=$(cat); break; fi; done
+{
+  printf '%s\n%s\n' "${PV_PHONE#*:}" "$#"
+  for a in "$PWD" "$@"; do if [ "$a" = - ]; then a=$text; fi; printf %s "$a" | base64 -w0; echo; done
+} >&3
+read -r code <&3
+cat <&3
+exit "${code:-1}"

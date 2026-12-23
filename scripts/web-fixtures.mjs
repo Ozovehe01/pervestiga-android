@@ -366,6 +366,8 @@ write("agent.json", {
 });
 // The standard library's module names, so the phone tells them from libraries only the server has.
 copyFileSync(join(web, "src/lib/run/python-stdlib.json"), resolve(import.meta.dirname, "../core/src/main/resources/python-stdlib.json"));
+// The commands that install themselves, the same in the phone's Linux as on the cloud machine.
+copyFileSync(join(web, "src/lib/server/pv_get.sh"), resolve(import.meta.dirname, "../engine/src/main/resources/linux/get"));
 // The phone runs the same capture module as the browser and the server.
 copyFileSync(join(web, "public/workers/pv_capture.py"), resolve(import.meta.dirname, "../app/src/main/python/pv_capture.py"));
 console.log(`web fixtures written to ${out}`);

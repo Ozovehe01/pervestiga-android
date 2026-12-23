@@ -97,7 +97,7 @@ fun saveScript(folder: String, repo: String, message: String, install: Boolean =
     )).joinToString("\n")
 
 private const val D = "$"
-private const val INSTALL = "command -v git >/dev/null || apk add --no-progress git || exit 1"
+private const val INSTALL = "git --version >/dev/null || exit 1"
 
 // Said first in a command of these, so the terminal can show what it does and not how.
 private val NAMED = Regex("^# (Save to GitHub|Open from GitHub): ([\\w.-]+/[\\w.-]+)\\n")

@@ -15,6 +15,7 @@ import app.pervestiga.core.PhoneShell
 import app.pervestiga.core.ShellOutput
 import app.pervestiga.core.TerminalJob
 import app.pervestiga.core.TerminalNow
+import app.pervestiga.core.Tty
 import app.pervestiga.core.Workspace
 import app.pervestiga.core.leftOut
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,13 +65,19 @@ class PhoneMachine(
     private val folders: suspend (onChange: (PhoneChange) -> Unit) -> List<PhoneHome>,
     /** Held while a command runs, so the phone doesn't stop the app under it. */
     private val awake: (Boolean) -> Unit = {},
+    /** What the `phone` command does here ([PhoneBridge]); null when it does nothing. */
+    private val phone: PhoneCommands? = null,
+    /** More of the phone, seen at its place in the machine (/sdcard, once the user has allowed it). */
+    private val more: () -> Map<String, File> = { emptyMap() },
 ) : PhoneShell {
     @Serializable
     private data class Shell(val cwd: String = LinuxBox.WORK, val env: String = "")
     @Serializable
     private data class Past(val jobs: List<TerminalJob> = emptyList())
 
-    private class Task(val id: String, val command: String, val out: File) {
+    private class Task(val id: String, val command: String, val out: File, val tty: Tty?) {
+        /** What is typed to it; a command without a terminal reads nothing. */
+        val keys = if (tty == null) null else Channel<String>(Channel.UNLIMITED)
         @Volatile var end: JobEnd? = null
         @Volatile var stopped = false
         @Volatile var why = ""
@@ -102,13 +110,19 @@ class PhoneMachine(
 
     // ------------------------------------------------------------------ jobs
 
-    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?): ShellOutput {
+    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?): ShellOutput {
         if (command.isBlank()) throw FriendlyException("Give a command to run.")
         if (!box.available) throw FriendlyException("This phone can’t run Linux programs.")
-        val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n")).also { it.out.createNewFile(); tasks[n] = it } }
+        val t = synchronized(tasks) { val n = ++last; Task("p$n", command, File(jobsDir, "$n"), tty).also { it.out.createNewFile(); tasks[n] = it } }
         forget()
         t.work = scope.launch(Dispatchers.IO) { carryOut(t, limit?.coerceIn(1, MachineLimits.COMMAND_MAX_S)) }
         return poll(t.id, 0, wait, mark)
+    }
+
+    override suspend fun type(job: String, text: String) {
+        val t = task(job)
+        if (t.end != null) return
+        (t.keys ?: throw FriendlyException("That command isn’t waiting for typing.")).trySend(text)
     }
 
     private fun Task.say(text: String) {
@@ -131,16 +145,21 @@ class PhoneMachine(
             settle()
             val at = shell
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
+            // Someone at the terminal decides how long their own command goes on.
+            val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
+            val bridge = phone?.let { PhoneBridge(it, asked = t.tty != null) { p -> place(whole(p), here) } }
             try {
                 val end = box.run(
-                    t.command, work.files, at.cwd, (limit ?: MachineLimits.COMMAND_S) * 1000L, ENV, at.env,
-                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files }, onOutput = { t.say(it) },
+                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty(), at.env,
+                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more(), input = t.keys, tty = t.tty, onOutput = { t.say(it) },
                 )
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
                 if (exit == LinuxBox.KILLED) t.say(ENDED_BY_PHONE)
                 keep(Shell(end.cwd, end.kept))
             } finally {
+                bridge?.close()
+                t.keys?.close()
                 // Also when it was stopped: what it had finished writing is the user's.
                 withContext(NonCancellable) { sync.withLock { saveOut(t, here) } }
             }
@@ -271,6 +290,7 @@ class PhoneMachine(
     private fun place(path: String, homes: List<PhoneHome>): File {
         fun host(p: String): File {
             homes.firstOrNull { p == "${LinuxBox.WORK}/${it.name}" || p.startsWith("${LinuxBox.WORK}/${it.name}/") }?.let { return File(it.workspace.files, p.removePrefix("${LinuxBox.WORK}/${it.name}")) }
+            more().entries.firstOrNull { (at, _) -> p == at || p.startsWith("$at/") }?.let { (at, f) -> return File(f, p.removePrefix(at)) }
             return if (p == LinuxBox.WORK || p.startsWith("${LinuxBox.WORK}/")) File(work.files, p.removePrefix(LinuxBox.WORK)) else File(box.root, p)
         }
         var at = ""

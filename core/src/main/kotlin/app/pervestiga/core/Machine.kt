@@ -24,6 +24,9 @@ object MachineLimits {
     const val COMMAND_MAX_S = 4 * 3600
 }
 
+/** The size of the terminal a command runs in. */
+data class Tty(val columns: Int, val lines: Int)
+
 /** How a command ended. [why]: "" by itself, "stopped", "limit" (out of time), "output" (it printed too much), or words. */
 @Serializable
 data class JobEnd(val exit: Int? = null, val why: String = "", val seconds: Double = 0.0)
@@ -62,8 +65,10 @@ data class MachineEdited(val path: String, val count: Int, val line: Int, val be
 
 /** The machine, for one note. Every question throws with words for whoever asked when it can't be done. */
 interface Machine {
-    /** Starts a command; its first output within [wait] seconds. [limit]: its own time limit in seconds. [mark]: say what changed since. */
-    suspend fun run(command: String, wait: Double, limit: Int? = null, mark: String? = null): ShellOutput
+    /** Starts a command; its first output within [wait] seconds. [limit]: its own time limit in seconds. [mark]: say what changed since. [tty]: in a terminal, for a person to type in ([type]). */
+    suspend fun run(command: String, wait: Double, limit: Int? = null, mark: String? = null, tty: Tty? = null): ShellOutput
+    /** Keys typed to a command that runs in a terminal, as a keyboard sends them (Enter is \r, Ctrl+C is \u0003). */
+    suspend fun type(job: String, text: String)
     /** More of a job's output, from [at]. */
     suspend fun poll(job: String, at: Long, wait: Double, mark: String? = null): ShellOutput
     suspend fun stop(job: String): ShellOutput
@@ -94,7 +99,11 @@ class CloudMachine(private val note: String, private val post: suspend (JsonObje
         }
     }
 
-    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?) = ask("run", ShellOutput.serializer()) { put("command", command); put("wait", wait); limit?.let { put("limit", it) }; mark?.let { put("mark", it) } }
+    override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?) = ask("run", ShellOutput.serializer()) {
+        put("command", command); put("wait", wait); limit?.let { put("limit", it) }; mark?.let { put("mark", it) }
+        tty?.let { put("tty", buildJsonObject { put("columns", it.columns); put("lines", it.lines) }) }
+    }
+    override suspend fun type(job: String, text: String) { ask("type", JsonObject.serializer()) { put("job", job); put("text", text) } }
     override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = ask("poll", ShellOutput.serializer()) { put("job", job); put("at", at); put("wait", wait); mark?.let { put("mark", it) } }
     override suspend fun stop(job: String) = ask("stop", ShellOutput.serializer()) { put("job", job) }
     override suspend fun jobs() = ask("jobs", TerminalNow.serializer())

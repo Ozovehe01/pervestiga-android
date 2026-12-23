@@ -15,10 +15,12 @@ dependencies {
 }
 
 tasks.test {
+    maxParallelForks = 3 // the Linux tests wait more than they work
+    environment("LC_ALL", "C.UTF-8") // file names are UTF-8 on Android, whatever this machine says
     // The Ruff tests run the real binary when scripts/fetch-ruff.sh has put one for this machine here.
     systemProperty("ruff.bin", rootProject.file("build/ruff-host/ruff").absolutePath)
     // The workspace's Linux, with this machine's PRoot, when scripts/fetch-linux.sh has put its files here.
-    systemProperty("linux.image", rootProject.file("app/src/main/jniLibs/${if (System.getProperty("os.arch") == "aarch64") "arm64-v8a" else "x86_64"}/libalpine.so").absolutePath)
+    systemProperty("linux.image", rootProject.file("app/src/main/jniLibs/${if (System.getProperty("os.arch") == "aarch64") "arm64-v8a" else "x86_64"}/liblinux.so").absolutePath)
     systemProperty("linux.proot", rootProject.file("build/linux-host/proot").absolutePath)
     testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

@@ -114,17 +114,17 @@ class GitGateTest {
         assertFalse(gate.base == GitGate({ null }).base)
     }
 
-    /** The same in the phone's own Alpine, whose git and tools are smaller ones. Needs the network, for git itself. */
-    @Test fun worksInAlpine() {
+    /** The same in the phone's own Linux, where git installs itself the first time. Needs the network, for git itself. */
+    @Test fun worksInThePhonesLinux() {
         val image = File(System.getProperty("linux.image")); val proot = File(System.getProperty("linux.proot"))
         assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
         hub()
         val box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { gitConfig(gate.base, GitUser("Ada", 7)) })
-        fun sh(command: String): Pair<String, CommandEnd> = runBlocking { val o = StringBuilder(); val e = box.run(command, work, timeoutMs = 120_000, env = mapOf("PV_WORKDIR" to "/work", "no_proxy" to "*")) { o.append(it) }; o.toString() to e }
+        fun sh(command: String): Pair<String, CommandEnd> = runBlocking { val o = StringBuilder(); val e = box.run(command, work, timeoutMs = 120_000, env = mapOf("PV_WORKDIR" to "/work", "no_proxy" to "*") + listOf("http_proxy", "https_proxy").mapNotNull { k -> System.getenv(k.uppercase())?.let { k to it } }) { o.append(it) }; o.toString() to e }
         box.prepare()
         // A build machine behind a proxy: what it trusts, the box trusts.
         File("/etc/ssl/certs/ca-certificates.crt").takeIf { it.isFile }?.copyTo(File(box.root, "etc/ssl/certs/ca-certificates.crt"), overwrite = true)
-        sh("command -v git >/dev/null || apk add --no-progress git").let { (out, e) -> assumeTrue("no network for apk: $out", e.exit == 0) }
+        sh("git --version").let { (out, e) -> assumeTrue("no network for git: $out", e.exit == 0) }
         File(work, "it's (1).txt").writeText("one\n")
         sh(saveScript("", "ada/notes", "It's saved", install = true)).let { (out, e) -> assertEquals(out, 0, e.exit); assertTrue(out, out.trimEnd().endsWith("Saved to github.com/ada/notes")) }
         assertEquals("one\n", there("\"it's (1).txt\""))

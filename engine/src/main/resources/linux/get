@@ -1,0 +1,101 @@
+#!/bin/bash
+# A command that isn't installed yet, installing itself the first time it is asked for: every name below
+# is a link to this file, in a folder at the very end of PATH, so the real program always comes first.
+# The phone's Linux and the cloud machine both use it (both are Debian). `pv_get.sh --setup <folder>` makes the links.
+set -u
+of() { # command -> how it is had: Debian's packages, or pip: / npm: / link:<another name of a program>
+  case "$1" in
+    git) echo git ;;
+    gh) echo gh ;;
+    node|npm|npx) echo "nodejs npm" ;;
+    yarn|pnpm|tsc|ts-node|vercel) case "$1" in tsc) echo npm:typescript ;; *) echo "npm:$1" ;; esac ;;
+    gcc|g++|cc|c++|make|cpp|ld|as|ar) echo build-essential ;;
+    gfortran|clang|cmake|gdb|valgrind|autoconf|automake|bison|flex|ninja|pkg-config) case "$1" in ninja) echo ninja-build ;; *) echo "$1" ;; esac ;;
+    curl|wget|jq|less|tree|file|rsync|zip|unzip|tmux|screen|htop|nano|bc|lsof|strace|ffmpeg|pandoc|graphviz|parallel|entr|fzf|ncdu|figlet|cowsay) echo "$1" ;;
+    dot) echo graphviz ;;
+    vim|vi) echo vim ;;
+    nvim) echo neovim ;;
+    emacs) echo emacs-nox ;;
+    rg) echo ripgrep ;;
+    fd) echo link:fdfind:fd-find ;;
+    bat) echo link:batcat:bat ;;
+    ssh|scp|sftp|ssh-keygen|ssh-agent|ssh-add) echo openssh-client ;;
+    ps|top|free|pkill|pgrep|watch|uptime) echo procps ;;
+    killall|pstree) echo psmisc ;;
+    ping) echo iputils-ping ;;
+    ip|ss) echo iproute2 ;;
+    ifconfig|netstat) echo net-tools ;;
+    dig|nslookup|host) echo bind9-dnsutils ;;
+    nc) echo netcat-openbsd ;;
+    sqlite3|redis-cli|psql) case "$1" in sqlite3) echo sqlite3 ;; psql) echo postgresql-client ;; *) echo redis-tools ;; esac ;;
+    java|javac|jar) echo default-jdk-headless ;;
+    mvn) echo maven ;;
+    gradle) echo gradle ;;
+    go|gofmt) echo golang-go ;;
+    rustc|cargo) echo "rustc cargo" ;;
+    ruby|irb|gem) echo ruby-full ;;
+    php) echo php-cli ;;
+    lua) echo lua5.4 ;;
+    R|Rscript) echo r-base-core ;;
+    julia) echo julia ;;
+    octave) echo octave ;;
+    pdftotext|pdftoppm|pdfinfo) echo poppler-utils ;;
+    convert|magick|identify) echo imagemagick ;;
+    tesseract) echo tesseract-ocr ;;
+    pdflatex|xelatex|latexmk) echo "texlive-latex-recommended texlive-latex-extra texlive-xetex latexmk" ;;
+    gpg) echo gnupg ;;
+    xz) echo xz-utils ;;
+    7z) echo 7zip ;;
+    patch|diffstat|dos2unix|gettext|expect|bzip2|zstd|time) echo "$1" ;;
+    add-apt-repository|locale-gen|crontab) case "$1" in locale-gen) echo locales ;; crontab) echo cron ;; *) echo software-properties-common ;; esac ;;
+    uv|uvx) echo pip:uv ;;
+    pipx|poetry|ruff|black|mypy|pytest|jupyter|ipython|modal|httpie|streamlit|gradio|tensorboard|virtualenv) case "$1" in jupyter) echo pip:jupyterlab ;; *) echo "pip:$1" ;; esac ;;
+    http) echo pip:httpie ;;
+    hf|huggingface-cli) echo pip:huggingface_hub ;;
+    aider) echo pip:aider-chat ;;
+    aws) echo pip:awscli ;;
+    *) return 1 ;;
+  esac
+}
+NAMES="git gh node npm npx yarn pnpm tsc ts-node vercel gcc g++ cc c++ make cpp ld as ar gfortran clang cmake gdb valgrind autoconf automake bison flex ninja pkg-config curl wget jq less tree file rsync zip unzip tmux screen htop nano bc lsof strace ffmpeg pandoc dot parallel entr fzf ncdu figlet cowsay vim vi nvim emacs rg fd bat ssh scp sftp ssh-keygen ssh-agent ssh-add ps top free pkill pgrep watch uptime killall pstree ping ip ss ifconfig netstat dig nslookup host nc sqlite3 redis-cli psql java javac jar mvn gradle go gofmt rustc cargo ruby irb gem php lua R Rscript julia octave pdftotext pdftoppm pdfinfo convert magick identify tesseract pdflatex xelatex latexmk gpg xz 7z patch diffstat dos2unix gettext expect bzip2 zstd time add-apt-repository locale-gen crontab uv uvx pipx poetry ruff black mypy pytest jupyter ipython modal streamlit gradio tensorboard virtualenv http hf huggingface-cli aider aws"
+
+me=$(readlink -f "$0")
+if [ "${1:-}" = --setup ]; then
+  mkdir -p "$2"
+  for n in $NAMES; do ln -sf "$me" "$2/$n"; done
+  exit 0
+fi
+
+name=${0##*/}
+here=$(cd "$(dirname "$0")" && pwd)
+# Everything on PATH but this folder: where the real one is, once it is there.
+rest=""
+IFS=: read -ra dirs <<< "$PATH"
+for d in "${dirs[@]}"; do [ "$d" = "$here" ] || rest="${rest:+$rest:}$d"; done
+real() { PATH=$rest type -P "$1" 2>/dev/null; }
+
+how=$(of "$name") || { echo "$name: command not found" >&2; exit 127; }
+log=$(mktemp)
+fail() { grep -v '^$' "$log" | tail -n 8 >&2; echo "$name could not be installed: see above." >&2; rm -f "$log"; exit 127; }
+apt() {
+  # What Debian has now: asked again when it is a week old, or was never asked.
+  if [ -z "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -7 2>/dev/null | head -n 1)" ]; then apt-get update -qq >"$log" 2>&1 || return 1; fi
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >"$log" 2>&1
+}
+# Two at once wait for each other.
+exec 9>/tmp/.pv-get.lock; flock 9 2>/dev/null
+if [ -z "$(real "$name")" ]; then
+  echo "Installing $name, once…" >&2
+  case "$how" in
+    pip:*) python3 -m pip install -q "${how#pip:}" >"$log" 2>&1 || fail ;;
+    npm:*) [ -n "$(real npm)" ] || apt nodejs npm || fail; PATH=$rest npm install -g "${how#npm:}" >"$log" 2>&1 || fail ;;
+    link:*) IFS=: read -r _ to package <<< "$how"; apt "$package" || fail; ln -sf "$(real "$to")" "/usr/local/bin/$name" ;;
+    *) apt $how || fail ;;
+  esac
+fi
+rm -f "$log"
+exec 9>&-
+hash -r
+to=$(real "$name")
+[ -n "$to" ] || { echo "$name: command not found" >&2; exit 127; }
+exec "$to" "$@"

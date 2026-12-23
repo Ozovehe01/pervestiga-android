@@ -1,0 +1,20 @@
+# One command, as if in one lasting shell: what the last one left (its folder, variables, functions and aliases) is there first.
+shopt -s expand_aliases
+[ -f /run/pv/env ] && . /run/pv/env 2>/dev/null
+# The user's own settings, read again when they change them (an installer that adds itself there, say).
+pv_rc=$(stat -c %Y ~/.bashrc 2>/dev/null)
+if [ -n "$pv_rc" ] && [ "${PERVESTIGA_RC:-}" != "$pv_rc" ]; then PERVESTIGA_RC=$pv_rc; . ~/.bashrc >/dev/null 2>&1; fi
+cd "$(cat /run/pv/at)" 2>/dev/null || cd /work
+[ -f /run/pv/size ] && stty $(cat /run/pv/size) 2>/dev/null
+command_not_found_handle() { echo "$1: command not found. To look for it: apt search $1" >&2; return 127; }
+pv_keep() {
+  pwd > /run/pv/cwd
+  for pv_v in $(compgen -v); do
+    case $pv_v in BASH*|COMP_*|DIRSTACK|EPOCH*|EUID|UID|PPID|FUNCNAME|GROUPS|HOSTTYPE|MACHTYPE|OSTYPE|LINENO|OPTERR|OPTIND|PIPESTATUS|PWD|RANDOM|SRANDOM|SECONDS|SHELLOPTS|SHLVL|COLUMNS|LINES|_|PV_*|pv_*) ;;
+    *) [[ ${!pv_v@a} == *r* ]] || declare -p "$pv_v" ;; esac
+  done
+  declare -f
+  alias -p
+}
+trap 'pv_keep > /run/pv/env.new 2>/dev/null' EXIT
+eval "$(cat /run/pv/command)"

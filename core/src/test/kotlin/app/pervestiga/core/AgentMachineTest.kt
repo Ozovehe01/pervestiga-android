@@ -23,8 +23,9 @@ class AgentMachineTest {
         val asked = mutableListOf<String>()
         var out = ShellOutput("1", "hello\n", 6, JobEnd(0, "", 1.2), "/work", emptyList(), listOf(MachineFileChange("a.txt", "added")))
         var more = out
-        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?) = out.also { asked += "run $command $limit $mark" }
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?) = out.also { asked += "run $command $limit $mark" }
         override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = more.also { asked += "poll $job $at" }
+        override suspend fun type(job: String, text: String) { asked += "type $job $text" }
         override suspend fun stop(job: String) = more.also { asked += "stop $job" }
         override suspend fun jobs() = TerminalNow()
         override suspend fun read(path: String, line: Int?) = MachineText("1\tx", 1, "/work/$path").also { asked += "read $path" }
@@ -37,9 +38,9 @@ class AgentMachineTest {
         val changes = mutableListOf<PhoneChange>()
         override suspend fun onPhone(path: String) = path.takeIf { it.startsWith("Thesis/") }
         override fun changedOnPhone() = changes.toList().also { changes.clear() }
-        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?): ShellOutput {
+        override suspend fun run(command: String, wait: Double, limit: Int?, mark: String?, tty: Tty?): ShellOutput {
             if ("Thesis" in command) changes += listOf(PhoneChange("Thesis/a.csv", "o1", "w1"), PhoneChange("Thesis/b.csv", "o2"))
-            return super.run(command, wait, limit, mark)
+            return super.run(command, wait, limit, mark, tty)
         }
     }
     private class Note(override val machines: Machines?) : AgentNote {

@@ -182,7 +182,7 @@ jobs:
           name: ruff-android
           path: app/src/main/jniLibs
 
-      - name: The workspace's Linux (PRoot, Alpine; pinned) for the app and for the tests here
+      - name: The workspace's Linux (PRoot, Debian with Python; pinned) for the app and for the tests here
         run: bash scripts/fetch-linux.sh && bash scripts/fetch-linux.sh host
 
       - name: Unit tests (core rules, JS engine, Ruff vs the web's WASM)

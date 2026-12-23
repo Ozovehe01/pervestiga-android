@@ -19,7 +19,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.zip.GZIPOutputStream
 
-// The workspace's Linux with the build machine's PRoot and the same Alpine the phone gets
+// The workspace's Linux with the build machine's PRoot and the same system the phone gets
 // (scripts/fetch-linux.sh). The phone's own PRoot is tested on Android (androidTest LinuxTest).
 class LinuxBoxTest {
     companion object {
@@ -48,8 +48,8 @@ class LinuxBoxTest {
     }
 
     @Test fun runsCommandsInTheWorkspace() {
-        val (out, end) = sh("echo hi > a.txt; cat a.txt; cat /etc/alpine-release; echo oops >&2; exit 3")
-        assertTrue(out, out.startsWith("hi\n3.") && out.endsWith("oops\n"))
+        val (out, end) = sh("echo hi > a.txt; cat a.txt; cat /etc/debian_version; echo oops >&2; exit 3")
+        assertTrue(out, out.startsWith("hi\n13.") && out.endsWith("oops\n"))
         assertEquals(3, end.exit)
         assertEquals("hi\n", File(work, "a.txt").readText())
     }
@@ -103,6 +103,46 @@ class LinuxBoxTest {
         lines.send("Ada\n")
         val end = box.run("printf 'name? '; read n; echo \"hello \$n\"", work, timeoutMs = 20_000, input = lines) { out.append(it) }
         assertEquals("name? hello Ada\n", out.toString()); assertEquals(0, end.exit)
+    }
+
+    @Test fun aProgramInATerminalTalksToAPerson() = runBlocking {
+        val keys = Channel<String>(8); val out = StringBuilder()
+        keys.send("Ada\r")
+        val end = box.run("python3 -c 'import os,sys; print(sys.stdin.isatty(), os.get_terminal_size()); print(\"hello\", input(\"name? \"))'; cd /tmp; exit 3", work, timeoutMs = 20_000, input = keys, tty = app.pervestiga.core.Tty(61, 17)) { out.append(it) }
+        assertTrue(out.toString(), "True os.terminal_size(columns=61, lines=17)" in out && "hello Ada" in out)
+        assertEquals(3, end.exit); assertEquals("/tmp", end.cwd)
+    }
+
+    @Test fun controlCStopsWhatRunsInATerminal() = runBlocking {
+        val keys = Channel<String>(8); val out = StringBuilder()
+        val job = launch(Dispatchers.IO) { delay(1_500); keys.send("\u0003") }
+        val end = box.run("sleep 30; echo after", work, timeoutMs = 20_000, input = keys, tty = app.pervestiga.core.Tty(80, 24)) { out.append(it) }
+        job.join()
+        assertTrue("$out $end", end.elapsedMs < 8_000 && !end.timedOut)
+    }
+
+    /** What a person sets up in one command is there in the next: folders, variables, functions and an environment. */
+    @Test fun anEnvironmentIsMadeUsedAndLeft() {
+        var kept = ""; var at = "/work"
+        fun next(c: String): String = runBlocking {
+            val out = StringBuilder(); val e = box.run(c, work, at, 60_000, kept = kept) { out.append(it) }
+            assertEquals("$c: $out", 0, e.exit); kept = e.kept; at = e.cwd; out.toString()
+        }
+        next("python3 -m venv --without-pip env && . env/bin/activate && alias hi='echo hi there' && twice() { echo $1 $1; }")
+        assertEquals("/work/env/bin/python3\nhi there\nx x\n", next("command -v python3; hi; twice x"))
+        next("n=$'two\\nlines'; alone=5")
+        assertEquals("two\nlines5\n", next("printf '%s%s\\n' \"\$n\" \"\$alone\""))
+        assertEquals("/usr/local/bin/python3\n", next("deactivate; command -v python3"))
+    }
+
+    /** Needs the network. */
+    @Test fun whatIsMissingInstallsItself() {
+        File("/etc/ssl/certs/ca-certificates.crt").takeIf { it.isFile }?.copyTo(File(box.root, "etc/ssl/certs/ca-certificates.crt"), overwrite = true)
+        val net = listOf("http_proxy", "https_proxy").mapNotNull { k -> System.getenv(k.uppercase())?.let { "export $k=$it; " } }.joinToString("")
+        val (out, end) = sh(net + "pip install -q cowsay && python3 -c 'import cowsay; print(cowsay.__name__)' && sudo tree --version && command -v tree && nosuchthing", timeoutMs = 240_000)
+        assumeTrue("no network: $out", "couldn't be reached" !in out && "Temporary failure" !in out)
+        assertTrue(out, "cowsay\nInstalling tree, once" in out && "/usr/bin/tree" in out && "nosuchthing: command not found" in out)
+        assertEquals(127, end.exit)
     }
 
     @Test fun aCommandThatReadsNothingEndsAtOnce() { assertEquals(0, sh("cat", timeoutMs = 10_000).second.exit) }
