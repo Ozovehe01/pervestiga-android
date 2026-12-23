@@ -1,104 +1,17 @@
 {
-  "names": [
-    "pip",
-    "pip3",
-    "python",
-    "python3",
-    "uv",
-    "conda",
-    "mamba",
-    "apt",
-    "apt-get",
-    "sudo",
-    "git",
-    "gh",
-    "ls",
-    "cd",
-    "pwd",
-    "cat",
-    "head",
-    "tail",
-    "mkdir",
-    "rm",
-    "cp",
-    "mv",
-    "touch",
-    "wget",
-    "curl",
-    "unzip",
-    "zip",
-    "tar",
-    "gunzip",
-    "node",
-    "npm",
-    "npx",
-    "yarn",
-    "pnpm",
-    "bash",
-    "sh",
-    "chmod",
-    "chown",
-    "find",
-    "grep",
-    "sed",
-    "awk",
-    "echo",
-    "export",
-    "source",
-    "which",
-    "make",
-    "cmake",
-    "gcc",
-    "g++",
-    "go",
-    "cargo",
-    "rustc",
-    "java",
-    "javac",
-    "ssh",
-    "scp",
-    "rsync",
-    "df",
-    "du",
-    "ps",
-    "whoami",
-    "uname",
-    "wc",
-    "sort",
-    "uniq",
-    "tree",
-    "ln",
-    "diff",
-    "nvidia-smi",
-    "hf",
-    "huggingface-cli",
-    "modal",
-    "vercel",
-    "aws",
-    "wandb",
-    "jupyter",
-    "pytest",
-    "ruff",
-    "black",
-    "ffmpeg",
-    "docker",
-    "kubectl"
-  ],
   "cells": [
     {
       "code": "pip install modal",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "pip install modal",
-      "command": {
-        "commands": "pip install modal",
-        "line": 1,
-        "message": "“pip install modal” is a terminal command, and a cell runs Python. Run it in the Terminal, or write %pip instead of pip to run it here."
-      }
+      "plain": "pass  # pip install modal",
+      "command": null
     },
     {
       "code": "!ls",
@@ -141,78 +54,68 @@
     },
     {
       "code": "python -m pip install a",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "python -m pip install a",
-      "command": {
-        "commands": "python -m pip install a",
-        "line": 1,
-        "message": "“python -m pip install a” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "plain": "pass  # python -m pip install a",
+      "command": null
     },
     {
       "code": "git clone https://github.com/a/b",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "git clone https://github.com/a/b",
-      "command": {
-        "commands": "git clone https://github.com/a/b",
-        "line": 1,
-        "message": "“git clone https://github.com/a/b” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "plain": "pass  # git clone https://github.com/a/b",
+      "command": null
     },
     {
       "code": "ls",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "ls",
-      "command": {
-        "commands": "ls",
-        "line": 1,
-        "message": "“ls” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "plain": "pass  # ls",
+      "command": null
     },
     {
       "code": "ls -la",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "ls -la",
-      "command": {
-        "commands": "ls -la",
-        "line": 1,
-        "message": "“ls -la” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "plain": "pass  # ls -la",
+      "command": null
     },
     {
       "code": "cd data",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "cd data",
-      "command": {
-        "commands": "cd data",
-        "line": 1,
-        "message": "“cd data” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "plain": "pass  # cd data",
+      "command": null
     },
     {
       "code": "%%bash\necho 1",
@@ -246,31 +149,23 @@
       "code": "nvidia-smi",
       "all": [],
       "needs": [],
-      "typed": [
-        0
-      ],
+      "typed": [],
       "whole": false,
       "plain": "nvidia-smi",
-      "command": {
-        "commands": "nvidia-smi",
-        "line": 1,
-        "message": "“nvidia-smi” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "command": null
     },
     {
       "code": "df -h",
-      "all": [],
-      "needs": [],
-      "typed": [
+      "all": [
         0
       ],
+      "needs": [
+        0
+      ],
+      "typed": [],
       "whole": false,
-      "plain": "df -h",
-      "command": {
-        "commands": "df -h",
-        "line": 1,
-        "message": "“df -h” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
-      }
+      "plain": "pass  # df -h",
+      "command": null
     },
     {
       "code": "import pip",
@@ -306,7 +201,9 @@
       "all": [
         0
       ],
-      "needs": [],
+      "needs": [
+        0
+      ],
       "typed": [],
       "whole": false,
       "plain": "f()",
@@ -332,11 +229,15 @@
     },
     {
       "code": "df",
-      "all": [],
-      "needs": [],
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
       "typed": [],
       "whole": false,
-      "plain": "df",
+      "plain": "pass  # df",
       "command": null
     },
     {
@@ -381,7 +282,10 @@
         0,
         1
       ],
-      "needs": [],
+      "needs": [
+        0,
+        1
+      ],
       "typed": [],
       "whole": true,
       "plain": "# %%writefile a.py\n# pip install x",
@@ -413,7 +317,8 @@
         2
       ],
       "needs": [
-        1
+        1,
+        2
       ],
       "typed": [
         3
@@ -423,7 +328,7 @@
       "command": {
         "commands": "pip install y",
         "line": 4,
-        "message": "“pip install y” is a terminal command, and a cell runs Python. Run it in the Terminal, or write %pip instead of pip to run it here."
+        "message": "“pip install y” isn’t Python. If it’s a command, run it in the Terminal, or write %pip instead of pip as in Jupyter."
       }
     },
     {
@@ -456,11 +361,15 @@
     },
     {
       "code": "sort in names",
-      "all": [],
-      "needs": [],
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
       "typed": [],
       "whole": false,
-      "plain": "sort in names",
+      "plain": "pass  # sort in names",
       "command": null
     },
     {
@@ -516,17 +425,439 @@
     },
     {
       "code": "modal setup",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # modal setup",
+      "command": null
+    },
+    {
+      "code": "# gpu: T4\npip install x\n",
+      "all": [
+        1
+      ],
+      "needs": [
+        1
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "# gpu: T4\npass  # pip install x\n",
+      "command": null
+    },
+    {
+      "code": "  ls -la",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "  pass  # ls -la",
+      "command": null
+    },
+    {
+      "code": "pwd",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # pwd",
+      "command": null
+    },
+    {
+      "code": "x -= 1",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "x -= 1",
+      "command": null
+    },
+    {
+      "code": "x = 1",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "x = 1",
+      "command": null
+    },
+    {
+      "code": "f (2)",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "f (2)",
+      "command": null
+    },
+    {
+      "code": "%%time\nx = 1\n!ls",
+      "all": [
+        0,
+        2
+      ],
+      "needs": [
+        0,
+        2
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # %%time\nx = 1\npass  # !ls",
+      "command": null
+    },
+    {
+      "code": "%%html\n<b>x</b>",
+      "all": [
+        0,
+        1
+      ],
+      "needs": [
+        0,
+        1
+      ],
+      "typed": [],
+      "whole": true,
+      "plain": "# %%html\n# <b>x</b>",
+      "command": null
+    },
+    {
+      "code": "%timeit f()",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # %timeit f()",
+      "command": null
+    },
+    {
+      "code": "print?",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # print?",
+      "command": null
+    },
+    {
+      "code": "?len",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # ?len",
+      "command": null
+    },
+    {
+      "code": "a = %sx ls",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "a = []  # a = %sx ls",
+      "command": null
+    },
+    {
+      "code": "%env A=1\n%config x\n%load_ext y",
+      "all": [
+        0,
+        1,
+        2
+      ],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # %env A=1\npass  # %config x\npass  # %load_ext y",
+      "command": null
+    },
+    {
+      "code": "s = ('%d'\n  % x)",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "s = ('%d'\n  % x)",
+      "command": null
+    },
+    {
+      "code": "df",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # df",
+      "command": null
+    },
+    {
+      "code": "x - 1",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # x - 1",
+      "command": null
+    },
+    {
+      "code": "cd - 2",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # cd - 2",
+      "command": null
+    },
+    {
+      "code": "ls -la",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # ls -la",
+      "command": null
+    },
+    {
+      "code": "a = (b\n  != c)",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "a = (b\n  != c)",
+      "command": null
+    },
+    {
+      "code": "anything-new --fast run",
       "all": [],
       "needs": [],
       "typed": [
         0
       ],
       "whole": false,
-      "plain": "modal setup",
+      "plain": "anything-new --fast run",
+      "command": {
+        "commands": "anything-new --fast run",
+        "line": 1,
+        "message": "“anything-new --fast run” isn’t Python. If it’s a command, run it in the Terminal, or start the line with ! as in Jupyter."
+      }
+    },
+    {
+      "code": "cd ./src",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # cd ./src",
+      "command": null
+    },
+    {
+      "code": "cp a ~/b",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # cp a ~/b",
+      "command": null
+    },
+    {
+      "code": "x if y else z",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # x if y else z",
+      "command": null
+    },
+    {
+      "code": "retrun x",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # retrun x",
+      "command": null
+    },
+    {
+      "code": "match x:\n  case 1: pass",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "match x:\n  case 1: pass",
+      "command": null
+    },
+    {
+      "code": "type X = int",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "type X = int",
+      "command": null
+    },
+    {
+      "code": "print x",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "print x",
+      "command": null
+    },
+    {
+      "code": "x = [\n  a\n  for a in b\n]",
+      "all": [],
+      "needs": [],
+      "typed": [],
+      "whole": false,
+      "plain": "x = [\n  a\n  for a in b\n]",
+      "command": null
+    },
+    {
+      "code": "cat in.txt",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # cat in.txt",
+      "command": null
+    },
+    {
+      "code": "g++ -O2 a.cpp",
+      "all": [],
+      "needs": [],
+      "typed": [
+        0
+      ],
+      "whole": false,
+      "plain": "g++ -O2 a.cpp",
+      "command": {
+        "commands": "g++ -O2 a.cpp",
+        "line": 1,
+        "message": "“g++ -O2 a.cpp” isn’t Python. If it’s a command, run it in the Terminal, or start the line with ! as in Jupyter."
+      }
+    },
+    {
+      "code": "docker ps",
+      "all": [
+        0
+      ],
+      "needs": [
+        0
+      ],
+      "typed": [],
+      "whole": false,
+      "plain": "pass  # docker ps",
+      "command": null
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "all": [],
+      "needs": [],
+      "typed": [
+        3
+      ],
+      "whole": false,
+      "plain": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "command": {
+        "commands": "let it be",
+        "line": 4,
+        "message": "“let it be” isn’t Python. If it’s a command, run it in the Terminal, or start the line with ! as in Jupyter."
+      }
+    },
+    {
+      "code": "# it's \"\"\" here\n!ls\nmodal setup",
+      "all": [
+        1
+      ],
+      "needs": [
+        1
+      ],
+      "typed": [
+        2
+      ],
+      "whole": false,
+      "plain": "# it's \"\"\" here\npass  # !ls\nmodal setup",
       "command": {
         "commands": "modal setup",
-        "line": 1,
-        "message": "“modal setup” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+        "line": 3,
+        "message": "“modal setup” isn’t Python. If it’s a command, run it in the Terminal, or start the line with ! as in Jupyter."
+      }
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "all": [],
+      "needs": [],
+      "typed": [
+        4
+      ],
+      "whole": false,
+      "plain": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "command": {
+        "commands": "g h",
+        "line": 5,
+        "message": "“g h” isn’t Python. If it’s a command, run it in the Terminal, or start the line with ! as in Jupyter."
       }
     },
     {
@@ -569,8 +900,1110 @@
       "command": {
         "commands": "git clone https://github.com/some-long-owner/some-long-repository.git \\\nhere\npip install six",
         "line": 2,
-        "message": "“git clone https://github.com/some-long-owner/some-long-repo…” is a terminal command, and a cell runs Python. Run it in the Terminal, or start the line with ! to run it here."
+        "message": "“git clone https://github.com/some-long-owner/some-long-repo…” isn’t Python. If it’s a command, run it in the Terminal, or start the line with ! as in Jupyter."
       }
+    }
+  ],
+  "given": [
+    {
+      "code": "pip install modal",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "pip install modal",
+      "error": "Traceback\nNameError: name 'pip' is not defined",
+      "commands": "pip install modal"
+    },
+    {
+      "code": "pip install modal",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "pip install modal"
+    },
+    {
+      "code": "!ls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "!ls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "x = !ls *.csv",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x = !ls *.csv",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "x = !ls *.csv",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%pip install a",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%pip install a",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "python -m pip install a",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "python -m pip install a",
+      "error": "Traceback\nNameError: name 'python' is not defined",
+      "commands": "python -m pip install a"
+    },
+    {
+      "code": "python -m pip install a",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "python -m pip install a"
+    },
+    {
+      "code": "git clone https://github.com/a/b",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "git clone https://github.com/a/b",
+      "error": "Traceback\nNameError: name 'git' is not defined",
+      "commands": "git clone https://github.com/a/b"
+    },
+    {
+      "code": "git clone https://github.com/a/b",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "git clone https://github.com/a/b"
+    },
+    {
+      "code": "ls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "ls",
+      "error": "Traceback\nNameError: name 'ls' is not defined",
+      "commands": "ls"
+    },
+    {
+      "code": "ls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "ls"
+    },
+    {
+      "code": "ls -la",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "ls -la",
+      "error": "Traceback\nNameError: name 'ls' is not defined",
+      "commands": "ls -la"
+    },
+    {
+      "code": "ls -la",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "ls -la"
+    },
+    {
+      "code": "cd data",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "cd data",
+      "error": "Traceback\nNameError: name 'cd' is not defined",
+      "commands": "cd data"
+    },
+    {
+      "code": "cd data",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "cd data"
+    },
+    {
+      "code": "%%bash\necho 1",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%%bash\necho 1",
+      "error": "Traceback\nNameError: name 'echo' is not defined",
+      "commands": null
+    },
+    {
+      "code": "%%bash\necho 1",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "import os\n  !echo x",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "import os\n  !echo x",
+      "error": "Traceback\nNameError: name 'import' is not defined",
+      "commands": null
+    },
+    {
+      "code": "import os\n  !echo x",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "nvidia-smi",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "nvidia-smi",
+      "error": "Traceback\nNameError: name 'nvidia' is not defined",
+      "commands": "nvidia-smi"
+    },
+    {
+      "code": "nvidia-smi",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "df -h",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "df -h",
+      "error": "Traceback\nNameError: name 'df' is not defined",
+      "commands": "df -h"
+    },
+    {
+      "code": "df -h",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "df -h"
+    },
+    {
+      "code": "import pip",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "import pip",
+      "error": "Traceback\nNameError: name 'import' is not defined",
+      "commands": null
+    },
+    {
+      "code": "import pip",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "print(1)",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "print(1)",
+      "error": "Traceback\nNameError: name 'print' is not defined",
+      "commands": null
+    },
+    {
+      "code": "print(1)",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%matplotlib inline",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%matplotlib inline",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%time f()",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%time f()",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "head = 3\nhead",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "head = 3\nhead",
+      "error": "Traceback\nNameError: name 'head' is not defined",
+      "commands": "head"
+    },
+    {
+      "code": "head = 3\nhead",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "find = {}\nfind",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "find = {}\nfind",
+      "error": "Traceback\nNameError: name 'find' is not defined",
+      "commands": "find"
+    },
+    {
+      "code": "find = {}\nfind",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "df",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "df",
+      "error": "Traceback\nNameError: name 'df' is not defined",
+      "commands": "df"
+    },
+    {
+      "code": "df",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "df"
+    },
+    {
+      "code": "s = '''\n!ls\npip install x\n'''",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "s = '''\n!ls\npip install x\n'''",
+      "error": "Traceback\nNameError: name 's' is not defined",
+      "commands": null
+    },
+    {
+      "code": "s = '''\n!ls\npip install x\n'''",
+      "error": "Traceback\nNameError: name 'pip' is not defined",
+      "commands": null
+    },
+    {
+      "code": "s = '''\n!ls\npip install x\n'''",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "x != 3",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x != 3",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "x != 3",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "go = 1\ngo -1",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "go = 1\ngo -1",
+      "error": "Traceback\nNameError: name 'go' is not defined",
+      "commands": "go -1"
+    },
+    {
+      "code": "go = 1\ngo -1",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "for node in nodes:\n    node",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "for node in nodes:\n    node",
+      "error": "Traceback\nNameError: name 'for' is not defined",
+      "commands": null
+    },
+    {
+      "code": "for node in nodes:\n    node",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%%writefile a.py\npip install x",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%%writefile a.py\npip install x",
+      "error": "Traceback\nNameError: name 'pip' is not defined",
+      "commands": null
+    },
+    {
+      "code": "%%writefile a.py\npip install x",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "# pip install x",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "# pip install x",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "ls = [1]\nls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "ls = [1]\nls",
+      "error": "Traceback\nNameError: name 'ls' is not defined",
+      "commands": "ls"
+    },
+    {
+      "code": "ls = [1]\nls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
+      "error": "",
+      "commands": "pip install y"
+    },
+    {
+      "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
+      "error": "Traceback\nNameError: name 'files' is not defined",
+      "commands": "pip install y"
+    },
+    {
+      "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
+      "error": "Traceback\nNameError: name 'pip' is not defined",
+      "commands": "pip install y"
+    },
+    {
+      "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
+      "error": "Traceback\nNameError: name 'b' is not defined",
+      "commands": "pip install y"
+    },
+    {
+      "code": "%matplotlib inline\nfiles = !ls\n%time a = 1\npip install y\nb = a",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "pip install y"
+    },
+    {
+      "code": "# first\n%%sh\nls\n\nls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "# first\n%%sh\nls\n\nls",
+      "error": "Traceback\nNameError: name 'ls' is not defined",
+      "commands": "ls"
+    },
+    {
+      "code": "# first\n%%sh\nls\n\nls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "def make(x):\n    return x\nmake",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "def make(x):\n    return x\nmake",
+      "error": "Traceback\nNameError: name 'def' is not defined",
+      "commands": null
+    },
+    {
+      "code": "def make(x):\n    return x\nmake",
+      "error": "Traceback\nNameError: name 'make' is not defined",
+      "commands": "make"
+    },
+    {
+      "code": "def make(x):\n    return x\nmake",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "sort in names",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "sort in names",
+      "error": "Traceback\nNameError: name 'sort' is not defined",
+      "commands": "sort in names"
+    },
+    {
+      "code": "sort in names",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "sort in names"
+    },
+    {
+      "code": "s = \"\"\"open\n!ls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "s = \"\"\"open\n!ls",
+      "error": "Traceback\nNameError: name 's' is not defined",
+      "commands": null
+    },
+    {
+      "code": "s = \"\"\"open\n!ls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "a = '%d' % 3",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "a = '%d' % 3",
+      "error": "Traceback\nNameError: name 'a' is not defined",
+      "commands": null
+    },
+    {
+      "code": "a = '%d' % 3",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "!apt install a \\\n  git b",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "!apt install a \\\n  git b",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "from sh import *\nls -1",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "from sh import *\nls -1",
+      "error": "Traceback\nNameError: name 'from' is not defined",
+      "commands": null
+    },
+    {
+      "code": "from sh import *\nls -1",
+      "error": "Traceback\nNameError: name 'ls' is not defined",
+      "commands": "ls -1"
+    },
+    {
+      "code": "from sh import *\nls -1",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "modal setup",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "modal setup",
+      "error": "Traceback\nNameError: name 'modal' is not defined",
+      "commands": "modal setup"
+    },
+    {
+      "code": "modal setup",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "modal setup"
+    },
+    {
+      "code": "# gpu: T4\npip install x\n",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "# gpu: T4\npip install x\n",
+      "error": "Traceback\nNameError: name 'pip' is not defined",
+      "commands": "pip install x"
+    },
+    {
+      "code": "# gpu: T4\npip install x\n",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "pip install x"
+    },
+    {
+      "code": "  ls -la",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "  ls -la",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "ls -la"
+    },
+    {
+      "code": "pwd",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "pwd",
+      "error": "Traceback\nNameError: name 'pwd' is not defined",
+      "commands": "pwd"
+    },
+    {
+      "code": "pwd",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "pwd"
+    },
+    {
+      "code": "x -= 1",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x -= 1",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "x -= 1",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "x = 1",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x = 1",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "x = 1",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "f (2)",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "f (2)",
+      "error": "Traceback\nNameError: name 'f' is not defined",
+      "commands": null
+    },
+    {
+      "code": "f (2)",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%%time\nx = 1\n!ls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%%time\nx = 1\n!ls",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "%%time\nx = 1\n!ls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%%html\n<b>x</b>",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%%html\n<b>x</b>",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%timeit f()",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%timeit f()",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "print?",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "print?",
+      "error": "Traceback\nNameError: name 'print' is not defined",
+      "commands": null
+    },
+    {
+      "code": "print?",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "?len",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "?len",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "a = %sx ls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "a = %sx ls",
+      "error": "Traceback\nNameError: name 'a' is not defined",
+      "commands": null
+    },
+    {
+      "code": "a = %sx ls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%env A=1\n%config x\n%load_ext y",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%env A=1\n%config x\n%load_ext y",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "s = ('%d'\n  % x)",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "s = ('%d'\n  % x)",
+      "error": "Traceback\nNameError: name 's' is not defined",
+      "commands": null
+    },
+    {
+      "code": "s = ('%d'\n  % x)",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "df",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "df",
+      "error": "Traceback\nNameError: name 'df' is not defined",
+      "commands": "df"
+    },
+    {
+      "code": "df",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "df"
+    },
+    {
+      "code": "x - 1",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x - 1",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "x - 1",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "cd - 2",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "cd - 2",
+      "error": "Traceback\nNameError: name 'cd' is not defined",
+      "commands": null
+    },
+    {
+      "code": "cd - 2",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "ls -la",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "ls -la",
+      "error": "Traceback\nNameError: name 'ls' is not defined",
+      "commands": "ls -la"
+    },
+    {
+      "code": "ls -la",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "ls -la"
+    },
+    {
+      "code": "a = (b\n  != c)",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "a = (b\n  != c)",
+      "error": "Traceback\nNameError: name 'a' is not defined",
+      "commands": null
+    },
+    {
+      "code": "a = (b\n  != c)",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "anything-new --fast run",
+      "error": "",
+      "commands": "anything-new --fast run"
+    },
+    {
+      "code": "anything-new --fast run",
+      "error": "Traceback\nNameError: name 'anything' is not defined",
+      "commands": "anything-new --fast run"
+    },
+    {
+      "code": "anything-new --fast run",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "anything-new --fast run"
+    },
+    {
+      "code": "cd ./src",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "cd ./src",
+      "error": "Traceback\nNameError: name 'cd' is not defined",
+      "commands": "cd ./src"
+    },
+    {
+      "code": "cd ./src",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "cd ./src"
+    },
+    {
+      "code": "cp a ~/b",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "cp a ~/b",
+      "error": "Traceback\nNameError: name 'cp' is not defined",
+      "commands": "cp a ~/b"
+    },
+    {
+      "code": "cp a ~/b",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "cp a ~/b"
+    },
+    {
+      "code": "x if y else z",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x if y else z",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": "x if y else z"
+    },
+    {
+      "code": "x if y else z",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "x if y else z"
+    },
+    {
+      "code": "retrun x",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "retrun x",
+      "error": "Traceback\nNameError: name 'retrun' is not defined",
+      "commands": "retrun x"
+    },
+    {
+      "code": "retrun x",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "retrun x"
+    },
+    {
+      "code": "match x:\n  case 1: pass",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "match x:\n  case 1: pass",
+      "error": "Traceback\nNameError: name 'match' is not defined",
+      "commands": null
+    },
+    {
+      "code": "match x:\n  case 1: pass",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "type X = int",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "type X = int",
+      "error": "Traceback\nNameError: name 'type' is not defined",
+      "commands": null
+    },
+    {
+      "code": "type X = int",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "print x",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "print x",
+      "error": "Traceback\nNameError: name 'print' is not defined",
+      "commands": null
+    },
+    {
+      "code": "print x",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "x = [\n  a\n  for a in b\n]",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "x = [\n  a\n  for a in b\n]",
+      "error": "Traceback\nNameError: name 'x' is not defined",
+      "commands": null
+    },
+    {
+      "code": "x = [\n  a\n  for a in b\n]",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "cat in.txt",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "cat in.txt",
+      "error": "Traceback\nNameError: name 'cat' is not defined",
+      "commands": "cat in.txt"
+    },
+    {
+      "code": "cat in.txt",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "cat in.txt"
+    },
+    {
+      "code": "g++ -O2 a.cpp",
+      "error": "",
+      "commands": "g++ -O2 a.cpp"
+    },
+    {
+      "code": "g++ -O2 a.cpp",
+      "error": "Traceback\nNameError: name 'g' is not defined",
+      "commands": "g++ -O2 a.cpp"
+    },
+    {
+      "code": "g++ -O2 a.cpp",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "g++ -O2 a.cpp"
+    },
+    {
+      "code": "docker ps",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "docker ps",
+      "error": "Traceback\nNameError: name 'docker' is not defined",
+      "commands": "docker ps"
+    },
+    {
+      "code": "docker ps",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "docker ps"
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "error": "",
+      "commands": "let it be"
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "error": "Traceback\nNameError: name 'a' is not defined",
+      "commands": "let it be"
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "error": "Traceback\nNameError: name 'b' is not defined",
+      "commands": "let it be"
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "error": "Traceback\nNameError: name 'c' is not defined",
+      "commands": "let it be"
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "error": "Traceback\nNameError: name 'let' is not defined",
+      "commands": "let it be"
+    },
+    {
+      "code": "a = '\"\"\"'\nb = 1\nc = '\"\"\"'\nlet it be",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "let it be"
+    },
+    {
+      "code": "# it's \"\"\" here\n!ls\nmodal setup",
+      "error": "",
+      "commands": "modal setup"
+    },
+    {
+      "code": "# it's \"\"\" here\n!ls\nmodal setup",
+      "error": "Traceback\nNameError: name 'modal' is not defined",
+      "commands": "modal setup"
+    },
+    {
+      "code": "# it's \"\"\" here\n!ls\nmodal setup",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "modal setup"
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "error": "",
+      "commands": "g h"
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "error": "Traceback\nNameError: name 's' is not defined",
+      "commands": "g h"
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "error": "Traceback\nNameError: name 'd' is not defined",
+      "commands": "g h"
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "error": "Traceback\nNameError: name 'f' is not defined",
+      "commands": "g h"
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "error": "Traceback\nNameError: name 'g' is not defined",
+      "commands": "g h"
+    },
+    {
+      "code": "s = \"\"\"a \\\"\"\" b c\nd e\n\"\"\"\nf = 'it\\'s'\ng h",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "g h"
+    },
+    {
+      "code": "%cd /tmp",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%cd /tmp",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "%ls",
+      "error": "",
+      "commands": null
+    },
+    {
+      "code": "%ls",
+      "error": "SyntaxError: invalid syntax",
+      "commands": null
+    },
+    {
+      "code": "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
+      "error": "",
+      "commands": "git clone https://github.com/some-long-owner/some-long-repository.git \\\nhere\npip install six"
+    },
+    {
+      "code": "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
+      "error": "Traceback\nNameError: name 'import' is not defined",
+      "commands": "git clone https://github.com/some-long-owner/some-long-repository.git \\\nhere\npip install six"
+    },
+    {
+      "code": "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
+      "error": "Traceback\nNameError: name 'pip' is not defined",
+      "commands": "git clone https://github.com/some-long-owner/some-long-repository.git \\\nhere\npip install six"
+    },
+    {
+      "code": "import os\n  git clone https://github.com/some-long-owner/some-long-repository.git \\\n  here\npip install six",
+      "error": "SyntaxError: invalid syntax",
+      "commands": "git clone https://github.com/some-long-owner/some-long-repository.git \\\nhere\npip install six"
     }
   ]
 }

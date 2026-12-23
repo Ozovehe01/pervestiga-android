@@ -1,45 +1,49 @@
 package app.pervestiga.core
 
-// Lines of a Python cell that are the shell's (the web's src/lib/run/shell-lines.ts). As in Jupyter they are marked:
-// `!git clone …`, `%pip install x`, or a whole %%bash cell. pv_capture.py runs them on the server, so a cell that has
-// one goes there. A command typed as in a terminal isn't run: the cell says so and hands it to the Terminal
-// (terminalCommand). shell_lines.json checks the two agree.
+// The lines of a Python cell that are Jupyter's own notation (the web's src/lib/run/shell-lines.ts): `!git clone …`,
+// `%pip install x`, `a = !ls`, `print?`, a whole %%bash cell, and `ls` or `pip install x` alone in a cell. Jupyter's engine
+// (IPython) reads and runs them on the server (pv_capture.py _jupyter), so a cell that has one goes there, and which
+// commands exist is for it to say. Among other lines a command with no mark is an error in Jupyter too. It is known by
+// Python's grammar, not by its name: two words side by side are never Python. The cell says so and hands it to the
+// Terminal (terminalCommand). shell_lines.json checks the two agree.
 
-/** Programs a line is known to be meant for when it has no mark in front. */
-internal val SHELL_NAMES = setOf(
-    "pip", "pip3", "python", "python3", "uv", "conda", "mamba", "apt", "apt-get", "sudo", "git", "gh", "ls", "cd", "pwd", "cat", "head", "tail", "mkdir", "rm", "cp", "mv", "touch",
-    "wget", "curl", "unzip", "zip", "tar", "gunzip", "node", "npm", "npx", "yarn", "pnpm", "bash", "sh", "chmod", "chown", "find", "grep", "sed", "awk", "echo", "export", "source",
-    "which", "make", "cmake", "gcc", "g++", "go", "cargo", "rustc", "java", "javac", "ssh", "scp", "rsync", "df", "du", "ps", "whoami", "uname", "wc", "sort", "uniq", "tree", "ln", "diff",
-    "nvidia-smi", "hf", "huggingface-cli", "modal", "vercel", "aws", "wandb", "jupyter", "pytest", "ruff", "black", "ffmpeg", "docker", "kubectl",
-)
-/** Those a line can be with nothing after: df, say, is more likely a table someone forgot to load. */
-private val ALONE = setOf("ls", "pwd", "whoami", "nvidia-smi", "make", "tree", "ps")
-private val SHELL_MAGIC = Regex("^%{1,2}(?:pip|conda|mamba|uv|cd|ls|pwd|mkdir|rmdir|rm|cp|mv|cat|run|system|sx|bash|sh|script)\\b")
-private val WHOLE = Regex("^%%(?:bash|sh|script|writefile|file)\\b")
-private val STRINGS = Regex("(\"\"\"|''')[\\s\\S]*?(?:\\1|$)")
-private val MARKED = Regex("^(?:!|[A-Za-z_]\\w*\\s*=\\s*!(?!=))")
-private val NAMED = Regex("^([A-Za-z][\\w.+-]*)(?:\\s+[^=\\s:,)]|$)")
-private val ANY_NAME = Regex("^\\s*from\\s+\\S+\\s+import\\s+\\*", RegexOption.MULTILINE)
-private val WORDS = Regex("^\\s*[\\w.+-]+\\s+(?:in|is|if|and|or|not)\\b")
+/** The words a line of Python can begin with and have another word after (print and exec: Python 2's, whose error Python explains). */
+private val PYTHON = "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case type lazy print exec".split(" ").toSet()
+/** A name, perhaps options, then what Python can't have there: a word, a string, ~, $ or a path from here. Python's own words between two names (x in y) can. */
+private val COMMAND = Regex("^([A-Za-z]\\w*)[\\w.+-]*(?:\\s+--?\\w[\\w-]*)*\\s+(?!(?:and|as|async|else|for|if|in|is|not|or)(?![\\w./-]))(?:[\\w\"'~$]|\\.(?:[/.]|\\s*$))")
+/** Jupyter's notation at the start of a line, in what a name is set to, or a ? for help. */
+private val MARKED = Regex("^(?:!(?!=)|%{1,2}[A-Za-z]|\\?{1,2}[\\w%*.]|[A-Za-z_]\\w*\\s*=\\s*(?:!(?!=)|%[A-Za-z]))|^[\\w%*.]+\\?{1,2}$")
+/** What the browser and the phone have in place already: how figures look, code reloading, a variable. */
+private val DEVICE = Regex("^%(?:matplotlib|config|load_ext|reload_ext|autoreload|env|set_env)\\b")
+/** Whole cells that are Python all the same. */
+private val PYTHON_CELL = Regex("^%%(?:time|timeit|capture|prun|debug|code_wrap)\\b")
+/** All there is in the cell: a name, or a name and what follows it that isn't an assignment or a call. No such line does anything in Python. */
+private val ALONE = Regex("^[A-Za-z_]\\w*(?:\\s+(?![=(\\[]|\\S{1,3}=)\\S.*)?$")
+/** A mark that no single \ is in front of. */
+private const val BARE = "(?<!(?<!\\\\)\\\\)"
+/** Strings and comments, whichever begins first: quotes in one don't open another. (Loops over single characters only: over a group, a long string would overflow the stack.) */
+private val QUOTED = Regex("(\"\"\"|''')[\\s\\S]*?(?:$BARE\\1|\\z)|\"(?:\"|[^\\n]*?$BARE\")|'(?:'|[^\\n]*?$BARE')|#[^\\n]*")
 
-private fun outsideStrings(code: String) = STRINGS.replace(code) { m -> m.value.replace(Regex("[^\\n]"), " ").replace(Regex("^ {3}"), "'' ") }
+private fun outsideStrings(code: String) = QUOTED.replace(code) { m -> if (m.groupValues[1].isEmpty()) m.value else m.value.replace(Regex("[^\\n]"), " ").replace(Regex("^ {3}"), "'' ") }
 
-private fun bound(name: String, code: String) = Regex("^\\w+$").matches(name) &&
-    Regex("(?:^|[^\\w.])$name[ \\t]*(?:=(?!=)|,.*=|:)|\\b(?:import|as|for|def|class)[ \\t]+(?:[^\\n]*[ \\t,(])?$name\\b", RegexOption.MULTILINE).containsMatchIn(code)
+/** The cell's one line, if that is all it has besides comments and it is a command as Jupyter reads one. */
+private fun aloneLine(code: String): String? {
+    val said = code.split("\n").map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.singleOrNull() ?: return null
+    return said.takeIf { ALONE.containsMatchIn(it) && Regex("^\\w+").find(it)!!.value !in PYTHON }
+}
 
-/** The line numbers (from 0) of a cell's marked lines, [needs] being those that only a machine with a shell runs; and of the commands [typed] with no mark. */
+/** The line numbers (from 0) of a cell's lines in Jupyter's notation, [needs] being those that only the server runs; and of the commands [typed] with no mark. */
 class ShellLines(val all: List<Int>, val needs: List<Int>, val typed: List<Int>, val whole: Boolean)
 
 fun shellLines(code: String): ShellLines {
     val plain = outsideStrings(code)
     val lines = plain.split("\n")
     val first = lines.indexOfFirst { it.isNotBlank() && !it.trimStart().startsWith("#") }
-    if (first >= 0 && WHOLE.containsMatchIn(lines[first])) {
+    if (first >= 0 && lines[first].startsWith("%%") && !PYTHON_CELL.containsMatchIn(lines[first])) {
         val all = (first..lines.lastIndex).toList()
-        return ShellLines(all, if (SHELL_MAGIC.containsMatchIn(lines[first])) all else emptyList(), emptyList(), true)
+        return ShellLines(all, all, emptyList(), true)
     }
-    // After `from x import *` any name may be the code's own.
-    val anyName = ANY_NAME.containsMatchIn(plain)
+    if (aloneLine(code) != null) return ShellLines(listOf(first), listOf(first), emptyList(), false)
     val all = mutableListOf<Int>()
     val needs = mutableListOf<Int>()
     val typed = mutableListOf<Int>()
@@ -48,11 +52,11 @@ fun shellLines(code: String): ShellLines {
     lines.forEachIndexed { i, line ->
         if (i == 0 || !lines[i - 1].endsWith("\\")) {
             val text = line.trim()
-            val name = NAMED.find(text)?.groupValues?.get(1).orEmpty()
+            val name = COMMAND.find(text)?.groupValues?.get(1)
             into = when {
-                MARKED.containsMatchIn(text) || SHELL_MAGIC.containsMatchIn(text) -> listOf(all, needs)
-                text.startsWith("%") -> listOf(all)
-                !anyName && name in SHELL_NAMES && (text != name || name in ALONE) && !WORDS.containsMatchIn(line) && !bound(name, plain) -> listOf(typed)
+                DEVICE.containsMatchIn(text) -> listOf(all)
+                MARKED.containsMatchIn(text) -> listOf(all, needs)
+                name != null && name !in PYTHON -> listOf(typed)
                 else -> emptyList()
             }
         }
@@ -71,16 +75,34 @@ fun terminalCommand(code: String): TerminalCommand? {
     val first = lines[typed[0]].trim()
     val shown = if (first.length > 60) first.take(59) + "…" else first
     val here = if (Regex("^pip3?\\s").containsMatchIn(first)) "write %pip instead of pip" else "start the line with !"
-    return TerminalCommand(typed.joinToString("\n") { lines[it].trim() }, typed[0] + 1, "“$shown” is a terminal command, and a cell runs Python. Run it in the Terminal, or $here to run it here.")
+    return TerminalCommand(typed.joinToString("\n") { lines[it].trim() }, typed[0] + 1, "“$shown” isn’t Python. If it’s a command, run it in the Terminal, or $here as in Jupyter.")
 }
 
-/** Whether a cell has a line only a machine with a shell can run. */
+/** A sum with a name the cell doesn't have (x - 1): a mistake in Python, not a command. */
+private val SUMS = Regex("^\\w+\\s+[-+*/%<>&|^@]{1,2}\\s+\\S")
+private val NOT_KNOWN = Regex("(?:Syntax|Name|Usage)Error: ")
+private val UNKNOWN = Regex("NameError: name '(\\w+)' is not defined")
+
+/**
+ * What to hand to the Terminal after a cell failed with [error]: its commands, or the line Python took for sums with
+ * a name it doesn't have (`ls -la`, `cd /tmp`, `nvidia-smi`).
+ */
+fun commandsFor(code: String, error: String): String? {
+    terminalCommand(code)?.let { return it.commands }
+    val alone = aloneLine(code)
+    if (alone != null && NOT_KNOWN.containsMatchIn(error) && !SUMS.containsMatchIn(alone)) return alone
+    val name = UNKNOWN.find(error)?.groupValues?.get(1) ?: return null
+    val sums = Regex("^$name(?:[-+]+\\w+)*(?:\\s+[-/~.*][^\\s=].*)?\\s*$")
+    return outsideStrings(code).split("\n").firstOrNull { sums.containsMatchIn(it) }?.trim()
+}
+
+/** Whether a cell has a line only the server can run. */
 fun needsShell(code: String) = shellLines(code).needs.isNotEmpty()
 
 private val TIME = Regex("^%time\\s+(\\S.*)$")
-private val SET = Regex("^([A-Za-z_]\\w*)\\s*=\\s*!")
+private val SET = Regex("^([A-Za-z_]\\w*)\\s*=\\s*[!%]")
 
-/** The code as Python for whoever only reads it: its shell and notebook lines as lines that do nothing, each in its place. */
+/** The code as Python for whoever only reads it: its lines in Jupyter's notation as lines that do nothing, each in its place. */
 fun withoutMagics(code: String): String {
     val found = shellLines(code)
     if (found.all.isEmpty()) return code

@@ -3,6 +3,7 @@ package app.pervestiga.core
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -16,7 +17,6 @@ class ShellLinesTest {
     private val f = Fixtures.json("shell_lines.json").jsonObject
 
     @Test fun `the same lines are for the shell as on the web`() {
-        assertEquals(f["names"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet(), SHELL_NAMES)
         for (c in f["cells"]!!.jsonArray.map { it.jsonObject }) {
             val code = c["code"]!!.jsonPrimitive.content
             val got = shellLines(code)
@@ -29,8 +29,15 @@ class ShellLinesTest {
         }
     }
 
+    @Test fun `the same is handed to the Terminal after an error as on the web`() {
+        for (g in f["given"]!!.jsonArray.map { it.jsonObject }) {
+            val (code, error) = listOf("code", "error").map { g[it]!!.jsonPrimitive.content }
+            assertEquals("$code / $error", g["commands"]!!.jsonPrimitive.contentOrNull, commandsFor(code, error))
+        }
+    }
+
     @Test fun `a cell with one runs on the server`() {
-        assertEquals(listOf("shell commands"), serverOnlyImports("import numpy\n%pip install modal"))
+        assertEquals(listOf("notebook commands"), serverOnlyImports("import numpy\n%pip install modal"))
         assertEquals(emptyList<String>(), serverOnlyImports("import numpy\n%matplotlib inline"))
     }
 }

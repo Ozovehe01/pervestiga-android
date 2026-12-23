@@ -1599,9 +1599,9 @@ def _no_input(prompt=""):
 
 
 # ---------------------------------------------------------------- shell lines
-# A cell is Python. As in Jupyter, a line marked with ! (`!git clone …`) or % (`%pip install x`), or a whole
-# %%bash cell, is for the shell: it becomes a call that runs it, on its own line, so every other line keeps its
-# number. A command without the mark is a mistake in Python, and belongs in the terminal (shell-lines.ts).
+# A cell is Python with Jupyter's own notation in it: `!git clone …`, `%pip install x`, `a = !ls`, `%%bash`, and
+# `ls` or `pip install x` alone in a cell. On the server Jupyter's own engine (IPython) reads and runs it
+# (_jupyter). Where that isn't installed (the browser, the phone) the few lines that need no shell are read here.
 
 
 class ShellError(RuntimeError):
@@ -1609,7 +1609,7 @@ class ShellError(RuntimeError):
 
 
 _ASSIGN = re.compile(r"^(\s*)([A-Za-z_]\w*)\s*=\s*!(.+)$")
-_INSTALL = re.compile(r"^(?:(?:\S*/)?python[\d.]*\s+-m\s+)?(?:uv\s+)?pip[\d.]*\s+install\b")
+_INSTALL = re.compile(r"(?:^|[;&|\n])\s*(?:(?:\S*/)?python[\d.]*\s+-m\s+)?(?:uv\s+)?[Pp]ip[\d.]*\s+install\b")
 # Jupyter's own names for a few commands, after a %.
 _ALIASES = {"pip", "conda", "mamba", "uv", "cd", "ls", "pwd", "mkdir", "rmdir", "rm", "cp", "mv", "cat"}
 
@@ -1667,8 +1667,133 @@ def _whole_cell(lines):
     return "\n".join([""] * at + [call])
 
 
-def _parse(code, filename):
-    """The code with its shell lines made into calls, and its tree. Code that is Python as written is left alone."""
+# A name, or a name and what follows it that isn't an assignment or a call. Alone in a cell no such line does anything
+# in Python, so Jupyter looks among its own commands for it (`ls -la`, `pip install x`). shell-lines.ts has the same.
+_ALONE = re.compile(r"[A-Za-z_]\w*(?:\s+(?![=(\[]|\S{1,3}=)\S.*)?")
+
+
+def _alone(code):
+    """The number of the cell's one line, if that is all it has besides comments and Jupyter may know it; None otherwise."""
+    said = [n for n, line in enumerate(code.split("\n")) if line.strip() and not line.lstrip().startswith("#")]
+    return said[0] if len(said) == 1 and _ALONE.fullmatch(code.split("\n")[said[0]].strip()) else None
+
+
+def _is_python(code):
+    try:
+        ast.parse(code)
+        return True
+    except (SyntaxError, ValueError):
+        return False
+
+
+def _read(ip, code):
+    """The cell as Python, read by Jupyter's engine, every line keeping its number."""
+    lines = code.split("\n")
+    first = next((n for n, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("#")), None)
+    if first is None:
+        return code
+    above, cell = "\n" * first, "\n".join(lines[first:])
+    if cell.startswith("%%"):
+        return above + ip.transform_cell(cell)
+    if _alone(code) is not None:
+        with ip.builtin_trap:
+            return above + ip.prefilter_manager.prefilter_lines(lines[first].strip())
+    reader = ip.input_transformer_manager
+    rows = [line + "\n" for line in lines]
+    for clean in reader.cleanup_transforms:  # a pasted >>> or an indent all lines share
+        now = clean(rows)
+        rows = now if len(now) == len(rows) else rows
+    for _ in range(len(rows)):
+        changed, now = reader.do_one_token_transform(rows)
+        if not changed:
+            break
+        gone = len(rows) - len(now)  # one command over several lines became one
+        if gone > 0:
+            at = next(n for n, pair in enumerate(zip(rows, now)) if pair[0] != pair[1])
+            now[at + 1 : at + 1] = ["\n"] * gone
+        rows = now
+    return "".join(rows)
+
+
+def _jupyter(g):
+    """Jupyter's engine (IPython) on the cell's names, None where it isn't installed. Its commands run as the
+    note's do: with the note's packages and home, their output shown as it comes."""
+    try:
+        import functools
+        import shlex
+        import tempfile
+
+        from IPython.core.interactiveshell import InteractiveShell
+        from IPython.utils.text import SList
+        from traitlets.config import Config
+    except ImportError:
+        return None
+    os.environ.setdefault("IPYTHONDIR", tempfile.mkdtemp())
+    config = Config()
+    config.HistoryManager.enabled = False
+    config.InteractiveShell.colors = "nocolor"
+    main = sys.modules.get("__main__")
+    ours = dict(g)
+    InteractiveShell.clear_instance()
+    ip = InteractiveShell.instance(config=config, user_ns=g)
+    sys.modules["__main__"] = main
+    for name in ("exit", "quit"):  # Python's own, which end the run
+        g.pop(name, None)
+
+    def filled(command, depth):
+        # "python" is the note's; the machine's own would install where nothing is kept.
+        command = ip.var_expand(command, depth=depth + 1)
+        own = shlex.quote(sys.executable)
+        return "python" + command[len(own) :] if command.startswith(own + " ") else command
+
+    def system(command):
+        g["_exit_code"] = _spawn(filled(command, 1))[0]
+
+    def getoutput(command, split=True, depth=0):
+        text = _spawn(filled(command, depth + 1), keep=True)[1]
+        return SList(text.splitlines()) if split else text
+
+    def pip(line):
+        system("python -m pip " + line)
+
+    script = ip.magics_manager.registry["ScriptMagics"]
+    shebang = script.shebang
+
+    @functools.wraps(shebang)
+    def as_script(line, cell):
+        was = dict(os.environ)
+        installs = _INSTALL.search(cell)
+        if installs:
+            _make_note_env()
+        os.environ.update(_shell_env())
+        try:
+            return shebang(line, cell)
+        finally:
+            os.environ.clear()
+            os.environ.update(was)
+            if installs:
+                _use_note_env()
+
+    ip.user_ns_hidden.update(ours)
+    ip.system = ip.system_piped = ip.system_raw = system
+    ip.getoutput = getoutput
+    ip.enable_matplotlib = lambda gui=None: (None, "agg")  # figures are captured whichever is asked for
+    ip.register_magic_function(pip, "line", "pip")
+    script.shebang = as_script
+    ip.magics_manager.magics["cell"]["script"] = as_script
+    for name, command in ip.alias_manager.aliases:
+        ip.alias_manager.define_alias(name, command.replace(" --color", ""))
+    return ip
+
+
+def _parse(code, filename, g=None):
+    """The code with its notebook lines made into calls, and its tree. Code that is Python as written is left alone.
+    `g`: the names the cell runs with, when it is about to run."""
+    if g is not None and _has_shell() and (_alone(code) is not None or not _is_python(code)):
+        ip = _jupyter(g)
+        if ip is not None:
+            code = _read(ip, code)
+            return code, ast.parse(code, filename, "exec")
     del _skipped[:]
     lines = code.split("\n")
     whole = _whole_cell(lines)
@@ -1740,7 +1865,7 @@ def _shell_env():
     path = [os.path.dirname(sys.executable), env.get("PATH", os.defpath), "/usr/games"]
     at = _note_env()
     if at and os.path.isdir(os.path.join(at, "py", "bin")):
-        path[:0] = [os.path.join(at, "py", "bin"), os.path.join(at, "npm", "bin"), os.path.join(at, "home", ".local", "bin")]
+        path[:0] = [os.path.join(at, "npm", "bin"), os.path.join(at, "py", "bin"), os.path.join(at, "home", ".local", "bin")]
         env.update({"HOME": os.path.join(at, "home"), "VIRTUAL_ENV": os.path.join(at, "py"), "NPM_CONFIG_PREFIX": os.path.join(at, "npm"), "PIP_CACHE_DIR": "/tmp/cache/pip", "NPM_CONFIG_CACHE": "/tmp/cache/npm"})
     # Commands that aren't installed install themselves the first time (pv_get.sh, next to this file on the server).
     get = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pv_get.sh")
@@ -1753,6 +1878,8 @@ def _shell_env():
             subprocess.run(["bash", get, "--setup", tools], capture_output=True, check=False)
         path.append(tools)
     env["PATH"] = os.pathsep.join(path)
+    # A phone's keyboard starts with a capital: Pip is pip when there is no Pip, as in the Terminal (pv_shell.sh).
+    env["BASH_FUNC_command_not_found_handle%%"] = '() { [ "$1" != "${1,,}" ] && type -P "${1,,}" >/dev/null && { "${1,,}" "${@:2}"; return; }; printf "%s: command not found\\n" "$1" >&2; return 127; }'
     return env
 
 
@@ -1811,9 +1938,9 @@ def _in_this_process(command):
 
 def _shell(command, form="!"):
     """Runs a shell line of the cell, its output shown as it comes. `form`: "!" goes on when it fails, as a
-    notebook does; "bare" (and any install) stops the cell; "lines" gives the output back as a list."""
+    notebook does; "bare" stops the cell; "lines" gives the output back as a list."""
     command = _filled(command, sys._getframe(1)) if form in ("!", "lines") else command
-    install = _INSTALL.match(command)
+    install = _INSTALL.search(command)
     if not _has_shell():
         if install:
             if _session is not None:
@@ -1822,10 +1949,22 @@ def _shell(command, form="!"):
         raise ShellError("A shell command needs the server: choose Run on server for this cell.")
     if form != "lines" and _in_this_process(command):
         return None
+    status, text = _spawn(command, form == "lines")
+    if form == "lines":
+        return text.splitlines()
+    if status and form == "bare":
+        first = command.strip().split("\n")[0]
+        raise ShellError(f"`{first[:200]}` failed (exit {status}): see what it said above.")
+    return None
+
+
+def _spawn(command, keep=False):
+    """Runs a command with the note's packages and home: its exit code, and what it said if `keep`, else shown as it comes."""
     import codecs
     import subprocess
     import threading
 
+    install = _INSTALL.search(command)
     if install:
         _make_note_env()
     sys.stdout.flush()
@@ -1838,7 +1977,7 @@ def _shell(command, form="!"):
         while True:
             data = os.read(p.stdout.fileno(), 65536)
             part = text.decode(data, final=not data)
-            if form == "lines":
+            if keep:
                 kept.append(part)
             elif part:
                 show.write(part)
@@ -1849,18 +1988,13 @@ def _shell(command, form="!"):
     reader = threading.Thread(target=follow, daemon=True)
     reader.start()
     p.wait()
-    reader.join(None if form == "lines" else 2)  # what it left running with & may still hold its output
+    reader.join(None if keep else 2)  # what it left running with & may still hold its output
     if install:
         import importlib
 
         _use_note_env()
         importlib.invalidate_caches()
-    if form == "lines":
-        return "".join(kept).splitlines()
-    if p.returncode and (install or form == "bare"):
-        first = command.strip().split("\n")[0]
-        raise ShellError(f"`{first[:200]}` failed (exit {p.returncode}): see what it said above.")
-    return None
+    return p.returncode, "".join(kept)
 
 
 def _write_cell(name, body, add):
@@ -1871,14 +2005,28 @@ def _write_cell(name, body, add):
     print(f"{'Added to' if add else 'Wrote'} {name}")
 
 
-def _compile(code, filename):
+def _compile(code, filename, g):
     """The code without its last line when that is an expression (shown like a notebook cell's value), and that line."""
-    tree = _parse(code, filename)[1]
+    code, tree = _parse(code, filename, g)
     last = None
-    if tree.body and isinstance(tree.body[-1], ast.Expr):
+    if tree.body and isinstance(tree.body[-1], ast.Expr) and not re.search(r";[ \t]*(?:#.*)?\s*\Z", code):  # a ; hides it
         last = ast.Expression(tree.body.pop().value)
     flags = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
     return compile(tree, filename, "exec", flags=flags), (compile(last, filename, "eval", flags=flags) if last is not None else None)
+
+
+def _show(value):
+    """What the cell's last line gives, as Jupyter shows it: an output of its own if it is one, else in words."""
+    if value is None or _emit(value):
+        return
+    try:
+        import pprint
+
+        plain = type(value).__repr__ in (dict.__repr__, list.__repr__, tuple.__repr__, set.__repr__)
+        text = pprint.pformat(value, sort_dicts=False) if plain else repr(value)
+    except Exception as e:
+        text = f"{type(value).__name__} can't be shown: {e}"
+    print(text)
 
 
 def _awaitable(v):
@@ -1905,7 +2053,7 @@ async def run(code, out_dir, filename="<exec>", globals_=None, vectors=False, on
     global _session
     cwd, before, g = _begin(out_dir, globals_, vectors)
     try:
-        body, last = _compile(code, filename)
+        body, last = _compile(code, filename, g)
         r = eval(body, g)
         if _awaitable(r):
             await r
@@ -1913,7 +2061,7 @@ async def run(code, out_dir, filename="<exec>", globals_=None, vectors=False, on
             value = eval(last, g)
             value = await value if _awaitable(value) else value
             _code_done(on_code_done)
-            _emit(value)
+            _show(value)
         else:
             _code_done(on_code_done)
         return _finish_and_save(cwd, before)
@@ -1943,7 +2091,7 @@ def run_sync(code, out_dir, filename="<exec>", globals_=None, vectors=False):
     global _session
     cwd, before, g = _begin(out_dir, globals_, vectors)
     try:
-        body, last = _compile(code, filename)
+        body, last = _compile(code, filename, g)
         r = eval(body, g)
         if _awaitable(r):
             asyncio.run(r)
@@ -1951,7 +2099,7 @@ def run_sync(code, out_dir, filename="<exec>", globals_=None, vectors=False):
             value = eval(last, g)
             if _awaitable(value):
                 value = asyncio.run(value)
-            _emit(value)
+            _show(value)
         return _finish_and_save(cwd, before)
     except BaseException:
         _finish_and_save(cwd, before)
@@ -1969,6 +2117,12 @@ def user_traceback(exc, filename):
         tb = tb.tb_next
     if tb is not None and isinstance(exc, ShellError):
         tb.tb_next = None  # the line of the cell, not how it was run
+    at = tb
+    while at is not None and at.tb_next is not None:  # nor how Jupyter's engine ran it
+        if re.search(r"[/\\](?:IPython|traitlets)[/\\]|pv_capture\.py$|^<decorator-gen", at.tb_next.tb_frame.f_code.co_filename):
+            at.tb_next = at.tb_next.tb_next
+        else:
+            at = at.tb_next
     return "".join(traceback.format_exception(type(exc), exc, tb if tb is not None else exc.__traceback__))
 
 
