@@ -33,6 +33,8 @@ class Ran internal constructor(
     var problem: String? = null; internal set
     /** The sign-in page whose return was passed on to it, so it isn't asked for again. */
     internal var signedIn: String? = null
+    /** Only the end of what it drew is here: it is asked to draw its screen again. */
+    internal var stale = false
     /** Still going, or about to. */
     val going get() = done == null && problem == null
 }
@@ -81,6 +83,8 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
             b.screen.replies = ""
             all.add(after++, b)
             if (b.going) {
+                b.stale = j.cut && b.screen.whole
+                scope.launch { fit(b) }
                 if (b.open && live == null) live = b
                 follow(b)
             }
@@ -113,6 +117,7 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
         } finally { starting-- }
         changed()
         if (!b.going) return
+        scope.launch { fit(b) } // it may have changed while this started
         live = b
         changed()
         follow(b).join()
@@ -195,19 +200,31 @@ class Terminal(private val machine: Machine, private val scope: CoroutineScope, 
 
     /** The window is another size now: what runs in it is told, once it settles. */
     fun resize(columns: Int, lines: Int) {
-        if (columns == size.columns && lines == size.lines) return
+        if (sized && columns == size.columns && lines == size.lines) return
+        sized = true
         size = Tty(columns, lines)
         settling?.cancel()
         settling = scope.launch {
             delay(250)
-            for (b in blocks) {
-                val job = b.job ?: continue
-                if (!b.open || !b.going) continue
-                b.screen.resize(columns, lines)
-                launch { try { machine.type(job, "\u001b[8;$lines;${columns}t") } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
-            }
+            for (b in blocks) scope.launch { fit(b) }
             changed()
         }
+    }
+    /** Whether the window's size is known yet. */
+    private var sized = false
+    /** Tells a program the window's size when it has another; one that must draw again is told two, as only a change makes it. */
+    private suspend fun fit(b: Ran) {
+        val job = b.job ?: return
+        if (!sized || !b.open || !b.going) return
+        suspend fun tell(lines: Int) { try { machine.type(job, "\u001b[8;$lines;${size.columns}t") } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+        if (b.stale) {
+            b.stale = false
+            tell(size.lines - 1)
+            delay(300)
+        } else if (b.screen.columns == size.columns && b.screen.lines == size.lines) return
+        b.screen.resize(size.columns, size.lines)
+        changed()
+        tell(size.lines)
     }
 
     /** To another of the programs that are going. */
@@ -262,7 +279,8 @@ class Terminals(private val machine: Machine, private val scope: CoroutineScope,
     var on: Terminal = add(1); private set
 
     private fun changed() { changes.value++ }
-    private fun add(tab: Int) = Terminal(machine, scope, size, tab, ::changed, words).also { t -> all = (all + t).sortedBy { it.tab } }
+    private var sized = false
+    private fun add(tab: Int) = Terminal(machine, scope, size, tab, ::changed, words).also { t -> all = (all + t).sortedBy { it.tab }; if (sized) t.resize(size.columns, size.lines) }
 
     suspend fun look() {
         val now = machine.jobs()
@@ -303,6 +321,7 @@ class Terminals(private val machine: Machine, private val scope: CoroutineScope,
 
     fun resize(columns: Int, lines: Int) {
         size = Tty(columns, lines)
+        sized = true
         all.forEach { it.resize(columns, lines) }
     }
 }

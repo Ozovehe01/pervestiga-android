@@ -56,6 +56,17 @@ class TerminalTest {
         assertNull(t.live); assertEquals("name? Ada\nhi", a.screen.text()); assertEquals(0, b.done?.exit); assertEquals("/work", t.cwd)
     }
 
+    @Test fun aWholeScreenProgramComesBackAsItWas() = test { t ->
+        f.now = TerminalNow(listOf(TerminalJob("5", "codex", "\u001b[?1049hhalf", true, null, 90_000, 57, 20)), "/work")
+        backgroundScope.launch { t.look() }; runCurrent()
+        assertTrue(t.live!!.screen.whole); assertEquals(emptyList<String>(), f.asked)
+        // Once the window's size is known, it is made to draw again.
+        t.resize(48, 30); advanceTimeBy(700); runCurrent()
+        assertEquals(listOf("type 5 \u001b[8;29;48t", "type 5 \u001b[8;30;48t"), f.asked)
+        t.resize(48, 30); advanceTimeBy(700); runCurrent()
+        assertEquals(2, f.asked.size)
+    }
+
     @Test fun eachTabIsAShellOfItsOwn() = runTest {
         f.now = TerminalNow(cwd = "/work")
         val all = Terminals(f, backgroundScope)

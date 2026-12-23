@@ -234,14 +234,16 @@ class PhoneMachine(
         val began = System.nanoTime()
         var had = -1L
         var grew = began
+        var new: Long? = null
         fun waited() = (System.nanoTime() - began) / 1e9
         val from = at.coerceAtLeast(0)
         while (true) {
             if (t.size != had) { had = t.size; grew = System.nanoTime() }
             val quiet = (System.nanoTime() - grew) / 1e9
+            if (t.size > from && new == null) new = System.nanoTime()
             // A quick command answers whole; a long one as soon as it has said something new, and paused.
-            // In a terminal someone is watching: at once.
-            val news = t.size > from && if (t.tty != null) quiet > 0.03 else waited() > 1.5 && (quiet > 0.15 || waited() > 3)
+            // In a terminal someone is watching: at once, and one that never pauses (an animation) isn't waited for.
+            val news = t.size > from && if (t.tty != null) quiet > 0.03 || (System.nanoTime() - (new ?: began)) / 1e9 > 0.12 else waited() > 1.5 && (quiet > 0.15 || waited() > 3)
             if (t.end != null || t.size - from >= CHUNK || waited() >= wait.coerceIn(0.0, 50.0) || news) break
             delay(if (t.tty == null) 40 else if (quiet < 3) 15 else 60)
         }
@@ -272,7 +274,10 @@ class PhoneMachine(
 
     private fun shown(t: Task): TerminalJob {
         val from = (t.size - TAIL).coerceAtLeast(0)
-        return TerminalJob(t.id, t.command.take(4_000), String(part(t.out, from, TAIL, true)).trimStart('\uFFFD'), from > 0, t.end, t.size, t.tty?.columns, t.tty?.lines, t.tab)
+        var text = String(part(t.out, from, TAIL, true)).trimStart('\uFFFD')
+        // From where a code or a line begins, never within one; with what still holds of what it had told its terminal.
+        if (from > 0 && t.end == null && t.tty != null) text = modesIn(t.out, from) + text.drop(text.indexOfFirst { it == '\u001b' || it == '\n' }.coerceAtLeast(0))
+        return TerminalJob(t.id, t.command.take(4_000), text, from > 0, t.end, t.size, t.tty?.columns, t.tty?.lines, t.tab)
     }
 
     override suspend fun jobs(): TerminalNow = withContext(Dispatchers.IO) {
@@ -472,6 +477,34 @@ private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1"
         }
 
         /** [max] bytes from [from]; never half a letter at its end unless it is [whole]. */
+        private val MODES = Regex("\u001b(?:\\[\\?([\\d;]+)([hl])|c)")
+        private val SCREENS = setOf("1049", "1047", "47")
+        /**
+         * What a program had told its terminal in the first [end] bytes that still holds, told again: that it has
+         * the whole screen, whether the cursor shows, how keys and pastes come (as pv_machine.py modes()).
+         */
+        internal fun modesIn(f: File, end: Long): String {
+            val on = HashMap<String, String>()
+            RandomAccessFile(f, "r").use { r ->
+                var at = 0L
+                var before = ""
+                while (at < end) {
+                    val raw = ByteArray(minOf(end - at, 1L shl 20).toInt())
+                    r.readFully(raw)
+                    at += raw.size
+                    val s = before + String(raw, Charsets.ISO_8859_1)
+                    var past = 0
+                    for (m in MODES.findAll(s)) {
+                        past = m.range.last + 1
+                        if (m.groupValues[2].isEmpty()) on.clear()
+                        for (n in m.groupValues[1].split(";")) if (n in SCREENS) on["1049"] = m.groupValues[2] else on[n] = m.groupValues[2]
+                    }
+                    before = s.substring(maxOf(past, s.length - 32)) // one that goes on in the next part
+                }
+            }
+            return listOf("1049" to "h", "1" to "h", "25" to "l", "2004" to "h").filter { (n, to) -> on[n] == to }.joinToString("") { (n, to) -> "\u001b[?$n$to" }
+        }
+
         private fun part(f: File, from: Long, max: Long, whole: Boolean): ByteArray = RandomAccessFile(f, "r").use { r ->
             val left = r.length() - from
             if (left <= 0) return ByteArray(0)

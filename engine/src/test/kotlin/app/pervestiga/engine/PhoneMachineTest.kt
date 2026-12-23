@@ -264,6 +264,23 @@ class PhoneMachineTest {
         assertEquals("Thesis/a.csv", m.onPhone("Thesis/a.csv"))
     }
 
+    @Test fun oneThatNeverPausesIsSeenAsItGoes() = runBlocking {
+        val first = m.run("while :; do printf .; sleep 0.01; done", 0.5, tty = app.pervestiga.core.Tty(80, 24))
+        val began = System.nanoTime()
+        assertTrue(m.poll(first.job, first.at, 8.0).text.isNotEmpty())
+        assertTrue((System.nanoTime() - began) / 1e9 < 3)
+        m.stop(first.job); Unit
+    }
+
+    @Test fun whatAProgramToldItsTerminalIsToldAgain() {
+        val f = java.io.File.createTempFile("out", "")
+        fun modes(s: String) = f.writeText(s).let { PhoneMachine.modesIn(f, f.length()) }
+        assertEquals("\u001b[?1049h\u001b[?25l", modes("a\u001b[?1049;2004h\u001b[?25l" + "x".repeat((1 shl 20) - 12) + "\u001b[?2004l"))
+        assertEquals("", modes("\u001b[?1049h\u001b[?1h\u001b[?1l\u001b[?1049l"))
+        assertEquals("", modes("\u001b[?1049h\u001bc"))
+        f.delete()
+    }
+
     @Test fun longOutputComesWholeAndLettersStayWhole() {
         val o = sh("i=0; while [ \$i -lt 9000 ]; do echo \"é日本 \$i\"; i=\$((i+1)); done")
         assertEquals(9000, o.text.trimEnd().lines().size)
