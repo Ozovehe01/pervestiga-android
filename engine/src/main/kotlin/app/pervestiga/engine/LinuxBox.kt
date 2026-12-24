@@ -9,6 +9,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.tukaani.xz.SeekableFileInputStream
+import org.tukaani.xz.SeekableXZInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -34,7 +36,7 @@ class LinuxBox(
     /** PRoot's own settings: where its loader and libraries are (Android); empty for the build machine's PRoot. */
     private val prootEnv: Map<String, String>,
     private val prootArgs: List<String>,
-    /** The system's files, .tar.gz (scripts/linux-image.py). */
+    /** The system's files, .tar.xz (scripts/linux-image.py). */
     private val image: File,
     /** The machine's own folder: its files (root/), PRoot's temporary ones (tmp/). */
     private val home: File,
@@ -47,11 +49,12 @@ class LinuxBox(
 ) {
     val root = File(home, "root")
     private val made = File(home, "made")
-    private val version get() = "${image.length()}-$LAYOUT"
+    /** The system in [image], by the size of what is in it: packed another way, it is the same one and what the user installed stays. */
+    private val version by lazy { "system " + SeekableXZInputStream(SeekableFileInputStream(image)).use { it.length() } + "-$LAYOUT" }
 
     /** Whether this phone can have it (the programs were shipped for its chip). */
     val available: Boolean get() = proot.canExecute() && image.isFile
-    val ready: Boolean get() = made.isFile && made.readText() == version
+    val ready: Boolean get() = made.isFile && made.readText().let { it == version || it.matches(EARLIER) }
 
     /** Unpacks the machine the first time (a few seconds, nothing downloaded). Installed programs stay until [reset]. */
     @Synchronized
@@ -316,6 +319,8 @@ class LinuxBox(
         private const val SIGKILL = 9
         /** Raise when what [prepare] writes changes, so phones set the machine up again. */
         private const val LAYOUT = 2
+        /** What the app's versions before 25 December 2026 wrote for this same system: the size of its file, packed as it was then. */
+        private val EARLIER = Regex("\\d+-$LAYOUT")
         /** In a home folder, what was built for the system it is in. */
         private val BUILT = setOf(".cache", ".local", ".npm", ".cargo", ".rustup")
         private val BASE_ENV = linkedMapOf(

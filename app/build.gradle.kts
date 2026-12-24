@@ -1,4 +1,6 @@
 import java.util.Properties
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
@@ -53,7 +55,9 @@ android {
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("sideload") }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("sideload")
         }
     }
@@ -146,6 +150,17 @@ chaquopy {
             // pyparsing 3.3 deprecates camelCase names older matplotlib calls (imports printed warnings).
             install("pyparsing<3.3")
         }
+    }
+}
+
+// The packages, packed for a small download (what the app never opens left out): scripts/pack-python.py.
+interface Commands { @get:Inject val run: ExecOperations }
+tasks.matching { it.name.matches(Regex("generate.*PythonRequirementsAssets")) }.configureEach {
+    val script = rootProject.file("scripts/pack-python.py")
+    val commands = objects.newInstance<Commands>()
+    inputs.file(script)
+    doLast {
+        outputs.files.asFileTree.filter { it.name.endsWith(".imy") }.forEach { commands.run.exec { commandLine("python3", "-I", script.path, it.path) } }
     }
 }
 

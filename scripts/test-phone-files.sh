@@ -11,7 +11,7 @@ bash scripts/fetch-linux.sh image
 wait $build
 T=$(mktemp -d); trap 'fusermount3 -uz "$T/phone" 2>/dev/null; chmod -R u+rwx "$T"; rm -rf "$T"' EXIT
 mkdir -p "$T"/{root,tmp,kept,phone}
-tar -xzf build/linux-host/linux.tgz -C "$T/root" --no-same-owner
+tar -xJf build/linux-host/linux.txz -C "$T/root" --no-same-owner
 cc -O2 -o "$T/weakfs" proot/test/weakfs.c $(pkg-config --cflags --libs fuse3)
 "$T/weakfs" "$T/kept" "$T/phone" -o "fsname=weakfs"
 cp /etc/resolv.conf "$T/root/etc/resolv.conf"; cp engine/src/test/resources/phone-files.sh "$T/root/tmp/"; cp engine/src/test/resources/names.py "$T/root/tmp/"
