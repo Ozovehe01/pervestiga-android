@@ -173,13 +173,13 @@ class LinuxBoxTest {
         fun app(image: File) = LinuxBox(File("/bin/true"), emptyMap(), emptyList(), image, home, { _, _ -> })
         app(packed(1)).prepare()
         val installed = File(home, "root/usr/local/bin/mine").apply { parentFile.mkdirs(); writeText("x") }
-        assertTrue(app(packed(9)).ready)
+        assertTrue(app(packed(4)).ready)
         File(home, "made").writeText("41263946-2") // as versions before wrote it
-        app(packed(9)).run { assertTrue(ready); prepare() }
+        app(packed(4)).run { assertTrue(ready); prepare() }
         assertTrue(installed.isFile)
         // Another system does come in place of it.
         File(home, "made").writeText("system 1-2")
-        app(packed(9)).run { assertFalse(ready); prepare(); assertTrue(ready) }
+        app(packed(4)).run { assertFalse(ready); prepare(); assertTrue(ready) }
         assertFalse(installed.exists())
     }
 
