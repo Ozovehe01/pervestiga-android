@@ -356,7 +356,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         }
         val m = TOLD.matchEntire(said) ?: return
         val url = m.groupValues[2].takeIf { WEB.matches(it) }
-        if (m.groupValues[1].isNotEmpty()) { if (url != null) { asked = url; page = url } } else { href = url; look = look }
+        if (m.groupValues[1].isNotEmpty()) { if (url != null) { if (m.groupValues[1] == "777;open;") asked = url; page = url } } else { href = url; look = look }
     }
 
     private fun keep() { kept = Kept(x, y, look, first, second, shifted, origin) }
@@ -669,7 +669,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         const val DRAWS = "\u001b[?2026h"
         const val DRAWN = "\u001b[?2026l"
         val ASKS = Regex("\u001b\\[[?>=]?[\\d;]*(?:n|c|\\\$p)")
-        val TOLD = Regex("(?s)(?:8;[^;]*;|(777;open;))(.*)")
+        val TOLD = Regex("(?s)(?:8;[^;]*;|(777;open(?:ed)?;))(.*)")
         val WEB = Regex("https?://[^\\s\\u0000-\\u001f]+")
     }
 }

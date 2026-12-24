@@ -271,8 +271,8 @@
 + * made in its place, since a chain is known by the path it was made at.
 + * That's how npm updates a package: it moves the former one away, installs
 + * the new one, then removes the former one -- whose names led to the files
-+ * of the new one, that were removed with it.  Updating Claude Code left no
-+ * program.  A long @name is cut, for this one to be a valid name too.
++ * of the new one, that were removed with it: the update left no program.
++ * A long @name is cut, for this one to be a valid name too.
 + */
 +static void append_chain_name(char path[PATH_MAX], const char *name)
 +{

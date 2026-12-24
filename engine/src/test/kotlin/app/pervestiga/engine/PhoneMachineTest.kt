@@ -158,14 +158,13 @@ class PhoneMachineTest {
         assertTrue("mine" in p.read("/sdcard/Download/cv.txt").text)
         open = false; allow = true
         assertTrue(sh("cat /sdcard/Download/cv.txt", p).text.endsWith("mine\n")); assertEquals(3, asked.size)
-        assertTrue("/sdcard" in sh("cat /etc/claude-code/CLAUDE.md", p).text)
     }
 
     @Test fun anUpdateOfTheAppBringsNewProgramsToALinuxAlreadySetUp() {
         val tools = File(box.root, "usr/local/lib/pervestiga")
-        File(tools, "get").writeText("#!/bin/sh\n# an earlier one\n"); File(tools, "bin/codex").delete()
+        File(tools, "get").writeText("#!/bin/sh\n# an earlier one\n"); File(tools, "bin/tree").delete()
         File(box.root, "usr/local/installed").writeText("still here")
-        assertEquals("/usr/local/lib/pervestiga/bin/codex\nstill here", sh("type -P codex; cat /usr/local/installed").text)
+        assertEquals("/usr/local/lib/pervestiga/bin/tree\nstill here", sh("type -P tree; cat /usr/local/installed").text)
     }
 
     @Test fun aSignInIsInTheNoteItWasMadeIn() {
@@ -178,14 +177,14 @@ class PhoneMachineTest {
         assertEquals("ada\n", sh("cat ~/.config/gh/hosts.yml", machine("one")).text)
     }
 
-    @Test fun whatTheUserRunsHasTheirOwnSignInAndCodexTheInternet() = runBlocking {
+    @Test fun whatTheUserRunsHasTheirOwnSignInAndNothingElseAdded() = runBlocking {
         suspend fun end(command: String, gpuOk: Boolean?): String { var r = m.run(command, 10.0, tty = app.pervestiga.core.Tty(80, 24), gpuOk = gpuOk); while (r.done == null) r = m.poll(r.job, 0, 10.0); return r.text.trim() }
         assertTrue("name = Ada" in end("cat \"\$GIT_CONFIG_SYSTEM\"", null))
         sh("mkdir -p ~/.config/gh; echo x > ~/.config/gh/hosts.yml")
         try {
             assertTrue(end("cat \"\$GIT_CONFIG_SYSTEM\"", null).contains("!gh auth git-credential"))
             assertEquals("none", end("echo \"\${GIT_CONFIG_SYSTEM:-none}\"", false)) // the Assistant's
-            assertTrue("network_access = true" in sh("cat /etc/codex/config.toml").text)
+            assertEquals("", sh("grep -rl 'Kept by Pervestiga' /etc || true").text)
         } finally { sh("rm -rf ~/.config/gh") }
     }
 

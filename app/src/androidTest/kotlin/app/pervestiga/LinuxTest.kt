@@ -103,7 +103,7 @@ class LinuxTest {
             until("the command that waited") { all(named.job).let { it.done?.exit == 0 && "theirs.txt" in it.text } }
             assertEquals("made here\n", phone("cat /sdcard/Download/pv-test/ours.txt"))
             until("the app in front again") { "MainActivity" in top() }
-            // And it is a folder as on a computer: everything runs there, Claude Code too.
+            // And it is a folder as on a computer: everything runs there, a large npm program too.
             suspend fun typed(command: String): String {
                 val said = StringBuilder(); var r = m.run(command, 20.0, tty = tty, tab = 3)
                 while (true) { said.append(r.text); if (r.done != null) break; r = m.poll(r.job, r.at, 20.0) }

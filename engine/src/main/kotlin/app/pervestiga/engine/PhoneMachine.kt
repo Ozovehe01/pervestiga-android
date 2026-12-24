@@ -110,7 +110,7 @@ class PhoneMachine(
         if (!files.open()) {
             box.phoneFiles(false)
             val needed = PHONE_PATH.containsMatchIn(named)
-            if (needed || t?.own == true) files.ask(needed) { t?.say("Android is asking you to let this terminal see your phone’s files. Allow it, then come back.\n") }
+            if (needed || t?.own == true) files.ask(needed) { t?.say("Allow file access on the Android screen. This continues automatically.\n") }
         }
         box.phoneFiles(files.open())
     }
@@ -207,7 +207,7 @@ class PhoneMachine(
             val going = scope.launch(Dispatchers.IO) { while (true) { delay(NOTE_EVERY_MS); inStep() } }
             try {
                 val end = box.run(
-                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (phoneFiles != null) mapOf("PV_ABOUT" to ABOUT_PHONE) else emptyMap()) + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
+                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
                     here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), input = t.keys, tty = t.tty, onOutput = { text -> t.put(text); t.tty?.let { answers.to(text, it) }?.takeIf { it.isNotEmpty() }?.let { said -> said.chunked(maxOf(2, said.length - 1)).forEach { t.keys?.trySend(it) } } },
                 )
                 exit = end.exit
@@ -523,9 +523,6 @@ private const val PHONE_FILES = "/sdcard"
 
 /** Where Android's programs know the phone's files to be. */
 private val PHONE_PATH = Regex("(?<![\\w./-])/(?:sdcard|storage|mnt/phone)(?![\\w.-])")
-
-/** What an agent the user starts here (Claude Code, Codex) is told of the phone. */
-private const val ABOUT_PHONE = "This is a Linux inside an app on the user's Android phone. /work is the note they have open: note.md is its text, cells/ has a file for each code cell, data/ its data, and results/ what each cell last printed. Changing one of those files changes the note, a new code file in cells/ is a new cell, and deleting a cell's file deletes the cell. The phone's own files (Download, Documents, DCIM and the rest) are in /sdcard, and it works as a folder on a computer does: programs, git, npm and Python environments run there. /mnt/phone is the same folder. Names there don't tell capitals from small letters and can't hold : * ? \" < > |, and a file has one name only (no hard links). If /sdcard holds only a note that Android is asking, tell the user to allow it on their screen; the files are then there at once, without starting again. Changes in /sdcard are made to the user's real files and nothing keeps a copy, so change or delete there only what they asked for. Folders the user connected to this note are in /work by name."
 
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }
