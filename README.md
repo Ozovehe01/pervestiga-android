@@ -6,7 +6,7 @@ The Android app for [Pervestiga](https://pervestiga.vercel.app), a research note
 
 ## Install
 
-Download [pervestiga.apk](https://github.com/Ozovehe01/pervestiga-android/releases/latest/download/pervestiga.apk) on your phone (about 185 MB) and open it. Android will ask you to allow installs from your browser or Files app, because the app isn't on the Play Store. Each new version installs over the last one. A version installed before 13 December 2026 has a different app ID, so this one installs beside it: sign in here, then uninstall the old one.
+Download [pervestiga.apk](https://github.com/Ozovehe01/pervestiga-android/releases/latest/download/pervestiga.apk) on your phone (about 115 MB) and open it. Android will ask you to allow installs from your browser or Files app, because the app isn't on the Play Store. Each new version installs over the last one. A version installed before 13 December 2026 has a different app ID, so this one installs beside it: sign in here, then uninstall the old one.
 
 That file is for 64-bit phones, which is nearly every phone from the last several years. For an older 32-bit phone, use [pervestiga-32bit.apk](https://github.com/Ozovehe01/pervestiga-android/releases/latest/download/pervestiga-32bit.apk). Android 8.0 or newer.
 

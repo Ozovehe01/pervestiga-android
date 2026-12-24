@@ -10,6 +10,7 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     api(project(":core"))
+    implementation(libs.xz)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }

@@ -17,7 +17,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.util.zip.GZIPOutputStream
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.XZInputStream
+import org.tukaani.xz.XZOutputStream
 
 // The workspace's Linux with the build machine's PRoot and the same system the phone gets
 // (scripts/fetch-linux.sh). The phone's own PRoot is tested on Android (androidTest LinuxTest).
@@ -149,7 +151,7 @@ class LinuxBoxTest {
 
     private fun tar(vararg entries: Triple<String, Char, String>): ByteArray {
         val out = ByteArrayOutputStream()
-        GZIPOutputStream(out).use { gz ->
+        XZOutputStream(out, LZMA2Options(1)).use { gz ->
             for ((name, type, body) in entries) {
                 val h = ByteArray(512)
                 fun put(at: Int, s: String) = s.toByteArray().copyInto(h, at)
@@ -162,6 +164,23 @@ class LinuxBoxTest {
             gz.write(ByteArray(1024))
         }
         return out.toByteArray()
+    }
+
+    /** Neither an update that packs the system another way nor the first one that writes its mark this way takes away what the user installed. */
+    @Test fun anUpdateKeepsWhatWasInstalled() {
+        val home = File(work, "machine")
+        fun packed(level: Int) = File(work, "image-$level").apply { XZInputStream(tar(Triple("etc/apt/apt.conf.d/x", '0', "a".repeat(9000))).inputStream()).use { from -> XZOutputStream(outputStream(), LZMA2Options(level)).use { from.copyTo(it) } } }
+        fun app(image: File) = LinuxBox(File("/bin/true"), emptyMap(), emptyList(), image, home, { _, _ -> })
+        app(packed(1)).prepare()
+        val installed = File(home, "root/usr/local/bin/mine").apply { parentFile.mkdirs(); writeText("x") }
+        assertTrue(app(packed(4)).ready)
+        File(home, "made").writeText("41263946-2") // as versions before wrote it
+        app(packed(4)).run { assertTrue(ready); prepare() }
+        assertTrue(installed.isFile)
+        // Another system does come in place of it.
+        File(home, "made").writeText("system 1-2")
+        app(packed(4)).run { assertFalse(ready); prepare(); assertTrue(ready) }
+        assertFalse(installed.exists())
     }
 
     @Test fun anArchiveCantWriteOutsideItsFolder() {

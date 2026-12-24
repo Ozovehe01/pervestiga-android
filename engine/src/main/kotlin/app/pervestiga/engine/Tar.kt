@@ -5,16 +5,16 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
-import java.util.zip.GZIPInputStream
+import org.tukaani.xz.XZInputStream
 
 /**
- * Unpacks a .tar.gz into [into]: files, folders, links and their permissions (ustar, with GNU and pax
+ * Unpacks a .tar.xz into [into]: files, folders, links and their permissions (ustar, with GNU and pax
  * long names). Nothing is written outside [into], whatever the archive's paths say: a path that climbs
  * out, or goes through a link the archive made, is refused.
  */
 fun untar(archive: InputStream, into: File) {
     val root = into.canonicalFile.apply { mkdirs() }
-    val input = GZIPInputStream(archive, 64 * 1024).buffered(64 * 1024)
+    val input = XZInputStream(archive.buffered(64 * 1024)).buffered(64 * 1024)
     val head = ByteArray(512)
     var longName: String? = null
     var longLink: String? = null

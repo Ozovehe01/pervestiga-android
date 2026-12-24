@@ -32,8 +32,8 @@ for t in $TARGETS; do
   export "AR_${r}=$TC/llvm-ar"
   cargo_targets+=(--target "$rust")
 done
-# Thin LTO: much faster to build than upstream's fat LTO, same behaviour.
-export CARGO_PROFILE_RELEASE_LTO=thin
+# Built to be small: it is part of every download, and a cell is checked in a moment either way.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 cargo build --release --locked -p ruff "${cargo_targets[@]}"
 
 for t in $TARGETS; do

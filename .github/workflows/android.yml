@@ -224,6 +224,10 @@ jobs:
         run: |
           for f in apks/app-release-*.apk; do ls -l "$f" | awk '{printf "%s: %.1f MB\n", $9, $5/1048576}'; done | tee -a "$GITHUB_STEP_SUMMARY"
           unzip -l apks/app-release-arm64-v8a.apk | sort -k1 -n -r | head -16
+          # What people download: something large that slips in is seen here, not on their data bill.
+          for abi in arm64-v8a armeabi-v7a; do
+            [ "$(stat -c %s "apks/app-release-$abi.apk")" -le 125000000 ] || { echo "::error::the $abi download is over 125 MB"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v4
         with:
