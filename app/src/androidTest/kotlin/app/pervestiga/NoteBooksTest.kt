@@ -7,9 +7,12 @@ import app.pervestiga.core.Cell
 import app.pervestiga.core.Note
 import app.pervestiga.core.RunOutcome
 import app.pervestiga.core.cellsOf
+import app.pervestiga.data.LocalOutputs
 import app.pervestiga.data.NoteBooks
 import app.pervestiga.data.Offline
+import app.pervestiga.run.CellRun
 import app.pervestiga.run.DeviceRunner
+import app.pervestiga.run.LinuxRun
 import app.pervestiga.run.PhoneMachines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -84,6 +87,40 @@ class NoteBooksTest {
         assertEquals("0.25\n", cell("import train\nopen('data/loss.txt', 'w').write(str(train.loss()))\nprint(train.loss())"))
         assertTrue(shell("pwd; cat data/loss.txt; echo from-the-terminal > data/said.txt").contains("/work\n0.25"))
         assertEquals("from-the-terminal\n\n", cell("print(open('data/said.txt').read())"))
+    }
+
+    /** The cell run as Run does it: where it runs is the app's to find. What it showed, and how it ended. */
+    private fun press(code: String): Pair<RunOutcome, String> = runBlocking {
+        withContext(Dispatchers.Main) {
+            val run = CellRun(context, Cell("$id-b", "u", id, "", "python", code, 1, createdAt = t0, updatedAt = t0))
+            run.runNow("python", code, null) to run.output.joinToString("") { it.text } + run.result?.error?.text.orEmpty()
+        }
+    }
+
+    /** What is installed in the terminal a cell imports, and a command in a cell runs as there: nothing goes to the server. */
+    @Test fun whatIsInstalledInTheTerminalWorksInACell() {
+        // Another cell of the note is no library to look for elsewhere.
+        assertEquals(RunOutcome.Ok to "0.25\n", press("import train; print(train.loss())"))
+        val installed = shell("pip install -q einops && echo installed")
+        assertTrue(installed, installed.trimEnd().endsWith("installed"))
+        assertEquals(RunOutcome.Ok to "3 h w\n0.25\n", press("import einops, train\nprint(*einops.parse_shape(__import__('types').SimpleNamespace(shape=(3, 'h', 'w'), ndim=3), 'c h w').values())\nprint(train.loss())"))
+        // The built-in Python hasn't it, and finds that out as it runs: the cell is run again where it is.
+        val late = press("m = __import__('ein' + 'ops')\nprint(m.__name__)")
+        assertEquals(late.second, RunOutcome.Ok to true, late.first to late.second.endsWith("Running again with the terminal’s Python (requires einops).\neinops\n"))
+        // What no one installed, beside the note's own file: it stays here, and says what to do.
+        val lacks = press("import train, pvnothere")
+        assertTrue(lacks.second, lacks.first == RunOutcome.Error && "Install pvnothere in the Terminal" in lacks.second && "No module named 'pvnothere'" in lacks.second)
+        val command = press("!cat cells/train.py; pwd")
+        assertEquals(RunOutcome.Ok to "def loss(): return 0.25\n/work\n", command)
+        // Beside it, a library the built-in Python has is installed once, and its figure is kept as ever.
+        val out = File(context.cacheDir, "py-out/$id")
+        val said = StringBuilder()
+        val r = runBlocking { withContext(Dispatchers.Main) {
+            DeviceRunner.run(context, this, "python", "import einops\nimport matplotlib.pyplot as plt\nplt.plot([1, 3, 2])\nplt.show()", onStatus = {}, onOutput = { _, s -> said.append(s) }, timeoutMs = 600_000, outDir = out, noteId = id, linux = LinuxRun(byUser = true)).done.await()
+        } }
+        assertEquals(r.error?.text ?: "$said", RunOutcome.Ok, r.outcome)
+        val kinds = LocalOutputs.read(out)!!.manifest.items.flatMap { it.files.values }.map { it.substringAfterLast('.') }
+        assertTrue("$kinds", kinds.containsAll(listOf("png", "svg", "pdf")))
     }
 
     @Test fun aFileChangedInTheTerminalChangesTheNote() = runBlocking {

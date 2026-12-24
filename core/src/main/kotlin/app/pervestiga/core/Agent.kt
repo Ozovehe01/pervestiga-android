@@ -589,6 +589,8 @@ interface AgentNote {
     suspend fun setCode(id: String, code: String)
     /** Runs a cell on the phone (moving to the server by itself when it must), or on the server when [where] is "server"; returns once its run is saved. */
     suspend fun run(id: String, where: String? = null, gpuOk: Boolean = false)
+    /** Where a cell with this code runs, "server" or null for here, when the agent asked for [asked]; [again]: it failed here for lack of a library. */
+    fun runsWhere(language: String, code: String, asked: String?, again: Boolean = false): String? = if (again) "server" else runPlace(language, code, asked)
     /** Deletes a cell (cells the agent added: delete_cell, and Undo). */
     suspend fun remove(id: String)
     /** Replaces the note's text (write_note, replace_note, and Undo); saved like typing. */
@@ -1140,7 +1142,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                 else -> guardRun(note, cell.language, cell.content)?.let { (text, count) ->
                     "Cell $n wasn't run: $text" to AgentAction("Cell $n check failed · not run, $count issue${if (count == 1) "" else "s"}", "fail", cell.id, ActionDetail("text", text))
                 } ?: run {
-                    var where = runPlace(cell.language, cell.content, call.where)
+                    var where = note.runsWhere(cell.language, cell.content, call.where)
                     // The phone's files aren't on the server: said before a run is spent finding out.
                     val phone = phonePathsIn(cell.content, note.files?.folders().orEmpty())
                     if (where == "server" && phone.isNotEmpty()) return "Cell $n wasn't run: it would run on the server. ${notOnServer(phone.first())}" to
@@ -1157,7 +1159,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                     var after = note.read().third.firstOrNull { it.id == cell.id }
                     // A library the phone doesn't have: run again on the server by itself, without the model.
                     val failed = after?.lastRun?.takeIf { it.outcome == RunOutcome.Error }
-                    if (where != "server" && phone.isEmpty() && after?.language == "python" && failed != null && Regex("ModuleNotFoundError|No module named").containsMatchIn(failed.errorLine ?: failed.stderr)) {
+                    if (where != "server" && phone.isEmpty() && after?.language == "python" && failed != null && failed.where != "server" && Regex("ModuleNotFoundError|No module named").containsMatchIn(failed.errorLine ?: failed.stderr) && note.runsWhere(cell.language, cell.content, null, again = true) == "server") {
                         where = "server"
                         note.run(cell.id, where, gpuOk)
                         after = note.read().third.firstOrNull { it.id == cell.id }

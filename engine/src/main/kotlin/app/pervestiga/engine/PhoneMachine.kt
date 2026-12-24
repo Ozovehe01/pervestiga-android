@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,6 +35,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -51,6 +58,9 @@ class PhoneHome(
     /** Whether it is quick to bring in whole; a large one is, once a command names it. */
     val small: () -> Boolean,
 )
+
+/** How a cell's run ended: [error] is its traceback, or what went wrong; null when it came to its end. */
+class CellEnd(val error: String?, val timedOut: Boolean, val elapsedMs: Long)
 
 /** The phone's own files: where they are ([at]), and whether the user has opened them to the app now. */
 class PhoneFilesHere(
@@ -105,12 +115,12 @@ class PhoneMachine(
     }
 
     /** What is about to be done names the phone's files, or the user is at the terminal: Android asks for them if it hasn't. */
-    private suspend fun openFor(named: String, t: Task? = null) {
+    private suspend fun openFor(named: String, atTerminal: Boolean = false, say: (String) -> Unit = {}) {
         val files = phoneFiles ?: return
         if (!files.open()) {
             box.phoneFiles(false)
             val needed = PHONE_PATH.containsMatchIn(named)
-            if (needed || t?.own == true) files.ask(needed) { t?.say("Allow file access on the Android screen. This continues automatically.\n") }
+            if (needed || atTerminal) files.ask(needed) { say("Allow file access on the Android screen. This continues automatically.\n") }
         }
         box.phoneFiles(files.open())
     }
@@ -190,50 +200,67 @@ class PhoneMachine(
         val began = System.nanoTime()
         fun seconds() = Math.round((System.nanoTime() - began) / 1e7) / 100.0
         var exit: Int? = null
-        awake(true)
         try {
-            if (!box.ready) { t.say("Setting up Linux (first use only)…\n"); box.prepare() }
-            openFor("${t.command}\n${shell(t.tab).cwd}", t)
-            inStep()
-            settle(t.tab, t.own)
-            val at = shell(t.tab)
-            val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
-            // Someone at the terminal decides how long their own command goes on.
-            val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
-            val bridge = phone?.let { PhoneBridge(it) { p -> place(whole(p), here) } }
-            // An answer goes in two pieces: whole, one about its size would be taken for a new size (LinuxBox.SIZE).
-            val answers = TerminalAnswers()
-            // A long one (an editor, Claude Code) changes the note as it goes, and sees what the user changes.
-            val going = scope.launch(Dispatchers.IO) { while (true) { delay(NOTE_EVERY_MS); inStep() } }
-            try {
+            var at = shell(t.tab)
+            amid({ "${t.command}\n${at.cwd}" }, t.own, { settle(t.tab, t.own); at = shell(t.tab) }, { t.say(it) }, t) { here, folders, env ->
+                // Someone at the terminal decides how long their own command goes on.
+                val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
+                // An answer goes in two pieces: whole, one about its size would be taken for a new size (LinuxBox.SIZE).
+                val answers = TerminalAnswers()
                 val end = box.run(
-                    t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
-                    here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), input = t.keys, tty = t.tty, onOutput = { text -> t.put(text); t.tty?.let { answers.to(text, it) }?.takeIf { it.isNotEmpty() }?.let { said -> said.chunked(maxOf(2, said.length - 1)).forEach { t.keys?.trySend(it) } } },
+                    t.command, work.files, at.cwd, time, (if (t.tty != null) env - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else env), at.env,
+                    folders, input = t.keys, tty = t.tty, onOutput = { text -> t.put(text); t.tty?.let { answers.to(text, it) }?.takeIf { it.isNotEmpty() }?.let { said -> said.chunked(maxOf(2, said.length - 1)).forEach { t.keys?.trySend(it) } } },
                 )
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
                 if (exit == LinuxBox.KILLED) t.say(ENDED_BY_PHONE)
                 if (!t.gone) keep(t.tab, Shell(end.cwd, end.kept, at.used || t.own))
-            } finally {
-                going.cancel()
-                bridge?.close()
-                t.keys?.close()
-                // Also when it was stopped: what it had finished writing is the user's.
-                withContext(NonCancellable) { sync.withLock { saveOut(t, here) }; inStep() }
             }
         } catch (e: CancellationException) {
             if (t.why.isEmpty()) t.why = "stopped"
         } catch (e: Throwable) {
             t.why = (e as? FriendlyException)?.message ?: e.message ?: "the phone couldn’t run it"
         } finally {
+            t.keys?.close()
             t.end = JobEnd(exit.takeIf { t.why.isEmpty() }, t.why, seconds())
             withContext(NonCancellable) { runCatching { remember() } }
+        }
+    }
+
+    /**
+     * What a command and a cell have around them. The phone is kept awake; the phone's files are asked for when
+     * [named] names them; the note and the user's folders are as they are now before [block], which is given the
+     * places and settings to run with; and what it changed is saved after it. [ready] is done once the note is in step.
+     */
+    private suspend fun amid(named: () -> String, own: Boolean, ready: suspend () -> Unit, say: (String) -> Unit, task: Task? = null, block: suspend (here: List<PhoneHome>, folders: Map<String, File>, env: Map<String, String>) -> Unit) {
+        awake(true)
+        try {
+            if (!box.ready) { say("Setting up Linux (first use only)…\n"); box.prepare() }
+            openFor(named(), task?.own == true, say)
+            inStep()
+            ready()
+            val here = sync.withLock { bringIn(named(), say) }
+            val bridge = phone?.let { PhoneBridge(it) { p -> place(whole(p), here) } }
+            // A long one (an editor, Claude Code) changes the note as it goes, and sees what the user changes.
+            val going = scope.launch(Dispatchers.IO) { while (true) { delay(NOTE_EVERY_MS); inStep() } }
+            try {
+                block(
+                    here, here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(this.own)),
+                    ENV + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (own) mapOf("PV_OWN" to "1") else emptyMap()),
+                )
+            } finally {
+                going.cancel()
+                bridge?.close()
+                // Also when it was stopped: what it had finished writing is the user's.
+                withContext(NonCancellable) { sync.withLock { saveOut(here, say, task) }; inStep() }
+            }
+        } finally {
             awake(false)
         }
     }
 
     /** The user's folders as they are now: small ones always, a large one once something names it. */
-    private suspend fun bringIn(t: Task, named: String): List<PhoneHome> {
+    private suspend fun bringIn(named: String, say: (String) -> Unit): List<PhoneHome> {
         val all = homes()
         for (h in all) {
             File(work.files, h.name).mkdirs() // its place, where it is seen
@@ -243,30 +270,30 @@ class PhoneMachine(
                 // What an earlier command left unsaved (the app was closed under it) goes out first.
                 if (first && h.canEdit) h.workspace.saveTo(h.folder)
                 val b = h.workspace.bring(h.folder)
-                if (first && b.brought.size > 200) t.say("Opened ${h.name}: ${b.brought.size} files.\n")
-                if (first && b.tooBig.isNotEmpty()) t.say("Not opened here, too large: ${some(b.tooBig.map { "${h.name}/$it" })}\n")
+                if (first && b.brought.size > 200) say("Opened ${h.name}: ${b.brought.size} files.\n")
+                if (first && b.tooBig.isNotEmpty()) say("Not opened here, too large: ${some(b.tooBig.map { "${h.name}/$it" })}\n")
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 opened.remove(h.name)
-                t.say("${h.name} couldn’t be opened: ${e.message ?: "the phone gave an error"}\n")
+                say("${h.name} couldn’t be opened: ${e.message ?: "the phone gave an error"}\n")
             }
         }
         return all
     }
 
     /** What the command changed in the user's folders is saved there. */
-    private fun saveOut(t: Task, here: List<PhoneHome>) {
+    private fun saveOut(here: List<PhoneHome>, say: (String) -> Unit, t: Task?) {
         // A program still running may be in the middle of a file: that one goes with the next command, or when it ends.
-        val settled = if (tasks.values.any { it !== t && it.end == null }) System.currentTimeMillis() - 2_000 else null
+        val settled = if (tasks.values.any { it !== t && it.end == null } || cells.size > (if (t == null) 1 else 0)) System.currentTimeMillis() - 2_000 else null
         for (h in here) if (h.name in opened) try {
             if (!h.canEdit) {
                 val made = h.workspace.changes()
-                if (made.isNotEmpty()) t.say("${h.name} is connected for reading only, so this isn’t saved on the phone: ${some(made.map { "${h.name}/${it.path}" })}\n")
+                if (made.isNotEmpty()) say("${h.name} is connected for reading only, so this isn’t saved on the phone: ${some(made.map { "${h.name}/${it.path}" })}\n")
                 continue
             }
             val s = h.workspace.saveTo(h.folder, before = settled)
-            if (s.clashes.isNotEmpty()) t.say("Changed on the phone meanwhile, so not saved over: ${some(s.clashes.map { "${h.name}/$it" })}\n")
+            if (s.clashes.isNotEmpty()) say("Changed on the phone meanwhile, so not saved over: ${some(s.clashes.map { "${h.name}/$it" })}\n")
         } catch (e: Exception) {
-            t.say("Not everything was saved in ${h.name} on the phone: ${e.message ?: "it gave an error"}\n")
+            say("Not everything was saved in ${h.name} on the phone: ${e.message ?: "it gave an error"}\n")
         }
     }
 
@@ -303,11 +330,66 @@ class PhoneMachine(
     private fun FileChange.said() = when (kind) { ChangeKind.Added -> "added"; ChangeKind.Changed -> "changed"; ChangeKind.Deleted -> "deleted" }
     private fun going() = tasks.values.filter { it.end == null }.map { it.id }
 
-    /** Whether a command is running. */
-    val busy get() = tasks.values.any { it.end == null }
+    // ------------------------------------------------------------------ cells
 
-    /** Stops every command that is running. */
-    fun stopAll() { for (t in tasks.values) if (t.end == null) { t.stopped = true; t.work.cancel() } }
+    private val cells = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
+
+    /**
+     * Runs a Python cell of the note as the terminal would, in the same folder and with the same Python, so what was
+     * installed there can be imported ([cell.py][LinuxBox.CELL]). Its figures, tables and numbers are put in [out], as
+     * pv_capture does. [needs]: the libraries it can't do without; when one isn't installed nothing runs, and the error
+     * says which. [get]: others it uses, each with the name it is installed by when missing. [say]: said among its errors once it has all
+     * it needs. [own]: the user runs it, not the Assistant.
+     */
+    suspend fun cell(
+        code: String, out: File, needs: List<String> = emptyList(), get: Map<String, String> = emptyMap(), own: Boolean = true, timeoutMs: Long? = null, say: String? = null,
+        onStart: () -> Unit = {}, onError: (String) -> Unit = {}, onOutput: (String) -> Unit,
+    ): CellEnd = coroutineScope {
+        if (!box.available) throw FriendlyException("This phone can’t run Linux programs.")
+        val me = coroutineContext[Job]!!
+        cells += me
+        val job = File(jobsDir, "cell-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        try {
+            File(job, "code").writeText(code)
+            File(job, "needs").writeText(needs.joinToString("\n"))
+            File(job, "get").writeText(get.entries.joinToString("\n") { (name, package_) -> "$name $package_" })
+            File(job, "say").writeText(say.orEmpty())
+            out.mkdirs()
+            var end: CellEnd? = null
+            amid({ code }, own, {}, onError) { here, folders, env ->
+                onStart()
+                val r = box.run(
+                    // An environment made in the note's folder is the note's.
+                    "p=.venv/bin/python3; [ -x \$p ] || p=python3; exec \$p ${LinuxBox.CELL} ${LinuxBox.CELL_JOB} ${LinuxBox.CELL_OUT}",
+                    work.files, LinuxBox.WORK, timeoutMs, env - "CI", folders = folders + mapOf(LinuxBox.CELL_JOB to job, LinuxBox.CELL_OUT to out), onError = onError, onOutput = onOutput,
+                )
+                savedFrom(out, here)
+                val said = runCatching { File(job, "end").readText() }.getOrNull()
+                end = CellEnd(if (r.timedOut) null else said?.ifEmpty { null } ?: if (said != null) null else if (r.exit == LinuxBox.KILLED) ENDED_BY_PHONE.trim() else "Python stopped unexpectedly (exit ${r.exit}).", r.timedOut, r.elapsedMs)
+            }
+            end!!
+        } finally {
+            cells -= me
+            job.deleteRecursivelyNoFollow()
+        }
+    }
+
+    /** The files a cell gave to save_data(), named as the phone finds them. */
+    private fun savedFrom(out: File, here: List<PhoneHome>) {
+        val f = File(out, "manifest.json").takeIf { it.isFile } ?: return
+        val all = runCatching { json.parseToJsonElement(f.readText()).jsonObject }.getOrNull() ?: return
+        val saved = (all["saved"] as? JsonArray)?.takeIf { it.isNotEmpty() } ?: return
+        f.writeText(JsonObject(all + ("saved" to JsonArray(saved.map { s ->
+            val path = (s as? JsonObject)?.get("path")?.jsonPrimitive?.contentOrNull ?: return@map s
+            JsonObject(s + ("path" to JsonPrimitive(place(normal(path), here).path)))
+        }))).toString())
+    }
+
+    /** Whether a command or a cell is running. */
+    val busy get() = cells.isNotEmpty() || tasks.values.any { it.end == null }
+
+    /** Stops every command and cell that is running. */
+    fun stopAll() { for (t in tasks.values) if (t.end == null) { t.stopped = true; t.work.cancel() }; for (c in cells) c.cancel() }
 
     override suspend fun stop(job: String): ShellOutput {
         val t = task(job)

@@ -79,9 +79,9 @@ class LinuxBox(
 
     /** The programs this machine gets by itself, and what opens a page or a file on the phone: written again when an update of the app changed them. */
     private fun tools(system: File) {
-        if (runCatching { listOf("get", "open").all { File(system, "usr/local/lib/pervestiga/$it").readText() == part(it) } }.getOrDefault(false)) return
+        if (runCatching { OWN.all { File(system, "usr/local/lib/pervestiga/$it").readText() == part(it) } }.getOrDefault(false)) return
         val tools = File(system, "usr/local/lib/pervestiga").apply { mkdirs() }
-        for (name in listOf("get", "open")) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
+        for (name in OWN) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
         File(tools, "phone").delete() // an earlier version's
         val bin = File(tools, "bin").apply { deleteRecursivelyNoFollow(); mkdirs() }
         fun link(name: String, to: String) = java.nio.file.Files.createSymbolicLink(File(bin, name).toPath(), File(to).toPath())
@@ -154,6 +154,7 @@ class LinuxBox(
      * a terminal shows them, comes as it's written. Cancelling, or the time limit, stops the
      * command and everything it started. [kept]: what an earlier command left exported ([CommandEnd.kept]).
      * [folders]: more folders, each seen at its place in the machine. [input] is what it reads (the terminal's typed keys); null: nothing.
+     * [onError]: its errors, apart from the rest; null: together.
      * [tty]: it runs in a terminal of this many columns and lines, so programs talk to a person: they ask, colour and redraw.
      */
     suspend fun run(
@@ -166,6 +167,7 @@ class LinuxBox(
         folders: Map<String, File> = emptyMap(),
         input: kotlinx.coroutines.channels.ReceiveChannel<String>? = null,
         tty: Tty? = null,
+        onError: ((String) -> Unit)? = null,
         onOutput: (String) -> Unit,
     ): CommandEnd = withContext(Dispatchers.IO) {
         prepare()
@@ -180,7 +182,7 @@ class LinuxBox(
         File(after, "command").writeText(command)
         if ("PV_OWN" in env) File(after, "own").writeText(git(true).orEmpty())
         if (tty != null) File(after, "size").writeText("cols ${tty.columns} rows ${tty.lines}")
-        File(root, AFTER).mkdirs() // PRoot would make it itself, as a folder nobody can open
+        for (at in listOf(AFTER, CELL_JOB, CELL_OUT)) File(root, at).mkdirs() // PRoot would make it itself, as a folder nobody can open
         if (kept.isNotEmpty()) File(after, "env").writeText(kept)
         val started = System.nanoTime()
         val stopping = java.util.concurrent.atomic.AtomicBoolean() // PRoot's own words about being stopped aren't the command's
@@ -191,7 +193,7 @@ class LinuxBox(
                 "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK") + (folders + standIns()).flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-b", "${after.path}:$AFTER", "-w", "/",
                 "/usr/bin/env", "-i",
             ) + (BASE_ENV + mapOf("PV_HOME" to AFTER, "PV_RUN" to AFTER, "PV_WORKDIR" to WORK) + env).map { (k, v) -> "$k=$v" } + if (tty != null) listOf("/usr/bin/script", "-qefc", "exec /bin/bash $AFTER/shell", "/dev/null") else listOf("/bin/bash", "$AFTER/shell"),
-        ).redirectErrorStream(true).apply {
+        ).redirectErrorStream(onError == null).apply {
             environment().clear()
             environment()["PROOT_TMP_DIR"] = tmp.path
             environment().putAll(prootEnv)
@@ -199,7 +201,8 @@ class LinuxBox(
         try {
             coroutineScope {
                 val ended = CompletableDeferred<Unit>()
-                val reader = async { p.inputStream.use { read(it) { text -> if (!stopping.get()) onOutput(text) } }; ended.complete(Unit) }
+                val errors = onError?.let { said -> async { p.errorStream.use { read(it) { text -> if (!stopping.get()) said(text) } } } }
+                val reader = async { p.inputStream.use { read(it) { text -> if (!stopping.get()) onOutput(text) } }; errors?.await(); ended.complete(Unit) }
                 // Android ended PRoot itself: what it was running is left with nobody to answer for its files, and would hold the output open.
                 val watcher = async {
                     while (p.isAlive) delay(250)
@@ -274,6 +277,7 @@ class LinuxBox(
         if (p.isAlive) p.destroyForcibly()
         for (one in started + late) if (inBox(one)) runCatching { signal(one, SIGKILL) }
         runCatching { p.inputStream.close() }
+        runCatching { p.errorStream.close() }
     }
 
     /** This machine's programs that no PRoot runs any more. */
@@ -319,6 +323,12 @@ class LinuxBox(
             "TERM" to "xterm-256color", "LANG" to "C.UTF-8", "TMPDIR" to "/tmp", "GIT_TERMINAL_PROMPT" to "0", "PAGER" to "cat", "GIT_PAGER" to "cat", "APT_PAGER" to "cat",
             "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "open", "PV_OPEN" to "$TOOLS/.open",
         )
+        /** The app's own files in it (resources/linux; pv_capture.py is the app's Python's too). */
+        private val OWN = listOf("get", "open", "cell.py", "pv_capture.py")
+        /** What runs a note's cell ([PhoneMachine.cell]). */
+        internal const val CELL = "/usr/local/lib/pervestiga/cell.py"
+        internal const val CELL_JOB = "/run/cell"
+        internal const val CELL_OUT = "/run/cell-out"
         /** The self-installing commands, after everything else on PATH. */
         private const val TOOLS = "/usr/local/lib/pervestiga/bin"
         private fun part(name: String) = LinuxBox::class.java.getResourceAsStream("/linux/$name")!!.use { it.reader().readText() }

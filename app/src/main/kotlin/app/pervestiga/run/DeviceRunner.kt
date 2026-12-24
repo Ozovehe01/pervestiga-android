@@ -11,6 +11,9 @@ import app.pervestiga.engine.RuffProcess
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
+/** A run with the terminal's Python ([LinuxRunner.run]). */
+class LinuxRun(val byUser: Boolean, val after: String? = null)
+
 /**
  * Runs Python on the phone, for free, as the web does in the browser, with a native engine
  * (no WebView, no download): embedded CPython (PythonService, its own process). Events reach
@@ -32,6 +35,8 @@ object DeviceRunner {
         outDir: File? = null,
         /** The note it is a cell of: it runs in that note's folder (NoteBooks). */
         noteId: String? = null,
+        /** Python: with the terminal's own (LinuxRunner), for the user or the Assistant; null: with the built-in one. */
+        linux: LinuxRun? = null,
     ): RunHandle {
         val status = onStatus
         val output = onOutput
@@ -40,7 +45,9 @@ object DeviceRunner {
             override fun onOutput(stream: Stream, text: String) = onMain { output(stream, text) }
         }
         return when (language) {
-            "python" -> PythonRunner.run(context, scope, code, events, timeoutMs, outDir, noteId)
+            "python" ->
+                if (linux != null && noteId != null) LinuxRunner.run(context, scope, code, events, timeoutMs, outDir ?: File(context.cacheDir, "py-out/linux"), noteId, linux.byUser, linux.after)
+                else PythonRunner.run(context, scope, code, events, timeoutMs, outDir, noteId)
             else -> throw IllegalArgumentException("$language doesn't run on the device")
         }
     }

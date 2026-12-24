@@ -4,7 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 
 /**
- * Python runs on the phone take turns: one at a time in the ":python" process, so each has the
+ * Python runs on the phone take turns, in the ":python" process or the phone's Linux, so each has the
  * phone's memory to itself. A run that starts second waits, saying so, and can still be stopped
  * while it waits. Main thread only.
  */

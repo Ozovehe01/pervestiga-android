@@ -12,6 +12,7 @@ import app.pervestiga.core.LastRun
 import app.pervestiga.core.Logged
 import app.pervestiga.core.OutputBuffer
 import app.pervestiga.core.PlaceKind
+import app.pervestiga.core.PythonHome
 import app.pervestiga.core.RunHandle
 import app.pervestiga.core.RunLive
 import app.pervestiga.core.RunOutcome
@@ -196,9 +197,10 @@ class CellRun(private val context: Context, private val cellId: String, private 
             result = said
             return track(persistRun(emptyList(), said, "browser", src, null))
         }
-        // A Python cell importing a library only the server has (PyTorch, XGBoost, transformers, …) runs
-        // there straight away, for Run, Run all and the Assistant alike (the web's cell-block run()).
-        val serverLibs = serverLibs(lang, src, asked)
+        // A Python cell importing a library the phone hasn't got (PyTorch, XGBoost, transformers, …) runs on
+        // the server straight away, for Run, Run all and the Assistant alike (the web's cell-block run()).
+        val home = homeFor(lang, src, asked)
+        val serverLibs = if (home == PythonHome.Server) serverOnlyImports(src) else emptyList()
         val where = whereFor(lang, src, asked)
         val onDevice = where == "browser" && runsOnDevice(lang)
         if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
@@ -208,26 +210,42 @@ class CellRun(private val context: Context, private val cellId: String, private 
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
         if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "Running on the server (requires ${serverLibs.take(3).joinToString(", ")}).\n")
-        if (!onDevice) phonePathsIn(src, PhoneStore.connected.value).firstOrNull()?.let { p ->
+        fun awayFromFiles() = phonePathsIn(src, PhoneStore.connected.value).firstOrNull()?.let { p ->
             buffer.add(Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
         }
+        if (!onDevice) awayFromFiles()
         // pv_capture writes figures, tables and charts here (device runs) / server runs' are unpacked here.
         val outDir = newOutDir()
         var serverOutputs: LocalOutputs? = null
+        val byUser = !AgentRuns.running(cellId)
+        fun here(linux: LinuxRun?) = DeviceRunner.run(context, scope, lang, src, onStatus = { status = it }, onOutput = { s, txt -> buffer.add(s, txt) }, outDir = outDir, noteId = noteId, linux = linux)
         val h = if (onDevice) {
-            DeviceRunner.run(context, scope, lang, src, onStatus = { status = it }, onOutput = { s, txt -> buffer.add(s, txt) }, outDir = outDir, noteId = noteId)
+            here(if (home == PythonHome.Linux) LinuxRun(byUser) else null)
         } else {
             ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
         }
         handle = h
         return track(scope.launch {
-            val r = h.done.await()
+            var r = h.done.await()
             if (r.declined) return@launch before()
-            // A library the code needs only at run time (pandas' to_excel needs openpyxl): the phone
-            // didn't have it, the server does, so it goes on there by itself (the web's cell-block run()).
-            val lacking = if (onDevice && lang == "python" && r.outcome == RunOutcome.Error && runsOnServer(lang)) missingOnDevice(r.error?.text) else null
+            // A library the code needs only at run time (pandas' to_excel needs openpyxl), or that isn't installed
+            // in the terminal: the phone's other Python may have it, and the server does, so it goes on there by
+            // itself (the web's cell-block run()). A cell that uses the note's own files stays with them.
+            fun lacking(of: RunResult) = if (onDevice && lang == "python" && of.outcome == RunOutcome.Error) missingOnDevice(of.error?.text) else null
+            lacking(r)?.takeIf { home == PythonHome.BuiltIn && LinuxRunner.has(context) && PhoneMachines.used(context) }?.let { library ->
+                val again = here(LinuxRun(byUser, library))
+                handle = again
+                val it = again.done.await()
+                if (lacking(it) != library) r = it
+            }
+            var lacking = lacking(r)?.takeIf { runsOnServer(lang) }
+            if (lacking != null && LinuxRunner.usesOwn(context, noteId, src)) {
+                buffer.add(Stream.Stderr, "This cell uses the note’s own files, so it runs on the phone. Install $lacking in the Terminal to run it.\n")
+                lacking = null
+            }
             if (lacking == null) return@launch finish(buffer, r, onDevice, src, outDir, serverOutputs).join()
             buffer.add(Stream.Stderr, "Running on the server (requires $lacking).\n")
+            awayFromFiles()
             val s = ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
             handle = s
             val sr = s.done.await()
@@ -271,15 +289,14 @@ class CellRun(private val context: Context, private val cellId: String, private 
         return result?.outcome ?: RunOutcome.Stopped
     }
 
-    companion object {
-        private fun serverLibs(lang: String, src: String, asked: String) =
-            if (lang == "python" && asked == "browser" && runsOnServer(lang)) serverOnlyImports(src) else emptyList()
+    /** What runs a Python cell asked for on the phone; null for anything else, and when the cell says where itself (Where it runs…). */
+    private fun homeFor(lang: String, src: String, asked: String): PythonHome? =
+        if (lang != "python" || asked != "browser" || !runsOnServer(lang) || readPlace(lang, src).kind != PlaceKind.Auto) null else LinuxRunner.homeOf(context, noteId, src)
 
-        /** Where a run asked for on [asked] really goes: the server for its libraries, or because the cell says so (Where it runs…). */
-        private fun whereFor(lang: String, src: String, asked: String): String {
-            val chosen = runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Auto
-            return if (chosen || serverLibs(lang, src, asked).isNotEmpty()) "server" else asked
-        }
+    /** Where a run asked for on [asked] really goes: the server for its libraries, or because the cell says so. */
+    private fun whereFor(lang: String, src: String, asked: String): String {
+        val chosen = runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Auto
+        return if (chosen || homeFor(lang, src, asked) == PythonHome.Server) "server" else asked
     }
 }
 

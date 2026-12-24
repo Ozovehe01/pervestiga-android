@@ -47,6 +47,9 @@ object PhoneMachines {
     /** Whether this phone can have it. */
     fun available(context: Context) = box(context.applicationContext).available
 
+    /** Whether it has been used, so something may be installed in it. */
+    fun used(context: Context) = box(context.applicationContext).ready
+
     /** The note's; null when this phone can't have one. */
     @Synchronized
     fun of(context: Context, noteId: String): PhoneMachine? {

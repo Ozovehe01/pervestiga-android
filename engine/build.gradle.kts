@@ -14,6 +14,9 @@ dependencies {
     testImplementation(libs.coroutines.test)
 }
 
+// What keeps a cell's outputs is one file, the phone's built-in Python's and this Linux's (PhoneMachine.cell).
+tasks.processResources { from("../app/src/main/python/pv_capture.py") { into("linux") } }
+
 tasks.test {
     maxParallelForks = 3 // the Linux tests wait more than they work
     environment("LC_ALL", "C.UTF-8") // file names are UTF-8 on Android, whatever this machine says

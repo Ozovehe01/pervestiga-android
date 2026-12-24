@@ -164,6 +164,13 @@ class LiveNote(private val context: Context, private val noteId: String) : Agent
         }
     }
 
+    override fun runsWhere(language: String, code: String, asked: String?, again: Boolean): String? = when {
+        language != "python" || asked == "server" -> super.runsWhere(language, code, asked, again)
+        // A cell that uses the note's other files can't go where they aren't.
+        again -> if (LinuxRunner.usesOwn(context, noteId, code)) null else "server"
+        else -> if (LinuxRunner.homeOf(context, noteId, code) == app.pervestiga.core.PythonHome.Server) "server" else asked
+    }
+
     override suspend fun setBody(text: String) {
         screen?.let { return it.setBody(text) }
         leaving?.join()
