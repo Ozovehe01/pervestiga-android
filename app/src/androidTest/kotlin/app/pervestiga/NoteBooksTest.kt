@@ -1,5 +1,6 @@
 package app.pervestiga
 
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.pervestiga.core.Cell
@@ -19,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,7 +60,9 @@ class NoteBooksTest {
         out.toString()
     }
 
+    // The CI's 32-bit run is ARM code translated on an x86 machine, where the phone's Linux can't run (LinuxTest).
     private fun shell(command: String): String = runBlocking {
+        assumeTrue("translated ARM", !(Build.SUPPORTED_ABIS[0].startsWith("x86") && context.applicationInfo.nativeLibraryDir.endsWith("arm")))
         val m = PhoneMachines.of(context, id)!!
         var o = m.run(command, 50.0, 300)
         var text = o.text
@@ -66,9 +70,17 @@ class NoteBooksTest {
         text
     }
 
-    @Test fun cellsAndTheTerminalShareTheNotesFolder() {
+    @Test fun cellsShareTheNotesFolder() {
         assertEquals("def loss(): return 0.25\n", File(dir, "cells/train.py").readText())
-        // A cell uses another cell and writes a file; the terminal reads it, and leaves one for the next cell.
+        assertEquals("0.25\n", cell("import train\nopen('data/loss.txt', 'w').write(str(train.loss()))\nprint(train.loss())"))
+        assertEquals("0.25", File(dir, "data/loss.txt").readText())
+        // Changed since: the Python that ran before takes it as it is now.
+        File(dir, "cells/train.py").writeText("def loss(): return 0.75\n")
+        assertEquals("0.75\n", cell("import train; print(train.loss())"))
+    }
+
+    /** A cell uses another cell and writes a file; the terminal reads it, and leaves one for the next cell. */
+    @Test fun cellsAndTheTerminalShareTheNotesFolder() {
         assertEquals("0.25\n", cell("import train\nopen('data/loss.txt', 'w').write(str(train.loss()))\nprint(train.loss())"))
         assertTrue(shell("pwd; cat data/loss.txt; echo from-the-terminal > data/said.txt").contains("/work\n0.25"))
         assertEquals("from-the-terminal\n\n", cell("print(open('data/said.txt').read())"))
