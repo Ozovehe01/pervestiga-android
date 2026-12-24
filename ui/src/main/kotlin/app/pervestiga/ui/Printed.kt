@@ -5,10 +5,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -61,7 +60,7 @@ fun printedLayout(chunks: List<Chunk>): PrintedLayout {
 /** The laid-out output. Taller than the screen, it shows its first part and a button for all of it. */
 @Composable
 fun PrintedOutput(layout: PrintedLayout, error: String?) {
-    val limit = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.8f).dp.roundToPx() }
+    val limit = with(LocalDensity.current) { (screenHeightDp() * 0.8f).dp.roundToPx() }
     var height by remember(layout) { mutableIntStateOf(0) }
     var all by remember(layout) { mutableStateOf(false) }
     val tall = height > limit

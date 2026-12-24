@@ -1,62 +1,46 @@
 package app.pervestiga.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import app.pervestiga.core.KnotState
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pervestiga.core.Autosaver
-import app.pervestiga.core.Chunk
-import app.pervestiga.core.DiffKind
+import app.pervestiga.core.Cell
 import app.pervestiga.core.FixRequest
-import app.pervestiga.core.LANGUAGES
+import app.pervestiga.core.KnotState
 import app.pervestiga.core.LastRun
 import app.pervestiga.core.Outcome
+import app.pervestiga.core.RunHandle
 import app.pervestiga.core.RunOutcome
-import app.pervestiga.core.RunResult
-import app.pervestiga.core.commandsFor
 import app.pervestiga.core.SaveRegistry
-import app.pervestiga.core.Cell
-import app.pervestiga.core.Stream
+import app.pervestiga.core.SavedOutputs
 import app.pervestiga.core.codeHash
+import app.pervestiga.core.commandsFor
 import app.pervestiga.core.detectLanguage
 import app.pervestiga.core.diffHunks
 import app.pervestiga.core.downloadName
@@ -66,20 +50,17 @@ import app.pervestiga.core.languageChosen
 import app.pervestiga.core.languageConfig
 import app.pervestiga.core.lineDiff
 import app.pervestiga.core.outputText
-import app.pervestiga.core.runSummary
 import app.pervestiga.core.runsOnDevice
 import app.pervestiga.core.runsOnServer
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.Backend
 import app.pervestiga.data.OutputStore
 import app.pervestiga.data.WebApi
-import app.pervestiga.core.SavedOutputs
 import app.pervestiga.run.CellControls
 import app.pervestiga.run.CellRun
 import app.pervestiga.run.CellRuns
 import app.pervestiga.run.DeviceRunner
 import app.pervestiga.run.formatSource
-import app.pervestiga.core.RunHandle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -227,7 +208,7 @@ fun CellBlock(
                     }
                     val txt = outputText(chunksSnap, resSnap?.error?.text)
                     if (txt.isNotEmpty()) entry("output.txt", txt.toByteArray())
-                    val filesSource: OutputFiles? = liveSnap?.let { OutputFiles.Live(it) } ?: savedSnap?.let { OutputFiles.Saved(it) }
+                    val filesSource: OutputFiles? = liveSnap?.let { LiveFiles(it) } ?: savedSnap?.let { SavedFiles(it) }
                     val items = liveSnap?.manifest?.items ?: savedSnap?.items.orEmpty()
                     if (filesSource != null) {
                         items.forEachIndexed { idx, item ->
@@ -413,8 +394,8 @@ fun CellBlock(
         if (running) liveRun?.let { LiveTraining(it) }
 
         val shownSaved = savedOutputs.takeUnless { hideSaved }
-        live?.let { l -> RunOutputs(l.manifest.items, l.manifest.notes, remember(l) { OutputFiles.Live(l) }, onOpen = null) }
-            ?: shownSaved?.let { o -> RunOutputs(o.items, o.notes, remember(o) { OutputFiles.Saved(o) }, onOpen = { i -> onOpenOutput(cell.id, i) }) }
+        live?.let { l -> RunOutputs(l.manifest.items, l.manifest.notes, remember(l) { LiveFiles(l) }, onOpen = null) }
+            ?: shownSaved?.let { o -> RunOutputs(o.items, o.notes, remember(o) { SavedFiles(o) }, onOpen = { i -> onOpenOutput(cell.id, i) }) }
         loggedNow?.let { LoggedValues(it) }
 
         after()
@@ -453,120 +434,6 @@ private fun remove(cell: Cell, saver: Autosaver<*>, onBeforeRemove: suspend () -
     }
 }
 
-private val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
-
-/**
- * A code block's header row: file name and language on the left, actions (Run, Stop, ...) on the right.
- * As the web's cell-header.tsx.
- */
-@Composable
-fun CellHeader(/** Its place in the note, from 1: what the Assistant and the messages call it. */ number: Int, filename: String, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Cell $number", style = headerMono, color = t.faint, maxLines = 1)
-            if (filename.isNotEmpty()) Text(filename, Modifier.weight(1f, fill = false), style = headerMono, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            language()
-        }
-        actions?.invoke()
-    }
-}
-
-/** The language as plain text in the header's type (read-only blocks). */
-@Composable
-fun LanguageLabel(language: String) = Text(languageConfig(language).label, style = headerMono, color = t.muted)
-
-/**
- * What a run printed, under a code block. Once it has finished it is laid out to be read (tables, labelled
- * values, headings; library messages folded; ui/Printed.kt); "As printed" shows the plain text. Then the
- * error and the status line. Without `onClear` it is read-only.
- */
-@Composable
-fun RunOutput(
-    chunks: List<Chunk>,
-    status: String,
-    running: Boolean,
-    result: RunResult?,
-    stale: Boolean = false,
-    note: String? = null,
-    onClear: (() -> Unit)? = null,
-    onDownload: (() -> Unit)? = null,
-) {
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    val error = result?.error?.text
-    val text = outputText(chunks, error)
-    val maxH = (LocalConfiguration.current.screenHeightDp / 2).dp
-    var asPrinted by remember { mutableStateOf(false) }
-    val layout = remember(chunks, running) { if (running) null else printedLayout(chunks) }
-    Column(Modifier.fillMaxWidth().topLine(t.line).padding(top = 8.dp)) {
-        if (layout != null && !asPrinted) {
-            if (chunks.isNotEmpty() || error != null) PrintedOutput(layout, error)
-        } else if (chunks.isNotEmpty() || error != null) {
-            Text(
-                buildAnnotatedString {
-                    chunks.forEach { c -> if (c.stream == Stream.Stderr) withStyle(SpanStyle(color = t.muted)) { append(c.text) } else append(c.text) }
-                    error?.let { append(it) }
-                },
-                Modifier.heightIn(max = maxH).verticalScroll(rememberScrollState()), style = Type.output, color = t.fg,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (running) Arc(size = 14.dp)
-            Text(
-                runSummary(result, running, status) + if (stale) " · Output from an earlier version" else "",
-                Modifier.weight(1f), style = TextStyle(fontFamily = Type.mono, fontSize = 12.sp), color = t.faint,
-            )
-            if (layout?.differs == true) TextBtn(if (asPrinted) "Laid out" else "As printed", { asPrinted = !asPrinted }, style = Type.xs)
-            if (!running && onClear != null) {
-                Box {
-                    Box(
-                        Modifier.heightIn(min = 40.dp).width(36.dp).plainClick { menuOpen = true }
-                            .semantics { contentDescription = "Output options" },
-                        contentAlignment = Alignment.Center,
-                    ) { BjIcon(Icons.More, tint = t.muted, size = 16.dp) }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = t.bg) {
-                        if (text.isNotEmpty()) {
-                            DropdownMenuItem(text = { Text(if (copied) "Copied" else "Copy output", style = Type.sm, color = t.fg) }, onClick = {
-                                menuOpen = false
-                                clipboard.setText(AnnotatedString(text)); copied = true
-                                scope.launch { delay(1500); copied = false }
-                            })
-                        }
-                        if (onDownload != null) {
-                            DropdownMenuItem(text = { Text("Download run (zip)", style = Type.sm, color = t.fg) }, onClick = { menuOpen = false; onDownload() })
-                        }
-                        DropdownMenuItem(text = { Text("Clear output", style = Type.sm, color = t.fg) }, onClick = { menuOpen = false; onClear() })
-                    }
-                }
-            }
-        }
-        note?.let { Notice(it, Modifier.padding(bottom = 6.dp)) }
-    }
-}
-
-/** The lines that differ between two codes, each with one line around it. */
-@Composable
-fun DiffLines(before: String, after: String) {
-    val hunks = remember(before, after) { diffHunks(lineDiff(before, after)) }
-    val mono = TextStyle(fontFamily = Type.mono, fontSize = 12.5.sp, lineHeight = 20.sp)
-    Column(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())) {
-        hunks.forEach { h ->
-            if (h == null) Text("⋯", style = mono, color = t.faint)
-            else Row(Modifier.then(if (h.kind == DiffKind.Add) Modifier.background(t.tint) else Modifier)) {
-                Text("${h.line}", Modifier.width(36.dp).padding(end = 8.dp), style = mono.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), color = t.faint)
-                Text(when (h.kind) { DiffKind.Same -> " "; DiffKind.Del -> "−"; DiffKind.Add -> "+" }, Modifier.width(16.dp), style = mono, color = t.faint)
-                Text(
-                    h.text.ifEmpty { " " },
-                    style = if (h.kind == DiffKind.Del) mono.copy(textDecoration = TextDecoration.LineThrough) else mono,
-                    color = when (h.kind) { DiffKind.Add -> t.fg; DiffKind.Del -> t.muted; DiffKind.Same -> t.faint },
-                )
-            }
-        }
-    }
-}
-
 /** The proposed fix as a minimal line diff. Accept replaces the code; Reject drops it. */
 @Composable
 private fun FixDiff(fix: Fix, onAccept: () -> Unit, onReject: () -> Unit) {
@@ -584,4 +451,3 @@ private fun FixDiff(fix: Fix, onAccept: () -> Unit, onReject: () -> Unit) {
         }
     }
 }
-

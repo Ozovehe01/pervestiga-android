@@ -5,12 +5,10 @@ import android.view.KeyEvent as AndroidKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,7 +44,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +62,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -93,14 +89,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -110,15 +102,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import app.pervestiga.core.drawn
-import app.pervestiga.core.edited
-import app.pervestiga.core.legible
 import app.pervestiga.core.HELD
 import app.pervestiga.core.KeyPress
 import app.pervestiga.core.Machine
@@ -126,24 +114,23 @@ import app.pervestiga.core.Machines
 import app.pervestiga.core.Ran
 import app.pervestiga.core.Terminal
 import app.pervestiga.core.Terminals
-import app.pervestiga.core.TextLook
-import app.pervestiga.core.TextRun
 import app.pervestiga.core.Unreached
 import app.pervestiga.core.asksSecret
 import app.pervestiga.core.catchReturn
-import app.pervestiga.core.untilLeft
 import app.pervestiga.core.commandShown
+import app.pervestiga.core.drawn
+import app.pervestiga.core.edited
 import app.pervestiga.core.folderName
 import app.pervestiga.core.goTo
 import app.pervestiga.core.isHandBack
 import app.pervestiga.core.keyBytes
-import app.pervestiga.core.retyped
 import app.pervestiga.core.reachable
+import app.pervestiga.core.retyped
 import app.pervestiga.core.servedAt
 import app.pervestiga.core.signInOf
-import app.pervestiga.core.signs
 import app.pervestiga.core.tabName
 import app.pervestiga.core.unfinished
+import app.pervestiga.core.untilLeft
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.data.WorkPlace
@@ -516,48 +503,6 @@ private fun ending(b: Ran): String {
     val how = if (d.why == "stopped" || d.exit == 130) "stopped" else when (d.why) { "" -> d.exit?.takeIf { it != 0 }?.let { "exit $it" }.orEmpty(); "limit" -> "out of time"; "output" -> "too much output"; RESTARTED -> "ended"; else -> if (longWhy(b) != null) "failed" else d.why }
     return listOf(how, time).filter { it.isNotEmpty() }.joinToString(" · ")
 }
-
-/** Output in its colours, its links to be opened. */
-private fun dressed(lines: List<List<TextRun>>, t: Tokens, onPick: ((String) -> Unit)?): AnnotatedString = buildAnnotatedString {
-    lines.forEachIndexed { i, l -> if (i > 0) append('\n'); append(dressed(l, t, onPick)) }
-}
-@JvmName("dressedLine")
-private fun dressed(line: List<TextRun>, t: Tokens, onPick: ((String) -> Unit)? = null): AnnotatedString = buildAnnotatedString {
-    for (r in line) withStyle(r.style.span(t, r.text)) {
-        val url = r.style.link
-        if (url != null) withLink(LinkAnnotation.Url(reachable(url), TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(signs(r.text)) }
-        // Words the program underlined are there to be used (a command to give it): a tap puts them in the line being typed.
-        else if (onPick != null && r.style.underline && r.text.isNotBlank()) withLink(LinkAnnotation.Clickable("pick", linkInteractionListener = { onPick(r.text.trim()) })) { append(signs(r.text)) }
-        else append(signs(r.text))
-    }
-}
-
-/** The sixteen colours are the app's own, the rest as every terminal has them. */
-private fun colour(c: Int, t: Tokens): Color = when {
-    c >= 0x1000000 -> Color(0xFF000000 or (c - 0x1000000).toLong())
-    c < 16 -> t.terminal[c]
-    c >= 232 -> (8 + (c - 232) * 10).let { Color(it, it, it) }
-    else -> Color(step((c - 16) / 36), step((c - 16) / 6 % 6), step((c - 16) % 6))
-}
-private fun step(v: Int) = if (v == 0) 0 else 55 + v * 40
-private fun TextLook.span(t: Tokens, text: String): SpanStyle {
-    // Bold in the eight plain colours is the bright one, as terminals have always shown it.
-    val front = fg?.let { colour(if (bold && it < 8) it + 8 else it, t) }
-    // A program that paints its ground black means the terminal's own.
-    val back = bg?.takeIf { it != 0 }?.let { colour(it, t) }
-    val ground = if (inverse) front ?: t.fg else back
-    val ink = (if (inverse) back ?: t.shell else front ?: if (back != null) t.fg else null)?.let { c ->
-        if (drawn(text)) c else legible(c.toArgb() and 0xffffff, (ground ?: t.shell).toArgb() and 0xffffff).let { if (it == c.toArgb() and 0xffffff) c else Color(0xFF000000 or it.toLong()) }
-    } ?: Color.Unspecified
-    return SpanStyle(
-        color = if (dim && ink != Color.Unspecified) ink.copy(alpha = 0.65f) else if (dim) t.faint else ink,
-        background = ground ?: Color.Unspecified,
-        fontWeight = if (bold) FontWeight.Medium else null, fontStyle = if (italic) FontStyle.Italic else null,
-        textDecoration = listOfNotNull(TextDecoration.Underline.takeIf { underline }, TextDecoration.LineThrough.takeIf { strike }).takeIf { it.isNotEmpty() }?.let(TextDecoration::combine),
-    )
-}
-
-/** TerminalKept in the field while each key goes to the program, so the keyboard's backspace has something to take away. */
 
 /** Where it is typed: a new command, a line to the program that is on, or each key as pressed when it has the whole screen. */
 @Composable

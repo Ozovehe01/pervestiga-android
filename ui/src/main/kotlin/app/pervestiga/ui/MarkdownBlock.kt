@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -27,12 +27,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,7 +75,6 @@ import app.pervestiga.core.liveView
 import app.pervestiga.core.renderedMath
 import app.pervestiga.core.toggleCheck
 import kotlin.math.roundToInt
-import ru.noties.jlatexmath.JLatexMathDrawable
 
 // One Markdown text block of a note, edited live (the spec: docs in scratch/live-notes-spec.md; the
 // web's live-editor.tsx). Self-contained so a note can later hold several of them between code
@@ -196,23 +193,20 @@ private fun styleOf(k: LiveKind, c: EditorColors): SpanStyle? = when (k) {
 }
 
 /** A formula laid out for the editor: drawn at `scale` (fitted to the line height), `width` x `height` px on screen. */
-private class Formula(val drawable: JLatexMathDrawable, val scale: Float) {
-    val width = drawable.intrinsicWidth * scale
-    val height = drawable.intrinsicHeight * scale
+private class Fitted(val formula: Formula, val scale: Float) {
+    val width = formula.width * scale
+    val height = formula.height * scale
 }
 
 /** The formulas of `texes` that JLaTeXMath renders, at body size, no taller than a line. */
 @Composable
-private fun rememberFormulas(texes: List<String>, color: Color): Map<String, Formula> {
+private fun rememberFormulas(texes: List<String>, color: Color): Map<String, Fitted> {
     val density = LocalDensity.current
     return remember(texes.toSet(), color, density) {
         val px = with(density) { BODY_STYLE.fontSize.toPx() }
         val maxHeight = with(density) { BODY_STYLE.lineHeight.toPx() } * 0.9f
         texes.distinct().mapNotNull { tex ->
-            mathDrawable(tex, px, color)?.let { d ->
-                d.setBounds(0, 0, d.intrinsicWidth.coerceAtLeast(1), d.intrinsicHeight.coerceAtLeast(1))
-                tex to Formula(d, minOf(1f, maxHeight / d.intrinsicHeight.coerceAtLeast(1)))
-            }
+            formula(tex, px, color)?.let { tex to Fitted(it, minOf(1f, maxHeight / it.height)) }
         }.toMap()
     }
 }
@@ -304,7 +298,7 @@ private fun CheckBoxes(l: TextLayoutResult, view: LiveView, state: MarkdownBlock
 }
 
 /** Bullets, quote bars, divider rules and formulas, drawn behind the text (checkboxes are their own tappable boxes). */
-private fun DrawScope.drawLive(l: TextLayoutResult, view: LiveView, colors: EditorColors, formulas: Map<String, Formula>) {
+private fun DrawScope.drawLive(l: TextLayoutResult, view: LiveView, colors: EditorColors, formulas: Map<String, Fitted>) {
     for (g in view.glyphs) {
         val box = l.getBoundingBox(g.at)
         val line = l.getLineForOffset(g.at)
@@ -324,11 +318,11 @@ private fun DrawScope.drawLive(l: TextLayoutResult, view: LiveView, colors: Edit
     }
 }
 
-private fun DrawScope.drawFormula(f: Formula, at: Offset) = drawIntoCanvas { c ->
+private fun DrawScope.drawFormula(f: Fitted, at: Offset) = drawIntoCanvas { c ->
     c.save()
     c.translate(at.x, at.y)
     c.scale(f.scale, f.scale)
-    f.drawable.draw(c.nativeCanvas)
+    f.formula.draw(c)
     c.restore()
 }
 

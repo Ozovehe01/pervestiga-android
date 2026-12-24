@@ -1,8 +1,5 @@
 package app.pervestiga.ui
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -27,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -38,17 +34,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pervestiga.core.OutputItem
-import app.pervestiga.core.SavedOutputs
 import app.pervestiga.core.cellText
 import app.pervestiga.core.chart.ChartResult
 import app.pervestiga.core.chart.mapChart
 import app.pervestiga.core.displayFile
 import app.pervestiga.core.isAnimation
 import app.pervestiga.core.outputLabel
-import app.pervestiga.core.outputPath
-import app.pervestiga.data.LocalOutputs
-import app.pervestiga.data.OutputStore
-import com.caverock.androidsvg.SVG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,33 +48,8 @@ import kotlinx.serialization.json.JsonPrimitive
 // files on the phone, the stored run in Storage, or the landing's bundled example. Each opens on its own screen (OutputViewer.kt).
 
 /** Where an output's files come from: the run that just finished, or the saved run. */
-sealed interface OutputFiles {
+interface OutputFiles {
     suspend fun bytes(name: String): ByteArray
-    data class Live(val local: LocalOutputs) : OutputFiles {
-        override suspend fun bytes(name: String) = withContext(Dispatchers.IO) { local.file(name).readBytes() }
-    }
-    data class Saved(val saved: SavedOutputs) : OutputFiles {
-        override suspend fun bytes(name: String) = OutputStore.bytes(saved, name)
-    }
-}
-
-/** Decodes PNG / JPG / WebP / GIF / BMP, or draws an SVG, scaled down to at most `maxPx` on its longer side. */
-suspend fun decodeImage(bytes: ByteArray, format: String, maxPx: Int): Bitmap? = withContext(Dispatchers.Default) {
-    if (format == "svg") {
-        val svg = runCatching { SVG.getFromString(bytes.decodeToString()) }.getOrNull() ?: return@withContext null
-        val w0 = svg.documentWidth.takeIf { it > 0 } ?: svg.documentViewBox?.width() ?: 800f
-        val h0 = svg.documentHeight.takeIf { it > 0 } ?: svg.documentViewBox?.height() ?: 600f
-        val scale = minOf(maxPx / maxOf(w0, h0), 3f)
-        val bmp = Bitmap.createBitmap((w0 * scale).toInt().coerceAtLeast(1), (h0 * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        svg.setDocumentWidth(bmp.width.toFloat()); svg.setDocumentHeight(bmp.height.toFloat())
-        svg.renderToCanvas(Canvas(bmp))
-        return@withContext bmp
-    }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
 private fun ext(name: String) = name.substringAfterLast('.')
@@ -94,7 +60,7 @@ fun rememberOutputImage(item: OutputItem, files: OutputFiles, maxPx: Int): Image
     var image by remember(item, files) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(item, files, maxPx) {
         val name = displayFile(item) ?: return@LaunchedEffect
-        image = runCatching { decodeImage(files.bytes(name), ext(name), maxPx)?.asImageBitmap() }.getOrNull()
+        image = runCatching { decodeImage(files.bytes(name), ext(name), maxPx) }.getOrNull()
     }
     return image
 }
@@ -116,20 +82,20 @@ fun rememberChart(item: OutputItem, files: OutputFiles): LoadedChart {
                 is ChartResult.Ok -> LoadedChart.Ready(ChartState(r.chart))
                 is ChartResult.Unsupported -> {
                     // The static render the web stored at run time, when there is one.
-                    val still = item.files["png"]?.let { n -> runCatching { decodeImage(files.bytes(n), "png", 2048)?.asImageBitmap() }.getOrNull() }
+                    val still = item.files["png"]?.let { n -> runCatching { decodeImage(files.bytes(n), "png", 2048) }.getOrNull() }
                     LoadedChart.Fallback(r.reason, still)
                 }
             }
         } catch (e: Exception) {
-            LoadedChart.Fallback("this chart", null).also { android.util.Log.w("Pervestiga", "chart failed", e) }
+            LoadedChart.Fallback("this chart", null)
         }
     }
     return loaded
 }
 
-/** Why a chart shows as a still picture (or not at all) on the phone. */
+/** Why a chart shows as a still picture, or not at all. */
 fun fallbackNote(reason: String, hasImage: Boolean) =
-    if (hasImage) "Shown as a picture: $reason aren't drawn natively on Android yet." else "Can't draw $reason on Android yet; open it on the web."
+    if (hasImage) "Shown as a picture: $reason aren’t drawn by the app yet." else "The app can’t draw $reason yet."
 
 private val mono12 = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
 

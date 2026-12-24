@@ -29,7 +29,7 @@ import app.pervestiga.run.DeviceRunner
 import app.pervestiga.ui.PervestigaTheme
 import app.pervestiga.ui.ChartCanvas
 import app.pervestiga.ui.ChartState
-import app.pervestiga.ui.OutputFiles
+import app.pervestiga.ui.LiveFiles
 import app.pervestiga.ui.exportBytes
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +153,7 @@ class OutputsTest {
         assertEquals(r.error?.text, RunOutcome.Ok, r.outcome)
         val m = checkManifest(json.decodeFromString(Manifest.serializer(), File(dir, "manifest.json").readText()))
         val item = m.items.single()
-        val files = OutputFiles.Live(LocalOutputs(m, dir))
+        val files = LiveFiles(LocalOutputs(m, dir))
         val formats = downloadFormats(item)
         assertEquals(listOf("png:file", "jpg:convert", "webp:convert", "svg:figure", "pdf:figure"), formats.map { "${it.format}:${it.how}" })
         val render: app.pervestiga.ui.FigureRenderer = { data, format, made -> app.pervestiga.run.PythonRunner.renderFigure(context, data, format, made) }
@@ -196,7 +196,7 @@ class OutputsTest {
         val dir = File(context.cacheDir, "test-dl-${System.nanoTime()}").apply { mkdirs() }
         File(dir, "0.json").writeText(plotly)
         val item = OutputItem(kind = "chart", lib = "plotly", version = "6", title = "Loss", files = mapOf("json" to "0.json"))
-        val files = OutputFiles.Live(LocalOutputs(Manifest(items = listOf(item)), dir))
+        val files = LiveFiles(LocalOutputs(Manifest(items = listOf(item)), dir))
         val chart = ChartState((mapChart("plotly", plotly) as ChartResult.Ok).chart)
         val formats: List<DownloadFormat> = downloadFormats(item)
         assertEquals(listOf("png", "html", "jpg", "webp", "svg", "pdf", "json"), formats.map { it.format })

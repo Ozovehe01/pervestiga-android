@@ -2,7 +2,7 @@
 
 # Pervestiga for Android
 
-The Android app for [Pervestiga](https://pervestiga.vercel.app), a research notebook for your code. The name is Latin for "investigate thoroughly", from *vestigium*, a footprint or trace. It's a native app (Kotlin and Jetpack Compose, no WebView) and uses the same account and data as the [web app](https://github.com/Ozovehe01/pervestiga).
+The Android app for [Pervestiga](https://pervestiga.vercel.app), a research notebook for your code. The name is Latin for "investigate thoroughly", from *vestigium*, a footprint or trace. It's a native app (Kotlin and Jetpack Compose, no WebView). The app for Windows, Mac and Linux is in [its own repository](https://github.com/Ozovehe01/pervestiga-desktop).
 
 ## Install
 
@@ -30,9 +30,9 @@ A note holds what you planned, your code, what it printed and drew, and whether 
 - Export a whole note as a Jupyter notebook, a web page or Markdown.
 - Experiment tracking: a cell that ends with `log(accuracy=acc, lr=lr)` adds its run to the note's Runs table and chart.
 - Attempts: New attempt copies a note to try one change, and the note shows the family as a tree, each with its score against its parent. Every run keeps the exact code it ran, to compare or put back.
-- The Data library (same as the web's): search Hugging Face, Zenodo, OpenML, Harvard Dataverse and figshare, or add a file by its address. A cell opens a library file by name, on the phone and on the server, and `save_data("file.h5")` keeps a file a cell downloaded or made.
+- The Data library: search Hugging Face, Zenodo, OpenML, Harvard Dataverse and figshare, or add a file by its address. A cell opens a library file by name, on the phone and on the server, and `save_data("file.h5")` keeps a file a cell downloaded or made.
 - Hugging Face can be connected (Data → Sources) for gated and private models and datasets; it opens in your browser to sign in.
-- Models (same as the web's): the models your server runs keep in your lab, a Hugging Face search to get one there, Try it with a prompt, the code that loads one, a private download link, and push to your Hugging Face. A server cell that trains shows its loss curve, progress and GPU use as it runs.
+- Models: the models your server runs keep in your lab, a Hugging Face search to get one there, Try it with a prompt, the code that loads one, a private download link, and push to your Hugging Face. A server cell that trains shows its loss curve, progress and GPU use as it runs.
 - Figures gathers every figure from your notes, and a note's Contents lists its headings and cells to jump to.
 - Fix suggests a corrected program after a failed run, as a diff you accept or reject.
 - The Assistant answers questions about a note and can do the work in it: add, change and run cells, find and fetch real datasets, find, get, try, download and push models, and write in the note. Type or speak. It shows each step; write to it while it works to change its course, and Undo puts everything back. Close the app and it keeps going on the server for up to about an hour.
@@ -69,7 +69,7 @@ scripts/build-ruff-android.sh            # Ruff
 
 The pure Kotlin modules build and test without the Android SDK: `./gradlew :core:test -PcoreOnly`.
 
-The code is in three modules: `core/` (the rules shared with the web, plain Kotlin), `engine/` (Ruff and the phone's Linux, tested on the build machine) and `app/` (the Compose app). The Supabase URL and anon key in `app/pervestiga.properties` are public client values; data is protected by Row Level Security.
+The code is in three modules: `core/` (the rules, plain Kotlin), `engine/` (Ruff and the phone's Linux, tested on the build machine) and `app/` (the Compose app). `ui/` holds the parts of the look that have nothing of Android in them; the desktop app draws with the same ones, and with `core/`. The Supabase URL and anon key in `app/pervestiga.properties` are public client values; data is protected by Row Level Security.
 
 On every push to main, CI runs the tests, builds both APKs, checks them on emulators and publishes a release. APKs are signed with a key committed to the repo on purpose, so updates install over each other.
 

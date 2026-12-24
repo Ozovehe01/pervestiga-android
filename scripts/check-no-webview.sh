@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 status=0
-if grep -rn --include='*.kt' --include='*.java' --include='*.xml' -E 'android\.webkit\.WebView|<WebView|androidx\.webkit' app/src engine/src core/src; then
+if grep -rn --include='*.kt' --include='*.java' --include='*.xml' -E 'android\.webkit\.WebView|<WebView|androidx\.webkit' app/src ui/src engine/src core/src; then
   echo "::error::WebView found in the app's sources (above)"; status=1
 fi
 if grep -n 'webkit' gradle/libs.versions.toml app/build.gradle.kts; then

@@ -1,23 +1,17 @@
 package app.pervestiga.ui
 
-import android.content.Context
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import app.pervestiga.R
 import app.pervestiga.core.DARK
 import app.pervestiga.core.LIGHT
 import app.pervestiga.core.Palette
@@ -56,14 +50,14 @@ val LocalTokens = staticCompositionLocalOf { DarkTokens }
 
 /**
  * The type, as the web's: Archivo, one family from a hairline to a slab: at ease for reading, wide and
- * heavy for titles (`mighty`). JetBrains Mono for code. Bundled in res/font (SIL Open Font License), one
- * file for each weight: some phones (Xiaomi's) swap a variable font set to a weight for the phone's own.
+ * heavy for titles (`mighty`). JetBrains Mono for code. Each app has the
+ * files (its Fonts).
  */
 object Type {
     /** Titles: the interface's own letters at their widest and heaviest. */
-    val display = FontFamily(Font(R.font.archivo_mighty, FontWeight(780)))
-    val sans = FontFamily(Font(R.font.archivo_regular, FontWeight.Normal), Font(R.font.archivo_medium, FontWeight.Medium), Font(R.font.archivo_semibold, FontWeight.SemiBold))
-    val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium))
+    val display = Fonts.display
+    val sans = Fonts.sans
+    val mono = Fonts.mono
     val body = TextStyle(fontFamily = sans, fontSize = 15.sp, lineHeight = 1.5.em)
     val sm = TextStyle(fontFamily = sans, fontSize = 14.sp, lineHeight = 20.sp)
     val xs = TextStyle(fontFamily = sans, fontSize = 12.sp, lineHeight = 16.sp)
@@ -82,47 +76,12 @@ object Type {
     val output = TextStyle(fontFamily = mono, fontSize = 13.sp, lineHeight = 1.625.em)
 }
 
-/** The app's own letters for what is drawn straight on a canvas (charts, the map). */
-object Letters {
-    private var plain: android.graphics.Typeface? = null
-    private var bold: android.graphics.Typeface? = null
-    fun load(context: Context) {
-        fun face(id: Int) = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, id) }.getOrNull()
-        plain = face(R.font.archivo_regular)
-        bold = face(R.font.archivo_semibold)
-    }
-
-    fun on(paint: android.graphics.Paint, strong: Boolean = false) {
-        paint.typeface = if (strong) bold ?: android.graphics.Typeface.DEFAULT_BOLD else plain ?: android.graphics.Typeface.DEFAULT
-    }
-}
-
 /** System / Light / Dark, as the web's Settings > Theme. Stored on the device. */
 enum class ThemeChoice(val label: String) { System("System"), Light("Light"), Dark("Dark") }
 
-object ThemePref {
-    private const val KEY = "theme"
-    val current = mutableStateOf(ThemeChoice.System)
-    fun load(context: Context) {
-        val v = context.getSharedPreferences("pervestiga", Context.MODE_PRIVATE).getString(KEY, null)
-        current.value = ThemeChoice.entries.firstOrNull { it.name == v } ?: ThemeChoice.System
-    }
-    fun set(context: Context, choice: ThemeChoice) {
-        context.getSharedPreferences("pervestiga", Context.MODE_PRIVATE).edit().putString(KEY, choice.name).apply()
-        current.value = choice
-    }
-}
-
 @Composable
-fun isDark(): Boolean = when (ThemePref.current.value) {
-    ThemeChoice.System -> isSystemInDarkTheme()
-    ThemeChoice.Light -> false
-    ThemeChoice.Dark -> true
-}
-
-@Composable
-fun PervestigaTheme(content: @Composable () -> Unit) {
-    val t = if (isDark()) DarkTokens else LightTokens
+fun PervestigaTheme(dark: Boolean = isDark(), content: @Composable () -> Unit) {
+    val t = if (dark) DarkTokens else LightTokens
     // Material components (text selection, the markdown renderer) read these; no colour accent anywhere.
     val scheme = if (t.dark) {
         darkColorScheme(primary = t.fg, onPrimary = t.bg, background = t.bg, onBackground = t.fg, surface = t.bg, onSurface = t.fg,

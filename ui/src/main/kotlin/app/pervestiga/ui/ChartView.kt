@@ -1,10 +1,5 @@
 package app.pervestiga.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -17,19 +12,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PaintingStyle
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.platform.testTag
 import app.pervestiga.core.chart.Camera
 import app.pervestiga.core.chart.Chart
-import app.pervestiga.core.chart.rotate
-import app.pervestiga.core.chart.zoom3d
 import app.pervestiga.core.chart.ChartTheme
 import app.pervestiga.core.chart.Hover
 import app.pervestiga.core.chart.Op
@@ -41,59 +42,52 @@ import app.pervestiga.core.chart.hitTest
 import app.pervestiga.core.chart.layout
 import app.pervestiga.core.chart.legendAt
 import app.pervestiga.core.chart.pan
+import app.pervestiga.core.chart.rotate
 import app.pervestiga.core.chart.zoom
+import app.pervestiga.core.chart.zoom3d
 import kotlin.math.max
 
-// Native interactive charts (no WebView): the core Scene drawn on an Android Canvas, on
+// Native interactive charts (no WebView): the core Scene drawn on a canvas, on
 // screen and for PNG / JPG / WebP downloads alike. Pinch to zoom and drag to pan the axes,
 // tap or long-press a point for its values, tap a legend note to hide / show its series,
 // double-tap to reset.
 
-/** Draws scene ops on any Android Canvas (the screen through Compose, or a Bitmap for export). */
+/** Draws scene ops on any canvas: the screen's, or an image's for a download. */
 fun drawOps(canvas: Canvas, ops: List<Op>) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun fill(color: Int) = Paint().apply { this.color = Color(color) }
+    fun line(color: Int, width: Float) = Paint().apply { style = PaintingStyle.Stroke; this.color = Color(color); strokeWidth = width }
     var clipped = false
     for (op in ops) {
-        paint.reset(); paint.isAntiAlias = true
         when (op) {
             is Op.Clip -> { canvas.save(); canvas.clipRect(op.l, op.t, op.r, op.b); clipped = true }
             Op.Unclip -> if (clipped) { canvas.restore(); clipped = false }
             is Op.Line -> {
-                paint.style = Paint.Style.STROKE; paint.color = op.color; paint.strokeWidth = op.width
-                paint.strokeJoin = Paint.Join.ROUND; paint.strokeCap = Paint.Cap.ROUND
-                if (op.pts.size == 4) canvas.drawLine(op.pts[0], op.pts[1], op.pts[2], op.pts[3], paint)
+                val paint = line(op.color, op.width).apply { strokeJoin = StrokeJoin.Round; strokeCap = StrokeCap.Round }
+                if (op.pts.size == 4) canvas.drawLine(Offset(op.pts[0], op.pts[1]), Offset(op.pts[2], op.pts[3]), paint)
                 else canvas.drawPath(polyline(op.pts, close = false), paint)
             }
-            is Op.Fill -> { paint.style = Paint.Style.FILL; paint.color = op.color; canvas.drawPath(polyline(op.pts, close = true), paint) }
+            is Op.Fill -> canvas.drawPath(polyline(op.pts, close = true), fill(op.color))
             is Op.Rect -> {
-                paint.style = Paint.Style.FILL; paint.color = op.color
-                canvas.drawRoundRect(RectF(op.l, op.t, op.r, op.b), op.radius, op.radius, paint)
-                op.stroke?.let { paint.style = Paint.Style.STROKE; paint.color = it; paint.strokeWidth = 1f; canvas.drawRoundRect(RectF(op.l, op.t, op.r, op.b), op.radius, op.radius, paint) }
+                canvas.drawRoundRect(op.l, op.t, op.r, op.b, op.radius, op.radius, fill(op.color))
+                op.stroke?.let { canvas.drawRoundRect(op.l, op.t, op.r, op.b, op.radius, op.radius, line(it, 1f)) }
             }
-            is Op.Circle -> { paint.style = Paint.Style.FILL; paint.color = op.color; canvas.drawCircle(op.x, op.y, op.r, paint) }
+            is Op.Circle -> canvas.drawCircle(Offset(op.x, op.y), op.r, fill(op.color))
             is Op.Text -> {
-                paint.color = op.color; paint.textSize = op.size
-                Letters.on(paint, strong = op.bold)
-                paint.textAlign = when (op.align) {
-                    app.pervestiga.core.chart.Align.Left -> Paint.Align.LEFT
-                    app.pervestiga.core.chart.Align.Center -> Paint.Align.CENTER
-                    app.pervestiga.core.chart.Align.Right -> Paint.Align.RIGHT
-                }
-                if (op.rotate) { canvas.save(); canvas.rotate(-90f, op.x, op.y); canvas.drawText(op.text, op.x, op.y, paint); canvas.restore() }
-                else canvas.drawText(op.text, op.x, op.y, paint)
+                if (op.rotate) { canvas.save(); canvas.translate(op.x, op.y); canvas.rotate(-90f); canvas.translate(-op.x, -op.y) }
+                canvas.write(op)
+                if (op.rotate) canvas.restore()
             }
             is Op.Wedge -> {
-                paint.style = Paint.Style.FILL; paint.color = op.color
-                val outer = RectF(op.cx - op.r, op.cy - op.r, op.cx + op.r, op.cy + op.r)
+                fun around(r: Float) = Rect(op.cx - r, op.cy - r, op.cx + r, op.cy + r)
                 val path = Path().apply {
                     if (op.hole > 0) {
-                        arcTo(outer, op.start - 90, op.sweep, true)
-                        arcTo(RectF(op.cx - op.hole, op.cy - op.hole, op.cx + op.hole, op.cy + op.hole), op.start - 90 + op.sweep, -op.sweep)
-                    } else { moveTo(op.cx, op.cy); arcTo(outer, op.start - 90, op.sweep) }
+                        arcTo(around(op.r), op.start - 90, op.sweep, true)
+                        arcTo(around(op.hole), op.start - 90 + op.sweep, -op.sweep, false)
+                    } else { moveTo(op.cx, op.cy); arcTo(around(op.r), op.start - 90, op.sweep, false) }
                     close()
                 }
-                canvas.drawPath(path, paint)
-                op.gap?.let { paint.style = Paint.Style.STROKE; paint.color = it; paint.strokeWidth = 2f; canvas.drawPath(path, paint) }
+                canvas.drawPath(path, fill(op.color))
+                op.gap?.let { canvas.drawPath(path, line(it, 2f)) }
             }
         }
     }
@@ -105,15 +99,6 @@ private fun polyline(pts: FloatArray, close: Boolean) = Path().apply {
     var i = 2
     while (i + 1 < pts.size) { lineTo(pts[i], pts[i + 1]); i += 2 }
     if (close) close()
-}
-
-/** The chart drawn into a bitmap (PNG / JPG / WebP downloads): light colours on white, like the web's downloads. */
-fun renderChart(chart: Chart, width: Int, height: Int, density: Float, hidden: Set<Int>, view: Viewport?, background: Int = 0xffffffff.toInt(), camera: Camera = Camera()): Pair<Bitmap, Scene> {
-    val theme = ChartTheme(background, 0xff0b0d0f.toInt(), 0xff434d53.toInt(), 0xffccd5d9.toInt())
-    val scene = layout(chart, width.toFloat(), height.toFloat(), theme, density, view, hidden, camera = camera)
-    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    Canvas(bmp).apply { drawColor(background); drawOps(this, scene.ops) }
-    return bmp to scene
 }
 
 /** What the viewer needs to export the chart as the user sees it (hidden series, zoom). */
@@ -183,7 +168,7 @@ fun ChartCanvas(state: ChartState, interactive: Boolean, modifier: Modifier = Mo
                     contentDescription = describe(chart, state.hidden)
                     stateDescription = state.hover?.lines?.joinToString(", ") ?: ""
                 }
-                .drawBehind { drawIntoCanvas { drawOps(it.nativeCanvas, scene.ops) } },
+                .drawBehind { drawIntoCanvas { drawOps(it, scene.ops) } },
         )
     }
 }

@@ -58,7 +58,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
 // Data (the web's components/lab/data.tsx): the user's datasets, which any cell opens by name on the
-// phone, the browser or the server; one search across public data platforms; and Sources, the
+// phone or the server; one search across public data platforms; and Sources, the
 // accounts runs read from (Hugging Face).
 
 /** Results shown at a time, and a dataset's files shown before "Show all". */
@@ -137,7 +137,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
     PageColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar(onHome = onHome) { AccountButton(onSettings) }
         Text("Data", Modifier.padding(top = 8.dp), style = Type.h1, color = t.fg)
-        Muted("Datasets you or the Assistant added. Any cell opens one by its name, on the phone, in the browser or on the server.", Modifier.padding(top = 8.dp))
+        Muted("Datasets you or the Assistant added. Any cell opens one by its name, on the phone or on the server.", Modifier.padding(top = 8.dp))
 
         // Add
         Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,6 +1,5 @@
 package app.pervestiga.ui
 
-import android.graphics.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,10 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -45,23 +44,21 @@ import app.pervestiga.core.NoteIndexItem
 import app.pervestiga.core.NoteLink
 import app.pervestiga.core.Segment
 import app.pervestiga.core.extractMath
+import app.pervestiga.core.isOpenableLink
 import app.pervestiga.core.mathPieceAt
 import app.pervestiga.core.parseLinks
 import app.pervestiga.core.resolveLink
-import app.pervestiga.core.isOpenableLink
 import com.mikepenz.markdown.compose.LocalMarkdownTypography
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.model.DefaultMarkdownAnnotator
-import com.mikepenz.markdown.utils.codeSpanStyle
-import com.mikepenz.markdown.utils.linkTextSpanStyle
-import androidx.compose.foundation.text.appendInlineContent
 import com.mikepenz.markdown.utils.MARKDOWN_TAG_URL
 import com.mikepenz.markdown.utils.buildMarkdownAnnotatedString
+import com.mikepenz.markdown.utils.codeSpanStyle
+import com.mikepenz.markdown.utils.linkTextSpanStyle
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.getTextInNode
-import ru.noties.jlatexmath.JLatexMathDrawable
 
 private const val NOTE_SCHEME = "pervestiga-note:"
 /** KaTeX sets math at 1.21em of the surrounding text. */
@@ -193,18 +190,11 @@ private fun LinkText(text: AnnotatedString, style: TextStyle, inline: Map<String
     Text(text, modifier, style = style, color = t.fg, inlineContent = inline, onTextLayout = { layout.value = it })
 }
 
-/** TeX laid out by JLaTeXMath at `px` text size (Preview and the live editor's formulas); null when it doesn't parse. */
-fun mathDrawable(tex: String, px: Float, color: Color): JLatexMathDrawable? = runCatching {
-    JLatexMathDrawable.builder(tex.ifBlank { " " }).textSize(px).color(color.toArgb()).padding(0).build()
-}.getOrNull()
+/** TeX laid out at a size, in px, to be drawn. */
+class Formula(val width: Int, val height: Int, val draw: (Canvas) -> Unit)
 
-/** Draws TeX with JLaTeXMath into a bitmap; null when the TeX doesn't parse (shown as its source, like KaTeX's throwOnError: false). */
+/** Draws TeX into a bitmap; null when the TeX doesn't parse (shown as its source, like KaTeX's throwOnError: false). */
 private fun renderMath(piece: MathPiece, fontSize: TextUnit, color: Color, density: Density): ImageBitmap? = runCatching {
-    val drawable = mathDrawable(piece.tex, with(density) { fontSize.toPx() }, color) ?: return null
-    val w = drawable.intrinsicWidth.coerceAtLeast(1)
-    val h = drawable.intrinsicHeight.coerceAtLeast(1)
-    drawable.setBounds(0, 0, w, h)
-    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-    drawable.draw(Canvas(bmp))
-    bmp.asImageBitmap()
+    val f = formula(piece.tex, with(density) { fontSize.toPx() }, color) ?: return null
+    ImageBitmap(f.width, f.height).also { f.draw(Canvas(it)) }
 }.getOrNull()

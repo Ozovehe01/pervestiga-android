@@ -1,11 +1,13 @@
 package app.pervestiga.ui
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,23 +33,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -105,49 +104,6 @@ fun Logo(compact: Boolean = false, height: Dp = 19.dp, onClick: (() -> Unit)? = 
         }
     }
 }
-
-/** Header: logo (and an optional back link, e.g. "All notes") on the left, actions on the right. 64dp tall. */
-/** The app's navigation, so a back link can go to the screen the user came from (provided once by the signed-in tree). */
-val LocalNav = androidx.compose.runtime.compositionLocalOf<androidx.navigation.NavHostController?> { null }
-
-/**
- * A screen's top bar. `back` is the parent (a name and how to get there): the back link goes to the
- * screen the user came from instead when there is one, named for a main place ("‹ Figures"), as
- * the web's BackLink; with a back link the logo makes way for it, as phone apps do.
- */
-@Composable
-fun TopBar(onHome: (() -> Unit)?, back: Pair<String, () -> Unit>? = null, compactBack: Boolean = false, right: @Composable RowScope.() -> Unit = {}) {
-    val nav = LocalNav.current
-    val from = back?.let { nav?.previousBackStackEntry?.destination?.route }
-    val label = back?.let { b -> if (from != null) app.pervestiga.core.placeName(from) ?: (if (from.startsWith("project/")) b.first else "Back") else b.first }
-    val go: (() -> Unit)? = back?.let { b -> if (from != null) ({ nav?.popBackStack(); Unit }) else b.second }
-    val width = screenWidthDp()
-    // Narrow phones: tighter gaps so every action stays on screen (as the web's TopBar).
-    val tight = width < 360
-    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tight) 8.dp else 12.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (back == null) Logo(compact = false, onClick = onHome)
-            // A crowded bar on a phone: chevron over the word "Back", as the web's compact BackLink.
-            else if (compactBack && width < 600) Column(
-                Modifier.widthIn(min = 44.dp).heightIn(min = 48.dp).plainClick(onClick = go!!).semantics { contentDescription = "Back to ${label!!}" },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-            ) {
-                BjIcon(Icons.Chevron, Modifier.graphicsLayer { rotationZ = 180f }, tint = t.muted, size = 18.dp)
-                Text("Back", style = TextStyle(fontFamily = Type.sans, fontSize = 11.sp), color = t.muted, maxLines = 1)
-            }
-            else Row(Modifier.heightIn(min = 48.dp).plainClick(onClick = go!!).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BjIcon(Icons.Chevron, Modifier.graphicsLayer { rotationZ = 180f }, tint = t.muted, size = 18.dp)
-                Text(label!!, Modifier.padding(start = 4.dp), style = Type.sm, color = t.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compactBack && width < 600) (if (tight) 2.dp else 4.dp) else if (tight) 8.dp else 16.dp), content = right)
-    }
-}
-
-/** The screen's width in dp, for phone layouts (the web's sm breakpoint is 600). */
-@Composable
-fun screenWidthDp(): Int = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
 
 /**
  * A toolbar action with its name always shown: on a phone the icon over a small label (the web's
@@ -398,13 +354,6 @@ fun Screen(content: @Composable BoxScope.() -> Unit) {
 // ------------------------------------------------------------------ the Assistant at work
 // (the web's .shimmer-text and .skeleton): a light sweeping across the status words, and the shape of
 // the reply before its first words. Still when the phone's animations are off.
-
-/** Whether the phone allows animation (Settings → Accessibility → Remove animations sets the scale to 0). */
-@Composable
-fun motionAllowed(): Boolean {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    return remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
-}
 
 @Composable
 fun ShimmerText(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.sm) {

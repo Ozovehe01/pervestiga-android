@@ -58,6 +58,9 @@ android {
         }
     }
 
+    // The screens' parts that need nothing of Android (ui/): the desktop app has them too.
+    sourceSets["main"].kotlin.srcDir("../ui/src/main/kotlin")
+
     // The instrumented Ruff test checks the device binary against the web fixture the JVM tests use.
     sourceSets["androidTest"].resources.srcDir("../engine/src/test/resources")
 

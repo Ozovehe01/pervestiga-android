@@ -100,7 +100,7 @@ fun FiguresScreen(onHome: () -> Unit, onSettings: () -> Unit, onOpen: (noteId: S
         }
         items(shown, key = { it.key }) { f ->
             Column(Modifier.clickable { onOpen(f.noteId, f.cellId) }) {
-                val image = rememberOutputImage(f.item.copy(files = mapOf("png" to f.file)), remember(f.outputs) { OutputFiles.Saved(f.outputs) }, 720)
+                val image = rememberOutputImage(f.item.copy(files = mapOf("png" to f.file)), remember(f.outputs) { SavedFiles(f.outputs) }, 720)
                 val paper = if (t.dark) Color(0xFFF3F2EE) else Color.White
                 val shape = CutXl
                 Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(shape).background(paper).border(1.dp, t.line, shape)) {

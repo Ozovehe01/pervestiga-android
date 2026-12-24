@@ -98,7 +98,7 @@ suspend fun exportBytes(item: OutputItem, files: OutputFiles, f: DownloadFormat,
                 if (f.format == "pdf") {
                     // Vector: the same scene ops drawn on a PDF page (800 x 533 pt), as the user sees it.
                     val pw = 800; val ph = 533
-                    pdfPage(pw, ph) { c -> c.drawColor(android.graphics.Color.WHITE); drawOps(c, layout(chart.chart, pw.toFloat(), ph.toFloat(), white, 1f, chart.view, chart.hidden, camera = chart.camera).ops) }
+                    pdfPage(pw, ph) { c -> c.drawColor(android.graphics.Color.WHITE); drawOps(androidx.compose.ui.graphics.Canvas(c), layout(chart.chart, pw.toFloat(), ph.toFloat(), white, 1f, chart.view, chart.hidden, camera = chart.camera).ops) }
                 } else if (f.format == "svg") {
                     toSvg(layout(chart.chart, w.toFloat(), h.toFloat(), white, d, chart.view, chart.hidden, camera = chart.camera), background = white.bg).toByteArray()
                 } else encode(renderChart(chart.chart, w, h, d, chart.hidden, chart.view, camera = chart.camera).first, f.format)
@@ -338,6 +338,6 @@ fun OutputScreen(noteId: String, cellId: String, start: Int, onBack: () -> Unit,
         }
         return
     }
-    val files = remember(saved) { OutputFiles.Saved(saved) }
+    val files = remember(saved) { SavedFiles(saved) }
     OutputViewer(saved.items, index, files, cell.filename.ifEmpty { "output" }, onBack, onHome, onStep = { index = it })
 }

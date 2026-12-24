@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,18 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.pervestiga.core.Logged
 import app.pervestiga.core.chartDefault
 import app.pervestiga.core.differences
 import app.pervestiga.core.formatLogged
@@ -52,35 +51,15 @@ import app.pervestiga.core.loggedNumber
 import app.pervestiga.core.numericColumn
 import app.pervestiga.data.ExperimentRun
 import app.pervestiga.data.Experiments
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 // Experiment tracking on the phone (the web's components/outputs/logged-values.tsx and
 // components/notes/runs-table.tsx): what a run logged, under its output, and the note's runs side by
 // side, with a chart of one logged number across runs. Only what the code logged: nothing inferred.
-
-/** What a run logged with log(), under its output. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LoggedValues(logged: Logged) {
-    if (logged.isEmpty()) return
-    Column(Modifier.padding(top = 12.dp)) {
-        Eyebrow("Logged")
-        Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((k, v) in logged) {
-                Row {
-                    Text(k, style = Type.output, color = t.muted)
-                    Spacer(Modifier.width(6.dp))
-                    Text(formatLogged(v), style = Type.output, color = t.fg)
-                }
-            }
-        }
-    }
-}
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 private val DATE = DateTimeFormatter.ofPattern("d MMM")
