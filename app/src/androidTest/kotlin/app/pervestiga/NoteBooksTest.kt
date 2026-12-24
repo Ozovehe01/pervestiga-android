@@ -123,6 +123,22 @@ class NoteBooksTest {
         assertTrue("$kinds", kinds.containsAll(listOf("png", "svg", "pdf")))
     }
 
+    /** A run's figures and tables are files in the note's folder, in place of the run's before; what the code wrote there itself stays. */
+    @Test fun whatARunMadeIsInTheFolder() {
+        fun results() = File(dir, "results").walkTopDown().filter { it.isFile }.map { it.relativeTo(dir).path }.sorted().toList()
+        fun run(code: String) = runBlocking { withContext(Dispatchers.Main) {
+            val r = CellRun(context, Offline.data.value.cells.getValue("$id-a"))
+            assertEquals(r.output.joinToString("") { it.text }, RunOutcome.Ok, r.runNow("python", code, null))
+        } }
+        run("import matplotlib.pyplot as plt, pandas as pd\nplt.plot([1, 3, 2])\nplt.show()\nplt.plot([2, 1])\nplt.savefig('results/mine.png')\nplt.close()\nprint('done')\npd.DataFrame({'a': [1, 2]})")
+        assertEquals(listOf("results/mine.png", "results/train.txt", "results/train/figure-1.png", "results/train/table-1.csv"), results())
+        assertTrue(File(dir, "results/train/table-1.csv").readText().contains("a"))
+        run("print('nothing drawn')")
+        runBlocking { NoteBooks.inStep(id) }
+        assertEquals(listOf("results/mine.png", "results/train.txt"), results())
+        assertEquals("nothing drawn\n", File(dir, "results/train.txt").readText())
+    }
+
     @Test fun aFileChangedInTheTerminalChangesTheNote() = runBlocking {
         shell("echo 'def loss(): return 0.5' > cells/train.py; echo 'print(7)' > cells/eval.py; printf '# Warmup sweep\\n\\nIt helps.\\n' > note.md")
         withTimeout(15_000) { while (Offline.data.value.cellsOf(id).size < 2) delay(100) }

@@ -85,4 +85,21 @@ class OutputsTest {
             try { checkedOutputFileName(bad); org.junit.Assert.fail("accepted $bad") } catch (_: ValidationError) {}
         }
     }
+
+    @Test
+    fun aRunsFilesHaveNamesOneCanRead() {
+        fun image(source: String, name: String?, vararg f: Pair<String, String>) = OutputItem("image", source = source, name = name, files = mapOf(*f))
+        val items = listOf(
+            image("matplotlib", null, "png" to "0.png", "svg" to "0.svg", FIGURE_FILE to "0.mpl"),
+            OutputItem("table", files = mapOf("csv" to "1.csv")),
+            image("file", "plots/loss.png", "png" to "2.png"),
+            image("file", "other/loss.png", "png" to "3.png"),
+            image("pil", null, "png" to "4.png"),
+            OutputItem("chart", lib = "plotly", files = mapOf("json" to "5.json")),
+        )
+        val made = listOf("figure-1.png" to "0.png", "figure-1.svg" to "0.svg", "table-1.csv" to "1.csv")
+        // In the note's folder, the files the code wrote are there already.
+        assertEquals(made + listOf("figure-2.png" to "4.png", "chart-1.json" to "5.json"), resultFiles(items, here = true))
+        assertEquals(made + listOf("loss.png" to "2.png", "figure-2.png" to "3.png", "figure-3.png" to "4.png", "chart-1.json" to "5.json"), resultFiles(items, here = false))
+    }
 }

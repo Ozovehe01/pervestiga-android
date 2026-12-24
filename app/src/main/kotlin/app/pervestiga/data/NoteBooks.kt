@@ -3,12 +3,14 @@ package app.pervestiga.data
 import android.content.Context
 import app.pervestiga.core.CELLS_DIR
 import app.pervestiga.core.Cell
+import app.pervestiga.core.LastRun
 import app.pervestiga.core.LocalData
 import app.pervestiga.core.Note
 import app.pervestiga.core.NOTE_FILE
 import app.pervestiga.core.NoteBook
 import app.pervestiga.core.RESULTS_DIR
 import app.pervestiga.core.cellsOf
+import app.pervestiga.core.resultFiles
 import app.pervestiga.run.PhoneMachines
 import app.pervestiga.ui.AgentSessions
 import kotlinx.coroutines.CancellationException
@@ -69,12 +71,28 @@ object NoteBooks {
      * Brings the note and its folder in step, both ways. Quiet when it can't: the next time tries again.
      * A file still being written is looked at again by itself, so nobody waits for it (a command's end, say).
      */
-    suspend fun inStep(noteId: String) {
+    suspend fun inStep(noteId: String) = inStep(noteId) {}
+
+    /**
+     * Puts what the cell's run made in the note's results/. [here] is a run in the folder itself, where the
+     * files its code wrote already are. Called once the run is the cell's last.
+     */
+    suspend fun keepResults(noteId: String, cellId: String, run: LastRun, made: LocalOutputs, here: Boolean) =
+        inStep(noteId) { it.keep(noteId, cellId, run.ranAt, resultFiles(made.manifest.items, here).map { (name, file) -> NoteBook.Result(name, made.file(file)) }) }
+
+    /** Without the app's own files in results/, which another cell's end may have put there while this one ran. */
+    fun ownOnly(noteId: String, made: LocalOutputs): LocalOutputs? {
+        val book = NoteBook(folder(app, noteId), record(noteId))
+        val items = made.manifest.items.filterNot { i -> i.source == "file" && i.name?.let { book.kept(noteId, it) } == true }
+        return if (items.isEmpty()) null else LocalOutputs(made.manifest.copy(items = items), made.dir)
+    }
+
+    private suspend fun inStep(noteId: String, then: (NoteBook) -> Unit) {
         try {
             val again = locks.getOrPut(noteId) { Mutex() }.withLock {
                 // What is being typed is part of the note.
                 withContext(Dispatchers.Main.immediate) { AgentSessions.screenOf(noteId) }?.flush()
-                withContext(Dispatchers.IO) { look(noteId) }
+                withContext(Dispatchers.IO) { look(noteId).also { then(NoteBook(folder(app, noteId), record(noteId))) } }
             }
             if (again && soon.add(noteId)) Backend.scope.launch { delay(NoteBook.SETTLED_MS); soon.remove(noteId); inStep(noteId) }
         } catch (e: CancellationException) {

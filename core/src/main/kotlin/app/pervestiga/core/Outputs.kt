@@ -100,6 +100,26 @@ fun isCellFolder(name: String) = CELL_FOLDER.matches(name)
 fun goneCells(folders: List<String>, existing: Set<String>): List<String> =
     folders.filter { isCellFolder(it) && it.lowercase() !in existing }
 
+/**
+ * A run's files as they are named in the note's folder (results/train/figure-1.png), each with its name in the
+ * run's own folder. [here] is a run in the note's folder: the files its code wrote are where it put them already.
+ */
+fun resultFiles(items: List<OutputItem>, here: Boolean): List<Pair<String, String>> {
+    val out = LinkedHashMap<String, String>()
+    val count = HashMap<String, Int>()
+    for (item in items) {
+        val own = item.source == "file"
+        if (own && here) continue
+        val kind = if (item.isTable) "table" else if (item.isChart) "chart" else "figure"
+        // A file the code named, on the server: by that name, unless two folders had one of the same.
+        val named = if (own) item.name?.substringAfterLast('/')?.substringBeforeLast('.')?.let { safeName(it, "").trimStart('.') }?.takeIf { it.isNotEmpty() } else null
+        val files = item.files.filterKeys { it != FIGURE_FILE }
+        val name = named?.takeIf { n -> files.keys.none { "$n.$it" in out } } ?: "$kind-${count.merge(kind, 1, Int::plus)}"
+        for ((format, file) in files) out["$name.$format"] = file
+    }
+    return out.toList()
+}
+
 /** The file to show: a raster first (cheapest to decode on a phone), else SVG. */
 fun displayFile(item: OutputItem): String? = listOf("png", "jpg", "webp", "gif", "bmp", "svg").firstNotNullOfOrNull { item.files[it] }
 

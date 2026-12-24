@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.UUID
 
 // A note as a real folder, the one its cells, its terminal and the Assistant all work in:
 //
@@ -17,6 +18,7 @@ import java.security.MessageDigest
 //   cells/train.notes.md   its notes before and after the run, when it has any
 //   data/              the note's data
 //   results/train.txt  what each cell's last run printed
+//   results/train/     its figures, tables and charts
 //
 // Which file is which cell, and what each said when both sides last agreed, is the app's own record. It
 // is kept outside the folder: git would put an old one back with the old files, and the app would then
@@ -48,10 +50,17 @@ class NoteBook(val dir: File, private val record: File) {
     private data class Agreed(val path: String, val file: String, val app: String)
 
     @Serializable
-    private data class CellFiles(val code: Agreed, val notes: Agreed? = null, val result: Agreed? = null)
+    private data class CellFiles(val code: Agreed, val notes: Agreed? = null, val result: Agreed? = null, val made: Made? = null)
+
+    /** What the run of [run] (when it ran) made, as the app put it in results/[folder]/: each file's name and hash. */
+    @Serializable
+    private data class Made(val run: String, val folder: String, val files: Map<String, String>)
 
     @Serializable
     private data class Record(val note: String, val text: Agreed? = null, val cells: Map<String, CellFiles> = emptyMap())
+
+    /** A file the app made in results/, to move to [to] or, when that is null, to delete; left alone once it is no longer as the app made it. */
+    private class Move(val path: String, val to: String?, val seen: String)
 
     private class Write(val path: String, val text: String?, /** The file's hash when this was decided; null when there was none. */ val seen: String?)
 
@@ -76,28 +85,95 @@ class NoteBook(val dir: File, private val record: File) {
         fun finish() { files?.invoke() }
     }
 
-    private fun finish(copies: Map<String, String>, writes: List<Write>, record: Record) {
+    private fun finish(copies: Map<String, String>, writes: List<Write>, moves: List<Move>, now: Record) {
         listOf(CELLS_DIR, DATA_DIR, RESULTS_DIR).forEach { File(dir, it).mkdirs() }
         for ((path, text) in copies) put(path, text)
+        // Two files may have changed names: the one that goes from a name must not take what comes to it.
+        val filled = writes.mapNotNull { w -> w.path.takeIf { w.text != null } }.toSet()
         for (w in writes) {
+            if (w.text == null && w.path in filled) continue
             // Changed again since it was looked at: it is left as it is, and the next look settles it.
             if (hashOf(w.path) != w.seen) continue
             if (w.text == null) File(dir, w.path).delete() else put(w.path, w.text)
         }
-        put(this.record, json.encodeToString(Record.serializer(), record))
+        // All of them out before any is put back, for folders that changed names with each other.
+        val going = moves.mapNotNull { m ->
+            val from = File(dir, m.path)
+            if (bytesOf(m.path) != m.seen) return@mapNotNull null
+            val out = if (m.to == null) null else File(record.parentFile, "moving-${UUID.randomUUID()}")
+            if (out == null) from.delete() else Files.move(from.toPath(), out.toPath())
+            from.parentFile.delete() // once it is empty
+            out?.let { it to File(dir, m.to!!) }
+        }
+        for ((from, to) in going) { to.parentFile.mkdirs(); if (to.exists()) from.delete() else Files.move(from.toPath(), to.toPath()) }
+        put(record, json.encodeToString(Record.serializer(), now))
+    }
+
+    /**
+     * Where the file of a cell whose own is gone went, told by what is in it: a new name, or the name of another
+     * cell whose file went on in turn (1 to 2, 2 to 3, when a program numbers them again). Null when it is nowhere.
+     */
+    private fun follow(id: String, cells: Map<String, CellFiles>, unknown: List<String>): Map<String, String>? {
+        val to = LinkedHashMap<String, String>()
+        var at = id
+        while (true) {
+            val had = cells.getValue(at).code.file
+            unknown.firstOrNull { hashOf(it) == had }?.let { to[at] = it; return to }
+            val next = cells.entries.firstOrNull { (other, f) -> other != id && other !in to && f.code.file != had && hashOf(f.code.path) == had } ?: return null
+            to[at] = next.value.code.path
+            at = next.key
+        }
+    }
+
+    /** A file a run made: its [name] in the cell's folder in results/, and where it is now. */
+    class Result(val name: String, val file: File)
+
+    /**
+     * Puts what a cell's run made in results/, in place of what its run before made. [run] is when it ran,
+     * as the cell's last run has it: a look that finds another run there takes these away.
+     */
+    fun keep(noteId: String, cellId: String, run: String, files: List<Result>) {
+        val was = record(noteId)
+        val cell = was.cells[cellId] ?: return
+        val folder = sides(was.cells.mapValues { it.value.code.path }).getValue(cellId)
+        val before = cell.made
+        before?.files?.forEach { (name, h) -> "$RESULTS_DIR/${before.folder}/$name".let { if (bytesOf(it) == h) File(dir, it).delete() } }
+        val made = LinkedHashMap<String, String>()
+        for (f in files) {
+            val to = File(dir, "$RESULTS_DIR/$folder/${f.name}")
+            // One of that name is someone else's, or was changed since: it stays.
+            if (!plain(f.name) || to.exists()) continue
+            put(to) { Files.copy(f.file.toPath(), it.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            made[f.name] = bytesOf("$RESULTS_DIR/$folder/${f.name}") ?: continue
+        }
+        before?.let { File(dir, "$RESULTS_DIR/${it.folder}").delete() } // when it is empty
+        put(record, json.encodeToString(Record.serializer(), was.copy(cells = was.cells + (cellId to cell.copy(made = if (made.isEmpty()) null else Made(run, folder, made))))))
+    }
+
+    /** Whether the file at [path] is one [keep] put there, as it was: not something the code now running wrote. */
+    fun kept(noteId: String, path: String): Boolean = record(noteId).cells.values.any { c ->
+        c.made?.let { m -> m.files.any { (name, h) -> path == "$RESULTS_DIR/${m.folder}/$name" && bytesOf(path) == h } } == true
     }
 
     private fun read(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.readText()
     private fun hashOf(path: String): String? = read(path)?.let(::hash)
 
+    private fun bytesOf(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.let { f ->
+        val sum = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { from -> val part = ByteArray(1 shl 16); while (true) { val n = from.read(part); if (n < 0) break; sum.update(part, 0, n) } }
+        hex(sum)
+    }
+
     private fun put(path: String, text: String) = put(File(dir, path), text)
 
     /** Whole or not at all. The half-written copy is beside the record, not among the user's files. */
-    private fun put(to: File, text: String) {
+    private fun put(to: File, text: String) = put(to) { it.writeText(text) }
+
+    private fun put(to: File, write: (File) -> Unit) {
         to.parentFile.mkdirs()
         val made = File.createTempFile("saving", null, record.parentFile.apply { mkdirs() })
         try {
-            made.writeText(text)
+            write(made)
             Files.move(made.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally { made.delete() }
     }
@@ -105,10 +181,10 @@ class NoteBook(val dir: File, private val record: File) {
     private fun record(noteId: String): Record =
         runCatching { json.decodeFromString(Record.serializer(), record.readText()) }.getOrNull()
             // Only names that are really files of this folder are believed.
-            ?.takeIf { r -> r.note == noteId && r.cells.values.all { c -> inFolder(c.code.path, CELLS_DIR) && (c.notes == null || inFolder(c.notes.path, CELLS_DIR)) && (c.result == null || inFolder(c.result.path, RESULTS_DIR)) } }
+            ?.takeIf { r -> r.note == noteId && r.cells.values.all { c -> inFolder(c.code.path, CELLS_DIR) && (c.notes == null || inFolder(c.notes.path, CELLS_DIR)) && (c.result == null || inFolder(c.result.path, RESULTS_DIR)) && (c.made == null || (plain(c.made.folder) && c.made.files.keys.all(::plain))) } }
             ?: Record(noteId)
 
-    private fun inFolder(path: String, folder: String) = path.startsWith("$folder/") && path.removePrefix("$folder/").let { it.isNotEmpty() && '/' !in it && it != "." && it != ".." }
+    private fun inFolder(path: String, folder: String) = path.startsWith("$folder/") && plain(path.removePrefix("$folder/"))
 
     /** Looks at both sides. [now] is the time for new rows (ISO); [clock] tells which files are still being written. */
     fun look(note: Note, cells: List<Cell>, now: String, newId: () -> String, clock: Long = System.currentTimeMillis()): Step {
@@ -118,6 +194,7 @@ class NoteBook(val dir: File, private val record: File) {
         val tooBig = mutableListOf<String>()
         val copies = LinkedHashMap<String, String>()
         val writes = mutableListOf<Write>()
+        val moves = mutableListOf<Move>()
         var again = false
 
         fun keep(path: String, text: String) {
@@ -175,8 +252,9 @@ class NoteBook(val dir: File, private val record: File) {
         val renamed = HashMap<String, String>()
         val deleted = HashSet<String>()
         if (!lostAll || !resting) for ((id, f) in gone) {
-            val to = unknown.firstOrNull { hashOf(it) == f.code.file }
-            if (to != null) { renamed[id] = to; unknown -= to }
+            if (id in renamed) continue
+            val followed = follow(id, was.cells.filterKeys { it in live && it !in renamed }, unknown)
+            if (followed != null) { renamed += followed; unknown -= followed.values.toSet() }
             else if (!resting) { waiting += id; again = true }
             else if (hash(live.getValue(id).content) == f.code.app) deleted += id // unless the app has changed it since
         }
@@ -184,20 +262,28 @@ class NoteBook(val dir: File, private val record: File) {
         val taken = HashSet<String>()
         was.cells.forEach { (id, f) -> if (id in live && id !in deleted) taken += (renamed[id] ?: f.code.path).lowercase() }
         unknown.forEach { taken += it.lowercase() }
+        // Its name stays for good, so what a program has open or imports goes on working; only another language gives another ending.
+        val paths = LinkedHashMap<String, String>()
+        for (c in cells) {
+            if (c.id in deleted) continue
+            val had = renamed[c.id] ?: was.cells[c.id]?.code?.path
+            val language = renamed[c.id]?.let(::languageFromFilename) ?: c.language
+            paths[c.id] = if (had != null && (c.id in waiting || languageFromFilename(had) == language)) had else newName(c, language, taken)
+        }
+        val sides = sides(paths)
+
         val out = LinkedHashMap<String, CellFiles>()
         for (c in cells) {
             if (c.id in deleted) { ops += Op.DeleteCell(c.id); continue }
             val f = was.cells[c.id]
             if (c.id in waiting) { out[c.id] = f!!; continue }
             var before = f?.code
-            var language = c.language
             renamed[c.id]?.let { to ->
                 before = Agreed(to, before!!.file, before!!.app)
-                languageFromFilename(to)?.takeIf { it != c.language }?.let { language = it; ops += Op.PatchCell(c.id, JsonObject(mapOf("language" to JsonPrimitive(it)))) }
+                languageFromFilename(to)?.takeIf { it != c.language }?.let { ops += Op.PatchCell(c.id, JsonObject(mapOf("language" to JsonPrimitive(it)))) }
             }
-            // Its name stays for good, so what a program has open or imports goes on working; only another language gives another ending.
             val had = before?.path
-            val path = if (had != null && languageFromFilename(had) == language) had else newName(c, language, taken)
+            val path = paths.getValue(c.id)
             if (had != null && had != path) hashOf(had)?.let { h ->
                 if (h != before!!.file) keep(had, read(had)!!)
                 writes += Write(had, null, h)
@@ -208,16 +294,24 @@ class NoteBook(val dir: File, private val record: File) {
                 if (code != c.content) ops += Op.PatchCell(c.id, JsonObject(mapOf("content" to JsonPrimitive(code))))
                 code
             }
-            val stem = path.removePrefix("$CELLS_DIR/").substringBeforeLast('.')
-            out[c.id] = CellFiles(code, cellNotes(c, f?.notes, "$CELLS_DIR/$stem$NOTES_END", ::settle, ops, writes, ::keep) { if (!resting) again = true; resting }, result(c, f?.result, "$RESULTS_DIR/$stem.txt", writes))
+            val side = sides.getValue(c.id)
+            out[c.id] = CellFiles(
+                code,
+                cellNotes(c, f?.notes, "$CELLS_DIR/$side$NOTES_END", ::settle, ops, writes, ::keep) { if (!resting) again = true; resting },
+                result(c, f?.result, "$RESULTS_DIR/$side.txt", writes),
+                made(c, f?.made, side, moves),
+            )
         }
 
         // Cells deleted in the app: their files go, and one a program had changed since is kept.
-        for ((id, f) in was.cells) if (id !in live || id in deleted) for (a in listOfNotNull(f.code, f.notes, f.result)) {
-            val disk = read(a.path) ?: continue
-            if (out.values.any { it.code.path == a.path }) continue
-            if (hash(disk) != a.file && a !== f.result) keep(a.path, disk)
-            writes += Write(a.path, null, hash(disk))
+        for ((id, f) in was.cells) if (id !in live || id in deleted) {
+            for (a in listOfNotNull(f.code, f.notes, f.result)) {
+                val disk = read(a.path) ?: continue
+                if (out.values.any { it.code.path == a.path }) continue
+                if (hash(disk) != a.file && a !== f.result) keep(a.path, disk)
+                writes += Write(a.path, null, hash(disk))
+            }
+            f.made?.let { m -> m.files.forEach { (name, h) -> moves += Move("$RESULTS_DIR/${m.folder}/$name", null, h) } }
         }
 
         // New code files are new cells, after the others.
@@ -236,8 +330,8 @@ class NoteBook(val dir: File, private val record: File) {
         if (made.isNotEmpty()) ops += Op.CreateCells(made)
 
         val next = Record(note.id, text, out)
-        val same = next == was && writes.isEmpty() && copies.isEmpty()
-        return Step(ops, kept, tooBig, again, if (same) null else ({ finish(copies, writes, next) }))
+        val same = next == was && writes.isEmpty() && copies.isEmpty() && moves.isEmpty()
+        return Step(ops, kept, tooBig, again, if (same) null else ({ finish(copies, writes, moves, next) }))
     }
 
     private fun cellNotes(
@@ -286,14 +380,37 @@ class NoteBook(val dir: File, private val record: File) {
         return Agreed(path, h, h)
     }
 
+    /** What the last run made ([keep]): it goes when the cell has another run, or none, and follows the cell's name. */
+    private fun made(c: Cell, before: Made?, folder: String, moves: MutableList<Move>): Made? {
+        if (before == null) return null
+        val stays = c.lastRun?.ranAt == before.run
+        if (stays && before.folder == folder) return before
+        for ((name, h) in before.files) moves += Move("$RESULTS_DIR/${before.folder}/$name", if (stays) "$RESULTS_DIR/$folder/$name" else null, h)
+        return if (stays) before.copy(folder = folder) else null
+    }
+
     companion object {
+        /** A name in a folder, never a way out of it. */
+        private fun plain(name: String) = name.isNotEmpty() && '/' !in name && name != "." && name != ".."
+
+        /**
+         * What the files beside each cell's own are called: the cell's name, or with its ending (train.py) where
+         * another cell has the same name in another language, or both would write in one file.
+         */
+        private fun sides(paths: Map<String, String>): Map<String, String> {
+            fun stem(path: String) = path.removePrefix("$CELLS_DIR/").substringBeforeLast('.')
+            val times = paths.values.groupingBy { stem(it).lowercase() }.eachCount()
+            return paths.mapValues { (_, path) -> if (times.getValue(stem(path).lowercase()) > 1) path.removePrefix("$CELLS_DIR/") else stem(path) }
+        }
+
         /** A file changed less than this ago may be half written. */
         const val SETTLED_MS = 700L
 
         /** A file missing from a folder that changed less than this ago may be on its way back. */
         const val GONE_MS = 3_000L
 
-        private fun hash(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        private fun hash(s: String): String = hex(MessageDigest.getInstance("SHA-256").apply { update(s.toByteArray()) })
+        private fun hex(sum: MessageDigest) = sum.digest().joinToString("") { "%02x".format(it) }.take(32)
         private fun ended(s: String) = if (s.isEmpty() || s.endsWith("\n")) s else "$s\n"
 
         /** Languages a new file in cells/ makes a cell of: code and writing, not data or settings a program keeps there. */

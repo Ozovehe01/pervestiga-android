@@ -36,6 +36,7 @@ import app.pervestiga.data.Backend
 import app.pervestiga.data.DataLibrary
 import app.pervestiga.data.Experiments
 import app.pervestiga.data.LocalOutputs
+import app.pervestiga.data.NoteBooks
 import app.pervestiga.data.OutputStore
 import app.pervestiga.data.PendingOutputs
 import app.pervestiga.data.PhoneStore
@@ -117,6 +118,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
             try {
                 val run = toLastRun(chunks, r, where, src, outputs = uploaded, logged = logged)
                 Backend.saveLastRun(cellId, run)
+                if (local != null) NoteBooks.keepResults(noteId, cellId, run, local, here = where == "browser")
                 // Experiment tracking: a run that logged something joins the note's Runs table.
                 if (run.logged != null) Experiments.record(noteId, cellId, run)
                 if (keepHere && local != null) {
@@ -143,7 +145,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         result = r
         running = false
         if (!onDevice) app.pervestiga.ui.AgentSessions.serverRan(noteId)
-        val local = if (onDevice) runCatching { LocalOutputs.read(outDir) }.getOrNull() else serverOutputs
+        val local = if (onDevice) runCatching { LocalOutputs.read(outDir)?.let { NoteBooks.ownOnly(noteId, it) } }.getOrNull() else serverOutputs
         live = local
         loggedNow = LocalOutputs.readLogged(outDir)
         val saves = if (onDevice) LocalOutputs.readSaved(outDir) else emptyList()

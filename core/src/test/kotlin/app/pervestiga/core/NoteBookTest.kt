@@ -23,6 +23,7 @@ class NoteBookTest {
 
     private fun cell(id: String, name: String, code: String, at: Int, lang: String = "python") = Cell(id, "u", "n", name, lang, code, at, createdAt = t0, updatedAt = t0)
     private fun file(path: String) = File(dir, path)
+    private fun ran(printed: String, at: String = t0) = LastRun(RunOutcome.Ok, printed, "", null, null, 5, "browser", "h", at)
     private fun cellNow(id: String) = app.cells[id]
     private fun edit(id: String, code: String) { app = app.copy(cells = app.cells + (id to app.cells.getValue(id).copy(content = code))) }
 
@@ -255,6 +256,86 @@ class NoteBookTest {
         assertEquals("1\n", file("cells/Train.py").readText())
         assertEquals("2\n", file("cells/train-2.py").readText())
         assertEquals(3, file("cells").list()!!.size)
+        settled()
+    }
+
+    @Test fun cellsOfOneNameInTwoLanguagesKeepTheirOwnNotes() {
+        app = app.copy(cells = listOf(
+            cell("a", "train.py", "print(1)", 0).copy(noteBefore = "in Python", lastRun = ran("py\n")),
+            cell("b", "train.r", "x <- 2", 1, "r").copy(noteBefore = "in R", lastRun = ran("r\n")),
+        ).associateBy { it.id })
+        step(); step()
+        assertEquals("in Python" to "in R", cellNow("a")!!.noteBefore to cellNow("b")!!.noteBefore)
+        val printed = File(dir, "results").listFiles().orEmpty().filter { it.isFile }.map { it.readText() }.sorted()
+        assertEquals(listOf("py\n", "r\n"), printed)
+        settled()
+    }
+
+    @Test fun aCellInAnotherLanguageOfTheSameNameMovesTheFilesBesideIt() {
+        app = app.copy(cells = app.cells + ("a" to cellNow("a")!!.copy(noteBefore = "why", lastRun = ran("py\n"))))
+        step()
+        file("cells/train.notes.md").writeText("written by a program")
+        file("cells/train.r").writeText("x <- 1\n")
+        step(); step()
+        assertEquals("py\n", file("results/train.py.txt").readText())
+        assertFalse(file("results/train.txt").exists())
+        // What the program wrote as the name changed is not lost.
+        assertTrue("written by a program" in (file("kept").listFiles().orEmpty().map { it.readText() } + cellNow("a")!!.noteBefore))
+        settled()
+    }
+
+    @Test fun namesSwappedByAProgramLoseNothing() {
+        app = app.copy(cells = listOf(
+            cell("a", "one.py", "print(1)", 0).copy(noteBefore = "first", lastRun = ran("1\n")),
+            cell("b", "two.py", "print(2)", 1).copy(noteBefore = "second", lastRun = ran("2\n")),
+        ).associateBy { it.id })
+        step(); keep("a", "f.png" to "of one"); keep("b", "f.png" to "of two")
+        file("cells/one.py").renameTo(file("cells/three.py"))
+        file("cells/two.py").renameTo(file("cells/one.py"))
+        step(); step(); step()
+        assertEquals("first" to "second", cellNow("a")!!.noteBefore to cellNow("b")!!.noteBefore)
+        assertEquals("1\n" to "2\n", file("results/three.txt").readText() to file("results/one.txt").readText())
+        assertEquals("of one" to "of two", file("results/three/f.png").readText() to file("results/one/f.png").readText())
+        assertFalse(file("results/two").exists() || file("results/two.txt").exists())
+        settled()
+    }
+
+    @Test fun filesNumberedAgainKeepTheirCells() {
+        app = app.copy(cells = (1..3).map { cell("c$it", "$it.py", "print($it)", it - 1).copy(noteBefore = "note $it") }.associateBy { it.id })
+        step()
+        for (i in 3 downTo 1) file("cells/$i.py").renameTo(file("cells/${i + 1}.py"))
+        step(); step()
+        assertEquals((1..3).map { Triple("c$it", "print($it)", "note $it") }, app.cellsOf("n").map { Triple(it.id, it.content, it.noteBefore) })
+        assertEquals("## Before the run\n\nnote 3\n", file("cells/4.notes.md").readText())
+        assertFalse(file("cells/1.notes.md").exists())
+        settled()
+    }
+
+    private fun keep(cell: String, vararg files: Pair<String, String>, run: String = t0) = NoteBook(dir, record).keep("n", cell, run, files.mapIndexed { i, (name, text) ->
+        NoteBook.Result(name, File(tmp.root, "made$i").apply { writeText(text) })
+    })
+
+    @Test fun whatARunMadeIsInResults() {
+        fun runs(at: String?) { app = app.copy(cells = app.cells + ("a" to cellNow("a")!!.copy(lastRun = at?.let { ran("ok\n", it) }))) }
+        runs(t0); step()
+        keep("a", "figure-1.png" to "one", "figure-2.png" to "two", "../../out.png" to "no")
+        assertEquals(listOf("figure-1.png", "figure-2.png"), file("results/train").list()!!.sorted())
+        assertFalse(File(tmp.root, "out.png").exists())
+        assertTrue(NoteBook(dir, record).kept("n", "results/train/figure-1.png"))
+        settled()
+        // Drawn over by a program: it is the program's now, and no later run takes it away.
+        file("results/train/figure-2.png").writeText("mine")
+        assertFalse(NoteBook(dir, record).kept("n", "results/train/figure-2.png"))
+        val next = "2026-12-24T11:00:00Z"
+        runs(next); step()
+        assertEquals(listOf("figure-2.png"), file("results/train").list()!!.toList())
+        keep("a", "figure-1.png" to "new", "figure-2.png" to "new", run = next)
+        assertEquals("new" to "mine", file("results/train/figure-1.png").readText() to file("results/train/figure-2.png").readText())
+        settled()
+        file("results/train/figure-2.png").delete()
+        app = app.copy(cells = app.cells - "a")
+        step()
+        assertFalse(file("results/train").exists() || file("results/train.txt").exists())
         settled()
     }
 }
