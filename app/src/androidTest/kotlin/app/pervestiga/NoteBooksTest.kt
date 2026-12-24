@@ -103,7 +103,7 @@ class NoteBooksTest {
         assertEquals(RunOutcome.Ok to "0.25\n", press("import train; print(train.loss())"))
         val installed = shell("pip install -q einops && echo installed")
         assertTrue(installed, installed.trimEnd().endsWith("installed"))
-        assertEquals(RunOutcome.Ok to "3 h w\n0.25\n", press("import einops, train\nprint(*einops.parse_shape(__import__('types').SimpleNamespace(shape=(3, 'h', 'w'), ndim=3), 'c h w').values())\nprint(train.loss())"))
+        assertEquals(RunOutcome.Ok to "(3, 2)\n0.25\n", press("import einops, train\nimport numpy as np\nprint(einops.rearrange(np.zeros((2, 3)), 'a b -> b a').shape)\nprint(train.loss())").let { (end, said) -> end to said.removePrefix("Installing numpy (first use only)…\n") })
         // The built-in Python hasn't it, and finds that out as it runs: the cell is run again where it is.
         val late = press("m = __import__('ein' + 'ops')\nprint(m.__name__)")
         assertEquals(late.second, RunOutcome.Ok to true, late.first to late.second.endsWith("Running again with the terminal’s Python (requires einops).\neinops\n"))
@@ -112,7 +112,7 @@ class NoteBooksTest {
         assertTrue(lacks.second, lacks.first == RunOutcome.Error && "Install pvnothere in the Terminal" in lacks.second && "No module named 'pvnothere'" in lacks.second)
         val command = press("!cat cells/train.py; pwd")
         assertEquals(RunOutcome.Ok to "def loss(): return 0.25\n/work\n", command)
-        // Beside it, a library the built-in Python has is installed once, and its figure is kept as ever.
+        // A figure made there is kept as ever.
         val out = File(context.cacheDir, "py-out/$id")
         val said = StringBuilder()
         val r = runBlocking { withContext(Dispatchers.Main) {
