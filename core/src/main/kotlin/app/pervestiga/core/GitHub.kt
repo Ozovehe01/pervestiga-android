@@ -53,7 +53,7 @@ private fun quote(s: String) = "'${s.replace("'", "'\\''")}'"
 fun goTo(folder: String) = "cd ${quote("/work/$folder")}"
 
 /** Never saved to GitHub: what tools rebuild, and files that hold passwords or keys. */
-private val NOT_SAVED = listOf("node_modules/", ".venv/", "venv/", "__pycache__/", ".cache/", ".next/", ".gradle/", ".ipynb_checkpoints/", ".DS_Store", "Thumbs.db", ".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12", "*.keystore", "id_rsa*", "id_ed25519*")
+val NOT_SAVED = listOf("node_modules/", ".venv/", "venv/", "__pycache__/", ".cache/", ".next/", ".gradle/", ".ipynb_checkpoints/", ".DS_Store", "Thumbs.db", ".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12", "*.keystore", "id_rsa*", "id_ed25519*")
 
 /**
  * The commands that save [folder] ("": the note's own) to [repo], in the terminal where the user sees them.
