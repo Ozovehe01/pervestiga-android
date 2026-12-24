@@ -53,8 +53,15 @@ class Workspace(
     private val maxTotal: () -> Long = { Long.MAX_VALUE },
     /** A file larger than this isn't kept in checkpoints: made since, it goes; changed since, it stays changed. */
     private val maxKept: Long = 50L * 1024 * 1024,
+    /** The most one checkpoint keeps, all files together: the smallest first; of the rest only how they looked. */
+    private val maxPoint: Long = Long.MAX_VALUE,
+    /** The folder worked in: a copy of its own, or a folder that is there already (a note's, on a computer). */
+    val files: File = File(dir, "files"),
+    /** What is no part of it: made by tools, or kept by the app another way. */
+    private val leaves: (String) -> Boolean = ::leftOut,
 ) {
-    val files = File(dir, "files")
+    /** It is the user's own folder: another program may hold a file in it open, and that one is passed over. */
+    private val theirs = files != File(dir, "files")
     private val objects = File(dir, "kept/objects")
     private val points = File(dir, "kept/points")
     private val stateFile = File(dir, "state.json")
@@ -67,7 +74,7 @@ class Workspace(
     @Serializable
     private data class Entry(val hash: String, val exec: Boolean = false, val link: String? = null, /** Too large to keep: only how it looked. */ val large: Stamp? = null)
     @Serializable
-    private data class Point(val id: Long, val label: String, val files: Map<String, Entry>)
+    private data class Point(val id: Long, val label: String, val files: Map<String, Entry>, /** Folders that had nothing in them. */ val empty: Set<String> = emptySet())
 
     data class Checkpoint(val id: Long, val label: String)
 
@@ -104,7 +111,7 @@ class Workspace(
         fun walk(folder: File, at: String) {
             for (f in folder.listFiles().orEmpty()) {
                 val path = if (at.isEmpty()) f.name else "$at/${f.name}"
-                if (leftOut(path)) continue
+                if (leaves(path)) continue
                 val link = Files.isSymbolicLink(f.toPath())
                 if (link) { if (all) out[path] = f } else if (f.isDirectory) walk(f, path) else if (f.isFile) out[path] = f
             }
@@ -120,7 +127,7 @@ class Workspace(
         var up: File = f.parentFile!!
         while (!up.exists() && up.path.length > files.path.length) up = up.parentFile!!
         val real = up.canonicalPath
-        if (path.split('/').any { it == ".." || it.isEmpty() } || (real != root && !real.startsWith("$root/"))) throw IOException("$path isn’t inside the workspace")
+        if (path.split('/').any { it == ".." || it.isEmpty() } || (real != root && !real.startsWith(root + File.separator))) throw IOException("$path isn’t inside the workspace")
         return f
     }
 
@@ -216,36 +223,44 @@ class Workspace(
     @Synchronized
     fun checkpoint(label: String): Checkpoint {
         objects.mkdirs(); points.mkdirs()
-        val entries = mine(all = true).mapValues { (_, f) ->
+        val all = mine(all = true)
+        var room = maxPoint
+        val roomFor = if (room == Long.MAX_VALUE) null else all.entries.map { it.key to it.value.length() }.sortedBy { it.second }.takeWhile { (_, size) -> room -= size; room >= 0 }.mapTo(HashSet()) { it.first }
+        val entries = all.mapValues { (path, f) ->
             if (Files.isSymbolicLink(f.toPath())) Entry("", link = Files.readSymbolicLink(f.toPath()).toString())
-            else if (f.length() > maxKept) Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified()))
+            else if (f.length() > maxKept || (roomFor != null && path !in roomFor)) Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified()))
             else {
-                val h = hash(f)
+                val h = try { hash(f) } catch (e: IOException) { if (theirs) return@mapValues Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified())) else throw e }
                 val kept = File(objects, h)
-                if (!kept.isFile) { val part = File(objects, "$h.part"); f.copyTo(part, overwrite = true); if (hashOf(part) == h) part.renameTo(kept) else { part.delete(); throw IOException("${f.name} was being written while it was kept") } }
+                if (!kept.isFile) { val part = File(objects, "$h.part"); f.copyTo(part, overwrite = true); if (hashOf(part) == h) part.renameTo(kept) else { part.delete(); if (theirs) return@mapValues Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified())); throw IOException("${f.name} was being written while it was kept") } }
                 Entry(h, f.canExecute())
             }
         }
         val id = maxOf(System.currentTimeMillis(), (checkpoints().lastOrNull()?.id ?: 0) + 1)
-        put(File(points, "$id.json"), json.encodeToString(Point.serializer(), Point(id, label, entries)))
+        put(File(points, "$id.json"), json.encodeToString(Point.serializer(), Point(id, label, entries, empty())))
         tidy()
         return Checkpoint(id, label)
     }
+
+    private fun empty(): Set<String> = files.walkTopDown().onEnter { it == files || (!Files.isSymbolicLink(it.toPath()) && !leaves(it.relativeTo(files).invariantSeparatorsPath)) }
+        .filter { it != files && it.isDirectory && !Files.isSymbolicLink(it.toPath()) && it.list()?.isEmpty() == true }.mapTo(HashSet()) { it.relativeTo(files).invariantSeparatorsPath }
 
     /** Oldest first. */
     fun checkpoints(): List<Checkpoint> = points.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull(::point).sortedBy { it.id }.map { Checkpoint(it.id, it.label) }
 
     private fun point(f: File): Point? = runCatching { json.decodeFromString(Point.serializer(), f.readText()) }.getOrNull()
 
-    /** Puts the working copy back as it was at a checkpoint: files made since go, changed and deleted ones return. What tools made (node_modules, .git) stays. */
+    /** Puts the working copy back as it was at a checkpoint: files made since go, changed and deleted ones return. What tools made (node_modules, .git) stays. Those that were too large to keep stay as they are now: their paths. */
     @Synchronized
-    fun putBack(id: Long, only: Set<String>? = null) {
+    fun putBack(id: Long, only: Set<String>? = null): List<String> {
         mend()
+        val stay = mutableListOf<String>()
         val p = point(File(points, "$id.json")) ?: throw IOException("That checkpoint isn’t kept any more")
         p.files.filterKeys { only == null || it in only }.values.firstOrNull { it.link == null && it.large == null && !File(objects, it.hash).isFile }?.let { throw IOException("That checkpoint isn’t whole any more") }
         for ((path, f) in mine(all = true)) if (path !in p.files && (only == null || path in only)) f.delete()
         for ((path, e) in p.files) {
-            if (e.large != null || (only != null && path !in only)) continue
+            if (only != null && path !in only) continue
+            if (e.large != null) { File(files, path).let { if (!it.isFile || Stamp(it.length(), it.lastModified()) != e.large) stay += path }; continue }
             val to = File(files, path)
             val isLink = Files.isSymbolicLink(to.toPath())
             if (e.link != null) {
@@ -260,9 +275,10 @@ class Workspace(
             else { File(objects, e.hash).copyTo(to, overwrite = true); to.setExecutable(e.exec, true) }
         }
         // Folders left empty by files made since.
-        files.walkBottomUp().onEnter { !Files.isSymbolicLink(it.toPath()) && !leftOut(it.relativeTo(files).path) }.forEach { d ->
-            if (d != files && d.isDirectory && !Files.isSymbolicLink(d.toPath()) && d.list()?.isEmpty() == true && p.files.keys.none { it.startsWith(d.relativeTo(files).path + "/") }) d.delete()
+        files.walkBottomUp().onEnter { it == files || !Files.isSymbolicLink(it.toPath()) && !leaves(it.relativeTo(files).invariantSeparatorsPath) }.forEach { d ->
+            if (d != files && d.isDirectory && !Files.isSymbolicLink(d.toPath()) && d.list()?.isEmpty() == true && d.relativeTo(files).invariantSeparatorsPath !in p.empty && p.files.keys.none { it.startsWith(d.relativeTo(files).invariantSeparatorsPath + "/") }) d.delete()
         }
+        return stay
     }
 
     /** What was made, changed or deleted since a checkpoint; nothing when it isn't kept any more. */
@@ -279,7 +295,7 @@ class Workspace(
                     e == null -> { add(FileChange(path, ChangeKind.Added)); true }
                     link || e.link != null -> link && e.link == Files.readSymbolicLink(f.toPath()).toString()
                     e.large != null -> e.large == Stamp(f.length(), f.lastModified())
-                    else -> hash(f) == e.hash
+                    else -> try { hash(f) == e.hash } catch (x: IOException) { if (theirs) true else throw x }
                 }
                 if (!same) add(FileChange(path, ChangeKind.Changed))
             }

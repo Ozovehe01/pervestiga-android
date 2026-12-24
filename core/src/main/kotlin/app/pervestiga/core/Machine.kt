@@ -103,9 +103,13 @@ interface Machine {
     /** Keeps every file as it is now; [undo] puts [only] these back as they were then. */
     suspend fun mark(label: String): String
     suspend fun undo(mark: String, only: List<String>)
+    /** The path in the note's folder, as its changes are listed, of a file named as this machine names it; null: it is outside, and [undo] doesn't reach it. */
+    fun inside(path: String): String? = IN_WORK.find(path)?.groupValues?.get(1)
     /** A cell has run: what it wrote is read again before the next command. */
     fun cellRan() {}
 }
+
+private val IN_WORK = Regex("^(?:/lab/work/[^/]+|/work)/(.+)$")
 
 /** The cloud's machine for [note], over the app's own way of calling the server ([post]: the question in, the answer out). */
 class CloudMachine(private val note: String, private val post: suspend (JsonObject) -> JsonElement) : Machine {

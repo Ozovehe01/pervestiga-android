@@ -352,7 +352,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
         androidx.compose.runtime.snapshotFlow { thread.value }.collect { at -> if (at >= thread.maxValue - 80) atEnd = true else if (at < was) atEnd = false; was = at }
     }
     LaunchedEffect(latest?.steps?.size, latest is AgentState.Working) { if (atEnd) thread.animateScrollTo(thread.maxValue) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }, LocalMachines provides remember(agent) { { agent.note.machines } }) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalAssistantSend provides { q: String -> send(q) }, LocalAgentCard provides { PhoneCard(it) }, LocalMachines provides remember(agent) { { agent.note.machines } }) {
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(thread), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (emptyThread) {
             Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -363,7 +363,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
         } else {
             HistoryList(history, language, onInsertCode, onCopy = { clipboard.setText(AnnotatedString(it)) }, hide = agentTurns, agent = agent)
             agent.items.forEach { androidx.compose.runtime.key(it.key) { AgentItemView(it, agent) } }
-            WaitingMessages(agent)
+            WaitingMessages(agent.waiting.toList(), agent.cuttable, agent::takeBack, agent::readNow)
         }
     }
     }
@@ -439,16 +439,6 @@ internal fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> U
             }
         }
     }
-}
-
-/** A button that is only its icon. */
-@Composable
-private fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, variant: ButtonVariant = ButtonVariant.Primary, enabled: Boolean = true, onClick: () -> Unit) {
-    val primary = variant == ButtonVariant.Primary
-    Box(
-        Modifier.size(44.dp).alpha(if (enabled) 1f else 0.45f).clip(CutLg).background(if (primary) t.fg else t.tint).pressable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { BjIcon(icon, tint = if (primary) t.bg else t.fg, size = 18.dp) }
 }
 
 /** The sound being heard, as bars moving left, the newest at the right: the microphone's own level, as the phone gives it. */
@@ -608,58 +598,6 @@ private fun HistoryList(history: HistoryState, language: String, onInsertCode: (
             }
             if (r.write != null) Text("Written into the note.", style = Type.sm, color = t.muted)
         }
-    }
-}
-
-@Composable
-private fun PromptField(value: String, onChange: (String) -> Unit, placeholder: String, readOnly: Boolean = false, onSend: () -> Unit) {
-    // Text put here by anything but the keyboard (heard, or given back) leaves the cursor after it.
-    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
-    if (field.text != value) field = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
-    BasicTextField(
-        value = field,
-        onValueChange = { v -> val typed = v.text != field.text; field = v; if (typed) onChange(v.text) },
-        readOnly = readOnly,
-        textStyle = Type.body.copy(color = t.fg),
-        cursorBrush = SolidColor(t.fg),
-        maxLines = 6,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 14.dp).semantics { contentDescription = placeholder },
-        decorationBox = { inner -> if (value.isEmpty()) Text(placeholder, style = Type.body, color = t.faint); inner() },
-    )
-}
-
-@Composable
-private fun AskCard(ask: app.pervestiga.core.UserAsk, onPick: (app.pervestiga.core.AskOption) -> Unit, onHide: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Text(ask.question, Modifier.weight(1f), style = Type.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = t.fg)
-            Box(Modifier.size(32.dp).plainClick(onClick = onHide).semantics { contentDescription = "Hide the question" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.faint, size = 14.dp) }
-        }
-        ask.options.forEachIndexed { i, o ->
-            if (i == 0) Gap(8.dp)
-            Hairline()
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable { onPick(o) }.padding(vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("${i + 1}", style = Type.xs.copy(fontFamily = Type.mono), color = t.faint)
-                Column(Modifier.weight(1f)) {
-                    Text(o.label, style = Type.sm, color = t.fg)
-                    if (o.description.isNotBlank()) Text(o.description, style = Type.xs, color = t.muted)
-                }
-            }
-        }
-        Hairline()
-        Text("Or type your own answer below.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
-    }
-}
-
-/** Something to begin with: a row, sent when it is tapped. */
-@Composable
-private fun Starter(label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), style = Type.sm, color = t.fg)
-        BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp)
     }
 }
 

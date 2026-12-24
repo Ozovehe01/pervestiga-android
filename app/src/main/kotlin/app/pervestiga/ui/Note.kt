@@ -603,7 +603,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
             if (assistant) {
                 val code = cells.value.orEmpty()
                 val lang = assistantLanguage(code.map { it.language })
-                CompositionLocalProvider(LocalApplyProposal provides { p ->
+                val nav = LocalNav.current
+                CompositionLocalProvider(LocalOpenNote provides nav?.let { n -> { id: String -> n.navigate("note/$id") } }, LocalApplyProposal provides { p ->
                     // A change the Assistant proposed to another note, applied on the user's tap (never twice).
                     val other = Backend.note(p.noteId)?.takeIf { it.deletedAt == null } ?: throw IllegalStateException("That note is gone.")
                     if (other.notes.contains(p.text.trim())) "already"

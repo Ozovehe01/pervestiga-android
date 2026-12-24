@@ -138,7 +138,13 @@ data class AgentRequest(
     val said: List<String>? = null,
     /** The user agreed to a GPU earlier in this request (the server said so). */
     val gpuOk: Boolean? = null,
+    /** The app is on the user's own computer, where the note is a folder (the web's agentRequest.computer). */
+    val computer: ComputerAccess? = null,
 )
+
+/** What the agent is told of the computer the note is on: its system, the shell its commands run in, and the note's memory (its AGENTS.md). */
+@Serializable
+data class ComputerAccess(val system: String, val shell: String, val memory: String? = null)
 
 /** One call's result in the live conversation, by Claude's id for the call. */
 @Serializable
@@ -196,6 +202,8 @@ data class AgentReply(
     val proposal: Boolean = false,
     /** On a request's first step: whether the user agreed to GPU use; sent with each run it starts. */
     val gpuOk: Boolean? = null,
+    /** The standard the Referee researched, for an app that keeps the note's memory itself ([AgentRequest.computer]). */
+    val standards: String? = null,
 )
 
 /** Said to the agent when its reply was cut off at the length limit (the web's CUT_RESULT). */
@@ -501,8 +509,9 @@ fun runReport(n: Int, s: Cell): String {
         if (cell.error.isNotBlank()) add(tailBlock("Error", cell.error, room / 2))
         // As the web's runReport: an error from calling a library the way an older version did.
         if (run.outcome == RunOutcome.Error && API_DRIFT.containsMatchIn(cell.error) && !BUILTIN_ATTR.containsMatchIn(cell.error))
-            add("This looks like a library API that changed: the server's library versions are newer than many examples (the library guide lists them). Check the real signature with try_code on the server (inspect.signature or help) before fixing.")
-        if (run.outcome == RunOutcome.Error && blockedSite(cell.error, s.content)) add(NETWORK_HINT)
+            add(if (run.where == "computer") "This looks like a library API that changed: the installed version is newer than many examples. Check the real signature with the shell (inspect.signature or help) before fixing."
+            else "This looks like a library API that changed: the server's library versions are newer than many examples (the library guide lists them). Check the real signature with try_code on the server (inspect.signature or help) before fixing.")
+        if (run.outcome == RunOutcome.Error && run.where != "computer" && blockedSite(cell.error, s.content)) add(NETWORK_HINT)
         if (run.outcome == RunOutcome.Ok && cell.stdout.isBlank() && cell.produced.isEmpty()) add("It printed nothing.")
         // How much of its limit it used: what the next prediction is calibrated by.
         val limit = timeoutLine(s.content)
@@ -616,6 +625,14 @@ interface AgentNote {
     val files: AgentFiles? get() = null
     /** The computers with a lasting shell (shell …); null where there is none, and try_code runs throwaway code instead. */
     val machines: Machines? get() = null
+    /** Said when the note is a folder on the user's own computer; asked at each step, so the memory in it is as it is now. */
+    suspend fun computer(): ComputerAccess? = null
+    /** Keeps what the Referee researched in the note's memory, where the app does that itself. */
+    suspend fun standards(card: String) {}
+    /** Asked right before a command or a cell runs, or a file is opened: whether the user lets it. [away]: the cell would run in the cloud. */
+    suspend fun allows(call: AgentCall, cell: Cell? = null, away: Boolean = false): Boolean = true
+    /** Where a run that isn't here took place, as the user reads it. */
+    val elsewhere: String get() = "on the server"
     /** The user's models (find_models, list_models, get_model, try_model, download_model, push_model); null where they can't be reached. */
     val models: AgentModels? get() = null
     /**
@@ -632,6 +649,8 @@ data class ScratchRun(val outcome: RunOutcome, val stdout: String, val stderr: S
 
 /** The model lab, as the Models screen uses it (the web's ModelLab; the app's /api/lab routes). Each throws with words for the user. */
 interface AgentModels {
+    /** Whether there is a lab to keep them in (list_models … push_model). */
+    val lab: Boolean get() = true
     suspend fun find(query: String, task: String?): List<FoundModel>
     suspend fun list(): List<LabEntry>
     /** Copies a Hugging Face model into the lab: its path there and its size in bytes. */
@@ -667,7 +686,7 @@ private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean
             if (found.isEmpty()) "No models on Hugging Face for \"$q\"${if (task.isNotEmpty()) " ($task)" else ""}. Try other words or another task." to AgentAction("No models found", "plain")
             else {
                 val lines = found.take(15).map { m -> "- ${m.id} — ${listOfNotNull(m.task, formatParams(m.params)?.let { "$it parameters" }, "${m.downloads} downloads", if (m.gated) "gated (access must be requested on its page)" else null).joinToString("; ")}" }
-                "Models on Hugging Face, most downloaded first (load one in a server cell by its id, or get_model to keep a copy in the lab):\n${lines.joinToString("\n")}" to
+                "Models on Hugging Face, most downloaded first (${if (lab.lab) "load one in a server cell by its id, or get_model to keep a copy in the lab" else "a cell loads one by its id"}):\n${lines.joinToString("\n")}" to
                     AgentAction("Found ${n(found.size, "model")}", "plain", detail = ActionDetail("text", lines.joinToString("\n")))
             }
         } catch (e: Exception) { failed("Model search failed", e) }
@@ -715,6 +734,8 @@ private suspend fun modelCall(call: AgentCall, lab: AgentModels?, gpuOk: Boolean
 
 /** The user's Data library, as the agent uses it (the web's DataLibrary in lib/ai/agent.ts). */
 interface AgentData {
+    /** The folder they are in, for a note that is a folder itself ("data"); null: the Data library, where a cell opens one by its name alone. */
+    val folder: String? get() = null
     /** The library's files: name and size in bytes. */
     suspend fun list(): List<Pair<String, Long>>
     /** Downloads a public https file into the library (the web's /api/data/fetch); its name and size. Throws with words for the user. */
@@ -793,10 +814,10 @@ private suspend fun dataCall(call: AgentCall, data: AgentData?): Pair<String, Ag
                         }
                     }
                     is DatasetFind.Files -> {
-                        if (found.files.isEmpty()) "${found.ref} has no data files (tables, arrays or data archives). Pick another dataset, or load it in a server cell." to AgentAction("No data files in ${found.ref}", "plain")
+                        if (found.files.isEmpty()) "${found.ref} has no data files (tables, arrays or data archives). Pick another dataset, or load it in a ${if (data.folder == null) "server " else ""}cell." to AgentAction("No data files in ${found.ref}", "plain")
                         else {
-                            val lines = found.files.take(16).map { f -> "- ${f.name} — ${if (f.size > 0) sizeText(f.size) else "size not given"}${if (f.size > DATA_FILE_MAX) " (over 50 MB — load it in a server cell instead)" else " — ${f.url}"}" }
-                            "Files in ${found.ref} (pass a file's address to save_data to add it to the library):\n${lines.joinToString("\n")}" to
+                            val lines = found.files.take(16).map { f -> "- ${f.name} — ${if (f.size > 0) sizeText(f.size) else "size not given"}${if (f.size > DATA_FILE_MAX && data.folder == null) " (over 50 MB — load it in a server cell instead)" else " — ${f.url}"}" }
+                            "Files in ${found.ref} (pass a file's address to save_data to add it to ${data.folder?.let { "the note's $it folder" } ?: "the library"}):\n${lines.joinToString("\n")}" to
                                 AgentAction("${found.files.size} file${if (found.files.size == 1) "" else "s"} in ${found.ref}", "plain", detail = ActionDetail("text", lines.joinToString("\n")))
                         }
                     }
@@ -810,11 +831,12 @@ private suspend fun dataCall(call: AgentCall, data: AgentData?): Pair<String, Ag
             if (notData(call.url.orEmpty(), call.name.orEmpty())) return "That's a page, not a data file: the library is for datasets. Read pages and READMEs with web_fetch, and save the data files they point to." to AgentAction("Not a data file", "plain")
             return try {
                 val (n, sz) = data.save(call.url.orEmpty().trim(), call.name?.trim()?.ifEmpty { null })
-                "Saved $n (${sizeText(sz)}) in the Data library. Open it by that name in any cell, e.g. \"$n\"." to AgentAction("Saved $n to Data · ${sizeText(sz)}", "plain")
+                val at = data.folder
+                (if (at == null) "Saved $n (${sizeText(sz)}) in the Data library. Open it by that name in any cell, e.g. \"$n\"." else "Saved $n (${sizeText(sz)}) in the note's $at folder. A cell opens it as \"$at/$n\".") to AgentAction("Saved $n to ${at ?: "Data"} · ${sizeText(sz)}", "plain")
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val why = e.message ?: "It couldn't be saved."
-                "Couldn't save it: $why If the file needs a sign-in or a script to reach, download it in a server cell instead (see the web rules)." to AgentAction("Couldn't save to Data library", "fail", detail = ActionDetail("text", why))
+                "Couldn't save it: $why If the file needs a sign-in or a script to reach, download it in a ${if (data.folder == null) "server " else ""}cell instead (see the web rules)." to AgentAction("Couldn't save ${data.folder?.let { "to $it" } ?: "to Data library"}", "fail", detail = ActionDetail("text", why))
             }
         }
     }
@@ -974,7 +996,7 @@ private suspend fun notesCall(call: AgentCall, reach: Reach?): Pair<String, Agen
     return headCut("Note $ref $name answers: $answer", AgentLimits.MAX_RESULT_CHARS) to AgentAction("Queried note $name", if (final is AgentState.Done) "plain" else "fail", detail = ActionDetail("text", clip(answer)))
 }
 
-private fun doingText(call: AgentCall): String = when (call.tool) {
+private fun doingText(call: AgentCall, data: String? = null): String = when (call.tool) {
     "shell" -> call.about.orEmpty().ifEmpty { "Running command…" }
     "shell_more" -> "Waiting for command…"
     "shell_type" -> "Typing in the terminal…"
@@ -985,7 +1007,7 @@ private fun doingText(call: AgentCall): String = when (call.tool) {
     "ask_note" -> "Querying note…"
     "propose_change" -> "Drafting change…"
     "list_data" -> "Checking Data library…"
-    "save_data" -> "Saving to Data library…"
+    "save_data" -> if (data == null) "Saving to Data library…" else "Saving to $data…"
     "delete_data" -> "Requesting file deletion…"
     "find_datasets" -> "Searching datasets…"
     "find_papers" -> "Searching papers…"
@@ -1147,6 +1169,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                     val phone = phonePathsIn(cell.content, note.files?.folders().orEmpty())
                     if (where == "server" && phone.isNotEmpty()) return "Cell $n wasn't run: it would run on the server. ${notOnServer(phone.first())}" to
                         AgentAction("Cell $n not run · the server can’t reach the phone’s files", "fail", cell.id)
+                    if (!note.allows(call, cell, where == "server")) return notAllowed(call)
                     note.files?.changedByRun() // an earlier run's, not this request's
                     // The agent's own prediction sets a server run's limit: written into the cell, so the user sees it too.
                     val limited = if (where == "server") call.minutes?.takeIf { it > 0 }?.let { withTimeoutLine(cell.content, it, cell.language) } else null
@@ -1154,7 +1177,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                         if (cell.id !in undo.added && undo.changed.none { it.first == cell.id }) undo.changed += cell.id to cell.content
                         note.setCode(cell.id, limited)
                     }
-                    note.run(cell.id, where, gpuOk)
+                    if (where == "server" || !runOnComputer(note.machines, undo) { note.run(cell.id, where, gpuOk) }) note.run(cell.id, where, gpuOk)
                     note.machines?.cloud?.cellRan() // what it saved in /lab is there for the shell
                     var after = note.read().third.firstOrNull { it.id == cell.id }
                     // A library the phone doesn't have: run again on the server by itself, without the model.
@@ -1175,7 +1198,7 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
                     val detail = ActionDetail("output", clip(result.split("\n").drop(1).joinToString("\n").trim().ifEmpty { result }))
                     when {
                         run == null -> result to AgentAction("Ran cell $n · no result", "fail", cell.id, detail)
-                        run.outcome == RunOutcome.Ok -> (if (!note.writesCellNotes || cell.id !in undo.added) result else "$result\n${if (after.noteAfter.isBlank()) NOTE_AFTER_DUE else NOTE_AFTER_AGAIN}") to AgentAction("Ran cell $n${if (run.where == "server" || where == "server") " on the server" else ""} · ${secs(run.ms)}", "ok", cell.id, detail)
+                        run.outcome == RunOutcome.Ok -> (if (!note.writesCellNotes || cell.id !in undo.added) result else "$result\n${if (after.noteAfter.isBlank()) NOTE_AFTER_DUE else NOTE_AFTER_AGAIN}") to AgentAction("Ran cell $n${if (run.where == "server" || where == "server") " ${note.elsewhere}" else ""} · ${secs(run.ms)}", "ok", cell.id, detail)
                         else -> {
                             val why = when (run.outcome) {
                                 RunOutcome.Error -> "failed" + (run.errorLine?.let { ": ${shortLine(it)}" } ?: "")
@@ -1197,6 +1220,10 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
     // The reason goes on the step too, as on the web: "Running cell 3 failed" alone told the user nothing.
     "That call failed: $why" to AgentAction("${doingText(call).removeSuffix("…")} failed: ${shortLine(why)}", "fail", detail = ActionDetail("text", why))
 }
+
+/** The user said no: it is told so, and the line the user reads says so too. */
+internal fun notAllowed(call: AgentCall): Pair<String, AgentAction> =
+    "Not done: the user didn't allow it. Don't do the same another way. Go on without it, or finish and ask what they want instead." to AgentAction("${doingText(call).removeSuffix("…")} · not allowed", "plain", detail = (call.command ?: call.path)?.let { ActionDetail("text", it) })
 
 /** Code refused before a run, once (the web's guarded): the same code asked for again runs anyway, so a wrong check never blocks the work. */
 private val guarded = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -1375,7 +1402,9 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             if (note.papers != null) asking = asking.copy(papers = true)
             if (note.writesCellNotes) asking = asking.copy(cellNotes = true)
             note.files?.let { f -> asking = asking.copy(phone = PhoneAccess(f.folders())) }
-            note.machines?.let { m -> asking = asking.copy(machine = true.takeIf { m.cloud != null }, phoneMachine = true.takeIf { m.phone != null }, typing = true) }
+            val computer = note.computer()
+            if (computer != null) asking = asking.copy(computer = computer, typing = true)
+            else note.machines?.let { m -> asking = asking.copy(machine = true.takeIf { m.cloud != null }, phoneMachine = true.takeIf { m.phone != null }, typing = true) }
             var reply: AgentReply? = null
             var attempt = 0
             var limitTries = 0
@@ -1409,6 +1438,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             }
             unread = emptyList()
             r.gpuOk?.let { gpuOk = it }
+            r.standards?.let { note.standards(it) }
             val newPlan = r.plan?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(6)
             plan = when {
                 newPlan != null && newPlan.size >= 2 -> AgentPlan(newPlan, (r.planDone ?: 0).coerceIn(0, newPlan.size))
@@ -1471,7 +1501,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
                     while (results.size < r.calls.size) results += NOT_MADE
                     break
                 }
-                report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1))
+                report(AgentState.Working(shown.toList(), doingText(call, note.data?.folder), sent.size + 1))
                 val (result, action) = cuttable(steer, call) { makeCall(call, note, undo, reach, gpuOk) { report(AgentState.Working(shown.toList(), doingText(call), sent.size + 1, live = it)) } }
                     ?: (CUT_SHORT to AgentAction("${doingText(call).removeSuffix("…")} · interrupted", "plain"))
                 results += result

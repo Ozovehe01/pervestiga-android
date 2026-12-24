@@ -25,6 +25,25 @@ interface PhoneShell : Machine {
     fun changedOnPhone(): List<PhoneChange>
 }
 
+/**
+ * The user's own computer, where the note is a folder: its cells run there too, and what a run changes in the
+ * folder is taken back by Undo as a command's changes are.
+ */
+interface OwnComputer : PhoneShell {
+    override suspend fun onPhone(path: String): String? = null
+    override fun changedOnPhone(): List<PhoneChange> = emptyList()
+    /** Lets a cell [run]: every file that is changed since [mark], and was by it. */
+    suspend fun during(mark: String?, run: suspend () -> Unit): List<MachineFileChange>
+}
+
+/** Runs a cell on the user's own computer, its changes kept for Undo as a command's are; false when it isn't one. */
+internal suspend fun runOnComputer(all: Machines?, undo: AgentUndo, run: suspend () -> Unit): Boolean {
+    val m = all?.phone as? OwnComputer ?: return false
+    val keep = Keeping(undo, Machines.PHONE, m)
+    keep.newly(m.during(keep.first(), run))
+    return true
+}
+
 /** What a request changed on a machine: its files as kept before the first change, and the ones changed since. */
 @Serializable
 data class KeptMachine(val mark: String, val files: List<String> = emptyList())
@@ -54,7 +73,7 @@ internal fun firstLine(s: String, max: Int = 70): String {
 }
 
 /** The name at the end of a path. */
-internal fun fileName(p: String) = p.trimEnd('/').substringAfterLast('/').ifEmpty { p }
+internal fun fileName(p: String) = p.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { p }
 
 /** Jobs the agent left running, by machine: what was asked, and how far their output was read. */
 private class Left(val command: String, val about: String, val at: Long, val screen: Screen? = null)
@@ -84,7 +103,7 @@ private class Keeping(val undo: AgentUndo, val place: String, val m: Machine) {
     }
 
     fun wrote(path: String) {
-        val inside = Regex("^(?:/lab/work/[^/]+|/work)/(.+)$").find(path)?.groupValues?.get(1) ?: return
+        val inside = m.inside(path) ?: return
         val u = undo.machines[place] ?: return
         if (inside !in u.files && u.files.size < 400) undo.machines[place] = u.copy(files = u.files + inside)
     }
@@ -304,6 +323,7 @@ fun placeOfJob(job: String) = if (job.startsWith("p")) Machines.PHONE else Machi
  */
 internal suspend fun callOnMachine(call: AgentCall, note: AgentNote, undo: AgentUndo, onLive: ((LiveCommand) -> Unit)?, gpuOk: Boolean = false): Pair<String, AgentAction>? {
     val all = note.machines ?: return null
+    if ((call.tool in SHELL_TOOLS || call.tool in FILE_TOOLS) && !note.allows(call)) return notAllowed(call)
     if (call.tool == "save_to_github") return askToSave(call)
     if (call.tool in SHELL_TOOLS) {
         val place = if (call.tool != "shell") placeOfJob(call.job.orEmpty()) else if (all.cloud == null || (all.phone != null && call.where != Machines.CLOUD && !OTHER_MACHINE.containsMatchIn(call.command.orEmpty()))) Machines.PHONE else Machines.CLOUD

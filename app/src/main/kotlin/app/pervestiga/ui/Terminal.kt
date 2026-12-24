@@ -143,33 +143,6 @@ import kotlinx.coroutines.withContext
 // The note's terminal, under its cells (the web's components/notes/terminal-dock.tsx), on this phone or on the
 // cloud's computer. Each tab is a shell of its own; the first is the Assistant's too. What it knows: core/Terminal.kt.
 
-/** One command and what it printed. [live]: still going. */
-@Composable
-fun TerminalBlock(command: String, output: String, status: String = "", live: Boolean = false, cut: Boolean = false, onStop: (() -> Unit)? = null) {
-    val faint = t.faint
-    Column(Modifier.fillMaxWidth().leftLine(t.line).padding(start = 12.dp)) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                buildAnnotatedString { withStyle(SpanStyle(color = faint)) { append("❯ ") }; append(commandShown(command)) },
-                Modifier.weight(1f), style = Type.code, color = t.fg,
-            )
-            if (live) Busy(t.run, 14.dp, Modifier.padding(top = 2.dp))
-            if (status.isNotEmpty()) Text(status, style = Type.code, color = if (status.startsWith("failed")) t.fail else t.faint)
-            if (onStop != null) Row(
-                Modifier.offset(y = (-6).dp).height(32.dp).clip(CutMd).pressable(onClick = onStop).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                BjIcon(Icons.Stop, tint = t.muted, size = 12.dp)
-                Text("Stop", style = Type.xs, color = t.muted)
-            }
-        }
-        if (cut) Text("Earlier output not shown", style = Type.code, color = t.faint)
-        if (output.isNotBlank()) Box(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState(), reverseScrolling = live)) {
-            Text(output.trimEnd(), style = Type.code, color = t.muted)
-        }
-    }
-}
-
 /** The keys a phone's keyboard doesn't have, all in view, the arrows as they lie on a real one; and the rarer ones, with the marks it hides. */
 private val KEYS = listOf(listOf("esc", "ctrl", "alt", "shift", "home", "↑", "end", "pgup"), listOf("tab", "^C", "/", "more", "←", "↓", "→", "pgdn"))
 private val MORE = listOf("|", "-", "~", "_", "$", "&", ">", "<", "*", "'", "\"", "`", "\\", "=", ":", ";", "{", "}", "[", "]", "del", "ins") + (1..12).map { "F$it" }
