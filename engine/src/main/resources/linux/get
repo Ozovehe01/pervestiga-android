@@ -70,8 +70,13 @@ if [ "${1:-}" = --setup ]; then
 fi
 
 name=${0##*/}
-# Debian's list of programs: asked for again when it is a week old, or was never asked for.
-listed() { [ -n "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -7 2>/dev/null | head -n 1)" ]; }
+# Debian's lists of programs: asked for again when they are a week old, or didn't all come. With one missing (a
+# server being renewed, the internet gone half way) what is installed can be newer than anything listed, and then
+# much that needs it can't be installed; the mark says they all came.
+lists=${PV_LISTS:-/var/lib/apt/lists}
+some() { compgen -G "$lists/*Packages*" >/dev/null; }
+listed() { some && [ -n "$(find "$lists" -maxdepth 1 -name .pv-all -mtime -7 2>/dev/null)" ]; }
+lists() { "$(real apt-get)" update -qq -o Acquire::Retries=3 -o APT::Update::Error-Mode=any && touch "$lists/.pv-all"; }
 # A page a program wants opened: the terminal is told, and opens it where the person is.
 case "$name" in
   open|xdg-open|*-browser)
@@ -92,7 +97,7 @@ case "$name" in
   apt|apt-get|apt-cache)
     to=$(real "$name"); [ -n "$to" ] || { echo "bash: $name: command not found" >&2; exit 127; }
     case " $* " in *" update "*|*" --version "*|*" --help "*|"  ") ;; *)
-      if ! listed; then echo "Getting Debian's list of programs…" >&2; "$(real apt-get)" update -qq >&2 || echo "It couldn't be had: only what is installed is known." >&2; fi ;;
+      if ! listed; then echo "Getting Debian's list of programs…" >&2; lists >&2 || { some && echo "Some of it couldn't be had just now." || echo "It couldn't be had: only what is installed is known."; } >&2; fi ;;
     esac
     exec "$to" "$@" ;;
 esac
@@ -101,11 +106,18 @@ how=$(of "$name") || { echo "bash: $name: command not found" >&2; exit 127; }
 log=$(mktemp)
 fail() { grep -v '^$' "$log" | tail -n 8 >&2; echo "$name could not be installed: see above." >&2; rm -f "$log"; exit 127; }
 apt() {
-  # A list that can't be had just now (a mirror being renewed) doesn't matter to a program that is in another. Without
-  # any (no internet), apt only warns.
-  listed || PATH=$rest apt-get update -qq -o Acquire::Retries=3 >"$log" 2>&1
-  compgen -G '/var/lib/apt/lists/*Packages*' >/dev/null || return 1
-  PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 "$@" </dev/null >"$log" 2>&1
+  # A list that can't be had just now doesn't matter to a program that is in another. When it does, it is asked for
+  # once more. Without any (no internet), apt only warns.
+  local again
+  for again in 1 ""; do
+    listed || lists >"$log" 2>&1
+    some || return 1
+    PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 "$@" </dev/null >"$log" 2>&1 && return
+    listed && return 1
+    [ -z "$again" ] || sleep "${PV_WAIT:-15}"
+  done
+  echo "Some of Debian's lists couldn't be had just now, which is most likely why. Try again in a few minutes." >>"$log"
+  return 1
 }
 # Two at once wait for each other.
 exec 9>/tmp/.pv-get.lock; flock 9 2>/dev/null

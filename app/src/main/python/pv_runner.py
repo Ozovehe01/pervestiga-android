@@ -14,6 +14,7 @@ import io
 import os
 import sys
 import traceback
+import warnings
 
 # OpenMP (LLVM libomp, used by scikit-learn): on Linux it pins every thread it starts, the
 # calling one included, to the CPU set it saw at start-up, and aborts the process if that call
@@ -23,6 +24,13 @@ import traceback
 # KMeans on armeabi-v7a. Pinning buys nothing on a phone; switch it off before libomp reads its
 # settings (at its first use, after this). A user's own KMP_AFFINITY still wins.
 os.environ.setdefault("KMP_AFFINITY", "disabled")
+
+# Started inside an app, Python has none of the warning filters it starts with on a computer, and a
+# cell printed what those keep for Python's own developers (a file left open, say). Last in the list,
+# so a filter the user or a library sets comes first.
+warnings.filterwarnings("default", category=DeprecationWarning, module="__main__", append=True)
+for _w in (DeprecationWarning, PendingDeprecationWarning, ImportWarning, ResourceWarning):
+    warnings.simplefilter("ignore", _w, append=True)
 
 import pv_capture  # noqa: E402 (after the OpenMP setting above)
 
