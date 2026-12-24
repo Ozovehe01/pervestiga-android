@@ -20,7 +20,7 @@ data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, va
  * A Linux machine inside the app, without root: Debian with Python and pip, the same system the cloud
  * machine starts from, in a folder of the app's own, run by PRoot, which answers every path a program
  * asks for from that folder. The workspace is /work in it; the rest of the phone, and of the app, isn't there.
- * Other everyday programs install themselves the first time they are asked for (resources/linux/get).
+ * Debian's other everyday tools are installed the first time they are asked for (resources/linux/get).
  *
  * Android lets an app run programs only from its native library folder. PRoot and its loader are there
  * (scripts/fetch-linux.sh), and the loader maps the Linux programs in, so they never need to be

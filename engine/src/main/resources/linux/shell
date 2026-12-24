@@ -28,38 +28,20 @@ if [ -n "${PV_OWN:-}" ] && [ -s "$PV_RUN/own" ]; then
     } > "$PV_RUN/gitconfig" 2>/dev/null && GIT_CONFIG_SYSTEM="$PV_RUN/gitconfig"
   fi
 fi
-# What another agent working in this terminal can't know by looking: where it is, and ($PV_ABOUT) what else is
-# within reach. Each is told where it reads such things for the whole machine, beside the user's own settings.
-pv_about="This terminal belongs to a note in Pervestiga, and the user is often on a phone. The note's folder starts empty, so it is normal that it has no git repository or GitHub remote. When the user wants to work with GitHub, do it for them instead of asking for a URL or giving them git commands to type: \`gh auth status\` says who is signed in, \`gh repo list\` lists their repositories, and \`gh repo clone\` copies the one they mean into this folder, already linked. To put these files on GitHub, agree on a name, then create a private repository with \`gh repo create\`.${PV_ABOUT:+
-
-$PV_ABOUT}"
-# Codex keeps its commands off the internet unless told otherwise, so git, gh and installers fail in it. This
-# machine is already a sandbox of the user's own. What they set themselves (~/.codex/config.toml) comes first.
-pv_codex="# Kept by Pervestiga. Your own settings go in ~/.codex/config.toml and come before these.
-developer_instructions = \"\"\"
-$pv_about
-\"\"\"
-
-[sandbox_workspace_write]
-network_access = true"
-pv_claude="<!-- Kept by Pervestiga. Your own go in ~/.claude/CLAUDE.md. -->
-$pv_about"
-# A file of these the user changed is theirs.
-pv_tell() { # file, words
-  if [ -e "$1" ]; then case $(<"$1") in "$2") return ;; "# Kept by Pervestiga."*|"<!-- Kept by Pervestiga."*) ;; *) return ;; esac; fi
-  mkdir -p "${1%/*}" && printf '%s\n' "$2" > "$1"
-}
+# Programs find only their own settings here, as on any computer. An earlier version wrote some for them: taken away.
 pv_etc=${PV_ETC:-/etc}
 if [ -t 0 ] && [ -w "$pv_etc" ]; then
-  pv_tell "$pv_etc/codex/config.toml" "$pv_codex"
-  pv_tell "$pv_etc/claude-code/CLAUDE.md" "$pv_claude"
+  for pv_f in "$pv_etc"/*/config.toml "$pv_etc"/*/CLAUDE.md; do
+    pv_l=
+    [ -f "$pv_f" ] && read -r pv_l < "$pv_f"
+    case $pv_l in "# Kept by Pervestiga."*|"<!-- Kept by Pervestiga."*) rm -f "$pv_f"; rmdir "${pv_f%/*}" ;; esac
+  done
 fi 2>/dev/null
 command_not_found_handle() {
   # A phone's keyboard writes the first letter large.
   local pv_l=${1,,}
   if [ "$pv_l" != "$1" ] && type -P "$pv_l" >/dev/null; then shift; exec "$pv_l" "$@"; fi
-  if [ "$pv_l" != "$1" ] && type -t "$pv_l" >/dev/null; then echo "$1: command not found. It is written $pv_l" >&2; return 127; fi
-  echo "$1: command not found. To look for it: apt search $1" >&2; return 127
+  echo "bash: $1: command not found" >&2; return 127
 }
 pv_keep() {
   pwd > "$PV_HOME/cwd.$$" && mv "$PV_HOME/cwd.$$" "$PV_HOME/cwd"

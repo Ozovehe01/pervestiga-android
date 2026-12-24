@@ -131,6 +131,7 @@ import app.pervestiga.core.TextRun
 import app.pervestiga.core.Unreached
 import app.pervestiga.core.asksSecret
 import app.pervestiga.core.catchReturn
+import app.pervestiga.core.untilLeft
 import app.pervestiga.core.commandShown
 import app.pervestiga.core.folderName
 import app.pervestiga.core.goTo
@@ -389,11 +390,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
         else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (!ready) Arc()
-            else if (!phone) Muted("A Linux computer for this note. What you install stays, and the Assistant uses the same one. For more room, drag or tap the bar at the top.")
-            else Muted(
-                (if (term.cwd == "/sdcard") "A Linux terminal in your phone’s own files. " else "A Linux terminal on this phone${if (folders.isEmpty()) "" else ", with ${folders.joinToString(", ") { it.name }}"}. Your phone’s files are in /sdcard, once you allow it when Android asks. ") +
-                    "ls lists what is here, cd Documents goes into a folder. To have Claude Code work on them: npm install -g @anthropic-ai/claude-code, then claude. What you install stays.",
-            )
         }
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true, verticalArrangement = Arrangement.Top) {
             problem?.let { item("problem") { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { problem = null }) } }
@@ -475,7 +471,7 @@ private fun firstWord(command: String) = commandShown(command).trim().substringB
 private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onPick: (String) -> Unit, onAgain: () -> Unit) {
     val lines = b.screen.show(live)
     if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("$tab ${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
-    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("The cloud computer restarted, so this ended. Your files are kept.", style = Type.sm) }
+    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("Ended when the cloud computer restarted. Your files are safe.", style = Type.sm) }
     for (from in (0 until lines.size step PIECE).reversed()) item("$tab ${b.key} $from") {
         SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t, onPick.takeIf { live }), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
     }
@@ -503,7 +499,7 @@ private fun Asked(term: Terminal, b: Ran, live: Boolean, printed: Boolean, @Supp
             TextBtn("Copy command", { clipboard.setText(AnnotatedString(b.command)); open = false }, style = Type.xs)
             TextBtn("Run again", { open = false; term.run(b.command); onAgain() }, style = Type.xs)
         }
-        if (b.cut) Text("The start of this isn’t kept.", style = Type.xs, color = t.faint)
+        if (b.cut) Text("Earlier output not shown", style = Type.xs, color = t.faint)
     }
 }
 
@@ -601,6 +597,12 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
         return try { term.handBack(address) } finally { passing = false }.also { refused = it }
     }
     fun passOn(address: String) { scope.launch { pass(address) } }
+    // The program is on this phone, so the browser comes back to it by itself; when it has, its page is put away.
+    if (phone && signIn != null) LaunchedEffect(term, live, signIn.page) {
+        val waited = untilLeft(signIn.port)
+        term.leaveSignIn(live)
+        if (waited) { delay(1_500); PageOver.close(context) }
+    }
     // The browser is on this phone, so its return is heard here and passed on to the cloud.
     if (!phone && signIn != null) LaunchedEffect(term, live, signIn.page) {
         catchReturn(signIn.port) { withContext(Dispatchers.Main) {
@@ -729,7 +731,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
     val asked = signIn?.page ?: asker?.screen?.asked
     if (asked != null) asked.let { url ->
         Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Muted("${if (signIn != null) "Sign in at" else "It asks you to open"} ${url.split('/')[2]}", Modifier.weight(1f), Type.sm)
+            Muted(if (signIn == null) "Open ${url.split('/')[2]}" else if (phone) "Sign in at ${url.split('/')[2]}. It finishes here by itself, no code needed." else "Sign in at ${url.split('/')[2]}", Modifier.weight(1f).padding(vertical = 8.dp), Type.sm)
             Box(Modifier.heightIn(min = 48.dp).plainClick { runCatching { browser.openUri(reachable(url)) }; asker?.let(term::opened) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text("Open page", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
@@ -744,14 +746,14 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
     if (signIn != null && !phone) {
         val clipboard = LocalClipboardManager.current
         Row(Modifier.fillMaxWidth().topLine(t.line).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Muted("The sign-in finishes here by itself. If it doesn’t, copy the last page’s address.", Modifier.weight(1f).padding(vertical = 8.dp), Type.sm)
+            Muted("Finish signing in in your browser. If this stays open, copy the last page’s address.", Modifier.weight(1f).padding(vertical = 8.dp), Type.sm)
             Box(Modifier.heightIn(min = 48.dp).widthIn(min = 56.dp).plainClick {
                 val copied = clipboard.getText()?.text.orEmpty()
                 if (passing) Unit else if (isHandBack(copied)) passOn(copied) else refused = "Copy the whole address. It starts with http://127.0.0.1:${signIn.port} or http://localhost:${signIn.port}."
             }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 if (passing) Arc() else Text("Paste", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
-            Box(Modifier.size(44.dp).plainClick { term.leaveSignIn() }.semantics { contentDescription = "Put this away" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
+            Box(Modifier.size(44.dp).plainClick { term.leaveSignIn() }.semantics { contentDescription = "Dismiss" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
         }
     }
     refused?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = Type.sm, color = t.fail) }

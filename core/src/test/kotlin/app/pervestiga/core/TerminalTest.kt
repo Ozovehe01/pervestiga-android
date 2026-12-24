@@ -191,6 +191,17 @@ class TerminalTest {
         assertNull(signInOf(t.live))
     }
 
+    /** On the phone the page is open already when the terminal hears of it: it is not opened again, and the sign-in is followed. */
+    @Test fun aSignInWhosePageIsOpenIsFollowed() = test { t ->
+        t.run("agent"); runCurrent()
+        val page = "https://x.com/oauth?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A41234%2Fcallback"
+        f.say("1", ShellOutput("1", "\u001b]777;opened;$page\u0007Opening your browser…\r\nPaste code here: ", 90)); runCurrent()
+        assertNull(t.live!!.screen.asked); assertNull(t.live!!.toOpen)
+        assertEquals(SignIn(page, 41234), signInOf(t.live))
+        t.leaveSignIn()
+        assertNull(signInOf(t.live))
+    }
+
     @Test fun withoutAConnectionItWaitsForTheProgram() = runTest {
         var down: Exception? = null
         val m = object : Machine by f { override suspend fun poll(job: String, at: Long, wait: Double, mark: String?) = down?.let { throw it } ?: f.poll(job, at, wait, mark) }

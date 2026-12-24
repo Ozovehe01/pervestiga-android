@@ -29,10 +29,21 @@ class SignInReturnTest {
         assertTrue("accept &lt;this>." in get("http://127.0.0.1:$port/cb?code=bad").second)
         // Taken: the wait ends with it, and the browser still has its answer.
         val (code, page) = get("http://127.0.0.1:$port/cb?code=a%20b&state=c")
-        assertEquals(200, code); assertTrue(page, "Signed in." in page)
+        assertEquals(200, code); assertTrue(page, "Signed in" in page && "You can close this page." in page)
         assertEquals(listOf("http://127.0.0.1:$port/cb?code=bad", "http://127.0.0.1:$port/cb?code=a%20b&state=c"), given)
         wait.cancelAndJoin()
         assertTrue(runCatching { get("http://127.0.0.1:$port/cb?x=1") }.isFailure)
+    }
+
+    @Test fun aSignInHereIsFollowedUntilItsProgramStopsListening() = runBlocking {
+        val program = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+        var left: Boolean? = null
+        val wait = launch { left = untilLeft(program.localPort) }
+        delay(1_500)
+        assertTrue(wait.isActive)
+        program.close()
+        kotlinx.coroutines.withTimeout(3_000) { wait.join() }
+        assertEquals(true, left)
     }
 
     @Test fun aPortInUseIsLeft() = runBlocking { ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { catchReturn(it.localPort) { null } } }
