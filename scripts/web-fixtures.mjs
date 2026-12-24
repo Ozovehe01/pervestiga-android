@@ -78,17 +78,6 @@ const detect = [
 ];
 write("detect.json", detect.map((code) => ({ code, language: detectLanguage(code) })));
 
-// Lightning: the same seed takes the same way on both (core Bolt.kt must match). Rounded: the maths libraries differ in the last digit.
-const { seeded, broken, grow } = await load("src/lib/ui/trace.ts");
-const round = (v) => Math.round(v * 1000) / 1000;
-const draws = (seed) => { const r = seeded(seed); return [r(), r(), r(), r()]; };
-const figure = grow({ width: 200, height: 260, root: [90, 0], charge: 60, step: 6, seed: 5 });
-write("bolt.json", {
-  seeded: [0, 1, 13, 7932, 4294967295].map((seed) => ({ seed, draws: draws(seed) })),
-  broken: [[[8, 0], [8, 140], 13, 17, 0.06], [[8, 40], [24, 52], 104742, 8, 0.24], [[0, 0], [2, 2], 1, 17, 0.17]].map(([from, to, seed, step, wild]) => ({ from, to, seed, step, wild, way: broken(from, to, seeded(seed), { step, wild }).map((p) => p.map(round)) })),
-  grown: { length: figure.length, parent: [...figure.parent], flow: [...figure.flow], x: [...figure.x].map(round), y: [...figure.y].map(round) },
-});
-
 // List dates: the shared cases with the web's own answers (core listDateLocal must match)
 const { listDateLocal } = await load("src/lib/ui/format.ts");
 const { LIST_DATE_CASES } = await load("tests/fixtures/list-date.ts");
@@ -522,9 +511,3 @@ write("lab.json", {
     calls: calls.map((call) => { const r = askToSave(call); return { call, result: r.result, text: r.action.text, detail: r.action.detail }; }),
   });
 }
-
-// The storm's shaders, the very same source the web compiles (WebGL 2 and OpenGL ES 3 take the same GLSL).
-const shaders = await load("src/lib/ui/storm/shaders.ts");
-const storm = resolve(import.meta.dirname, "../core/src/main/resources/storm");
-mkdirSync(storm, { recursive: true });
-for (const [name, source] of Object.entries(shaders)) writeFileSync(join(storm, name.toLowerCase() + ".glsl"), source + "\n");

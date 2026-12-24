@@ -1,5 +1,6 @@
 package app.pervestiga.core
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.float
@@ -12,28 +13,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The same seed takes the same way, always: against the answers kept in bolt.json. */
 class BoltTest {
-    private val web = Fixtures.json("bolt.json").jsonObject
+    private val kept = Json.parseToJsonElement(BoltTest::class.java.getResource("/bolt.json")!!.readText()).jsonObject
     private fun pt(e: JsonElement) = e.jsonArray.let { Pt(it[0].jsonPrimitive.double, it[1].jsonPrimitive.double) }
 
-    @Test fun sameSeedSameNumbersAsTheWeb() {
-        for (c in web["seeded"]!!.jsonArray.map { it.jsonObject }) {
+    @Test fun sameSeedSameNumbers() {
+        for (c in kept["seeded"]!!.jsonArray.map { it.jsonObject }) {
             val r = seeded(c["seed"]!!.jsonPrimitive.long.toInt())
             c["draws"]!!.jsonArray.forEach { assertEquals(it.jsonPrimitive.double, r(), 0.0) }
         }
     }
 
-    @Test fun sameWayAsTheWeb() {
-        for (c in web["broken"]!!.jsonArray.map { it.jsonObject }) {
+    @Test fun sameSeedSameWay() {
+        for (c in kept["broken"]!!.jsonArray.map { it.jsonObject }) {
             val mine = broken(pt(c["from"]!!), pt(c["to"]!!), seeded(c["seed"]!!.jsonPrimitive.int), c["step"]!!.jsonPrimitive.double, c["wild"]!!.jsonPrimitive.double)
-            val theirs = c["way"]!!.jsonArray.map(::pt)
-            assertEquals(theirs.size, mine.size)
-            theirs.zip(mine).forEach { (a, b) -> assertEquals(a.x, b.x, 0.001); assertEquals(a.y, b.y, 0.001) }
+            val answer = c["way"]!!.jsonArray.map(::pt)
+            assertEquals(answer.size, mine.size)
+            answer.zip(mine).forEach { (a, b) -> assertEquals(a.x, b.x, 0.001); assertEquals(a.y, b.y, 0.001) }
         }
     }
 
-    @Test fun sameFigureAsTheWeb() {
-        val g = web["grown"]!!.jsonObject
+    @Test fun sameSeedSameFigure() {
+        val g = kept["grown"]!!.jsonObject
         val mine = grow(200.0, 260.0, Pt(90.0, 0.0), 60, step = 6.0, seed = 5)
         assertEquals(g["length"]!!.jsonPrimitive.int, mine.length)
         assertEquals(g["parent"]!!.jsonArray.map { it.jsonPrimitive.int }, mine.parent.toList())
