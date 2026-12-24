@@ -279,7 +279,7 @@ fun AgentBar(session: AgentSession, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Arc(t.run)
+        Busy(t.run)
         ShimmerText(doing, Modifier.weight(1f))
         TextBtn("Open", onOpen)
         FilledBtn("Stop", { session.stop() }, variant = ButtonVariant.Neutral, small = true)
@@ -333,7 +333,7 @@ fun AgentItemView(item: AgentItem, session: AgentSession) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Arc(t.run)
+                Busy(t.run)
                 ShimmerText(s.doing, Modifier.weight(1f))
                 Text(duration(secs), style = Type.code, color = t.faint)
                 if (more) BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
@@ -566,7 +566,7 @@ private fun AskButton(text: String, filled: Boolean = false, enabled: Boolean = 
     Row(
         Modifier.heightIn(min = 36.dp).clip(CutMd)
             .then(if (filled) Modifier.background(t.fg) else Modifier.border(1.dp, t.line, CutMd))
-            .chargeClick(enabled = enabled, color = if (filled) t.bg else t.fg, onClick = onClick).padding(horizontal = 12.dp),
+            .pressable(enabled = enabled, color = if (filled) t.bg else t.fg, onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         icon?.let { BjIcon(it, tint = if (filled) t.bg else t.fg, size = 14.dp) }
@@ -705,7 +705,7 @@ private fun ProposalCard(p: app.pervestiga.core.NoteProposal) {
     )
 }
 
-/** The plan as a checklist: finished steps struck, the one it's on arcing (while it works), the rest waiting. */
+/** The plan as a checklist: finished steps checked, the one it is on turning (while it works), the rest waiting. */
 @Composable
 private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = "Plan" }) {
@@ -713,7 +713,7 @@ private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
             val done = i < plan.done
             val now = working && i == plan.done
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (now) Arc(t.run, size = 14.dp) else Ended(if (done) true else null)
+                if (now) Busy(t.run, size = 14.dp) else Ended(if (done) true else null)
                 if (now) ShimmerText(step) else Text(step, style = Type.sm, color = t.muted)
             }
         }
@@ -723,7 +723,7 @@ private fun PlanList(plan: app.pervestiga.core.AgentPlan, working: Boolean) {
 @Composable
 internal fun IconTap(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CutLg).chargeClick(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(40.dp).clip(CutLg).pressable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { BjIcon(icon, tint = if (enabled) t.muted else t.faint, size = 18.dp) }
 }

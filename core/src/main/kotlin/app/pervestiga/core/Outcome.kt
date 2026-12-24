@@ -13,11 +13,11 @@ enum class Outcome(val value: String, val label: String) {
     }
 }
 
-/** The note page's 3-way control: unmarked ("—"), Successful, Failed. */
+/** The note page's 3-way control: Unmarked, Successful, Failed. */
 data class OutcomeChoice(val value: Outcome?, val label: String, val name: String)
 
 val OUTCOME_CHOICES = listOf(
-    OutcomeChoice(null, "—", "Unmarked"),
+    OutcomeChoice(null, "Unmarked", "Unmarked"),
     OutcomeChoice(Outcome.Success, Outcome.Success.label, Outcome.Success.label),
     OutcomeChoice(Outcome.Failed, Outcome.Failed.label, Outcome.Failed.label),
 )

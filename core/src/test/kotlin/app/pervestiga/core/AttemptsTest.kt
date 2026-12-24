@@ -20,6 +20,22 @@ class AttemptsTest {
     private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.contentOrNull
     private fun JsonObject.all(k: String) = this[k]!!.jsonArray.map { it.jsonPrimitive.content }
 
+    @Test fun everyAttemptIsJoinedToTheOneItCameFrom() {
+        fun note(id: String, from: String?) = NoteIndexItem(id = id, title = id, derivedFrom = from, createdAt = "2026-01-0${id[0] - 'a' + 1}")
+        // a, with b (and c from b) and then d from it.
+        val rows = family("a", listOf(note("a", null), note("b", "a"), note("c", "b"), note("d", "a")))
+        assertEquals(listOf("a", "b", "c", "d"), rows.map { it.note.id })
+        assertEquals(
+            listOf(
+                TreeLines(emptySet(), null, starts = true),
+                TreeLines(setOf(0), 0, starts = true), // d's line goes on past b
+                TreeLines(setOf(0), 1, starts = false),
+                TreeLines(emptySet(), 0, starts = false),
+            ),
+            treeLines(rows),
+        )
+    }
+
     @Test fun families() {
         val notes = list("notes").map { it.jsonObject }.map { NoteIndexItem(id = it.s("id")!!, title = it.s("title")!!, derivedFrom = it.s("derived_from"), createdAt = it.s("created_at")!!) }
         for (c in list("families").map { it.jsonObject })

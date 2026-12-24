@@ -187,7 +187,7 @@ fun TablePreview(item: OutputItem, rows: Int = 8, modifier: Modifier = Modifier)
         }
         if (item.totalRows > shown.size) {
             val cols = if (item.totalColumns + item.indexColumns > item.columns.size) " · ${item.columns.size - item.indexColumns} of ${item.totalColumns} columns" else ""
-            Text("${shown.size} of ${item.totalRows} rows$cols", Modifier.padding(vertical = 4.dp), style = mono12, color = t.faint)
+            Text("${shown.size} of ${item.totalRows} rows$cols", Modifier.padding(vertical = 4.dp), style = beside, color = t.faint)
         }
     }
 }
@@ -202,8 +202,8 @@ private fun Preview(item: OutputItem, files: OutputFiles) {
                 LoadedChart.Loading -> Box(Modifier.fillMaxWidth().height(h))
                 is LoadedChart.Ready -> ChartCanvas(c.state, interactive = false, modifier = Modifier.fillMaxWidth().height(h))
                 is LoadedChart.Fallback -> Column {
-                    c.image?.let { Image(it, item.title, Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit) }
-                    Text(fallbackNote(c.reason, c.image != null), Modifier.padding(vertical = 4.dp), style = mono12, color = t.muted)
+                    c.image?.let { Image(it, item.title, Modifier.fillMaxWidth().heightIn(max = 480.dp), Alignment.CenterStart, ContentScale.Fit) }
+                    Text(fallbackNote(c.reason, c.image != null), Modifier.padding(vertical = 4.dp), style = beside, color = t.muted)
                 }
             }
         }
@@ -232,11 +232,11 @@ fun RunOutputs(items: List<OutputItem>, notes: List<String>, files: OutputFiles,
             Column(Modifier.fillMaxWidth().then(if (item.isTable) Modifier else open).testTag("output-$i")) {
                 Preview(item, files)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (item.isTable) open else Modifier), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), style = mono12, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, Modifier.weight(1f), style = beside, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (onOpen != null) Text("Open", style = Type.xs, color = t.muted)
                 }
             }
         }
-        notes.forEach { Text(it, style = mono12, color = t.muted) }
+        notes.forEach { Text(it, style = beside, color = t.muted) }
     }
 }

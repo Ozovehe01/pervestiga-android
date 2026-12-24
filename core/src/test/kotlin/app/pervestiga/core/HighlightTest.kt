@@ -10,9 +10,17 @@ class HighlightTest {
     @Test fun python() {
         val got = kinds("def f(x):  # note\n    return \"s # not\" + 12", "python")
         assertEquals(
-            listOf("def" to TokenKind.Keyword, "# note" to TokenKind.Comment, "return" to TokenKind.Keyword, "\"s # not\"" to TokenKind.Str, "12" to TokenKind.Number),
+            listOf("def" to TokenKind.Keyword, "f" to TokenKind.Type, "# note" to TokenKind.Comment, "return" to TokenKind.Keyword, "\"s # not\"" to TokenKind.Str, "12" to TokenKind.Number),
             got,
         )
+    }
+
+    @Test fun whatIsCalledIsAFunctionAndAnFStringIsAString() {
+        assertEquals(
+            listOf("print" to TokenKind.Type, "f" to TokenKind.Str, "\"{x}\"" to TokenKind.Str, "if" to TokenKind.Keyword, "score" to TokenKind.Type),
+            kinds("print(f\"{x}\") if (score(x))", "python"),
+        )
+        assertTrue(kinds("if(x) f(x);", "c").containsAll(listOf("if" to TokenKind.Keyword, "f" to TokenKind.Type)))
     }
 
     @Test fun cBlockCommentsAndStrings() {

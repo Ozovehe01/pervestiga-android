@@ -221,7 +221,7 @@ fun AssistantSheet(
         ) {
             // Header: Close at top left, title, and ⋮ overflow menu (Assistant memory, Clear conversation).
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onDismiss).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).clip(CutLg).pressable(onClick = onDismiss).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                     BjIcon(Icons.X, tint = t.muted)
                 }
                 Text("Assistant", Modifier.weight(1f), style = Type.body, color = t.fg)
@@ -229,7 +229,7 @@ fun AssistantSheet(
                 run {
                     Box {
                         Box(
-                            Modifier.size(44.dp).clip(CutLg).chargeClick { menuOpen = true }
+                            Modifier.size(44.dp).clip(CutLg).pressable { menuOpen = true }
                                 .semantics { contentDescription = "Assistant options" },
                             contentAlignment = Alignment.Center,
                         ) { BjIcon(Icons.More, tint = t.muted) }
@@ -382,7 +382,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Ask(history: HistoryS
         if (machine == null) closeGitHub()
         else at?.let { (cwd, title) ->
             GitHubPart(machine, machines.phone != null, cwd, title, {}, { repo -> closeGitHub(); if (input.isBlank()) input = "In $repo, " }, closeGitHub)
-        } ?: Arc()
+        } ?: Busy()
     }
     mic.problem?.let { p -> Notice(p, onDismiss = { mic.problem = null }) }
     Composer(
@@ -446,7 +446,7 @@ internal fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> U
 private fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, variant: ButtonVariant = ButtonVariant.Primary, enabled: Boolean = true, onClick: () -> Unit) {
     val primary = variant == ButtonVariant.Primary
     Box(
-        Modifier.size(44.dp).alpha(if (enabled) 1f else 0.45f).clip(CutLg).background(if (primary) t.fg else t.tint).chargeClick(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        Modifier.size(44.dp).alpha(if (enabled) 1f else 0.45f).clip(CutLg).background(if (primary) t.fg else t.tint).pressable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { BjIcon(icon, tint = if (primary) t.bg else t.fg, size = 18.dp) }
 }
@@ -639,7 +639,7 @@ private fun AskCard(ask: app.pervestiga.core.UserAsk, onPick: (app.pervestiga.co
             if (i == 0) Gap(8.dp)
             Hairline()
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).chargeClick { onPick(o) }.padding(vertical = 9.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable { onPick(o) }.padding(vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("${i + 1}", style = Type.xs.copy(fontFamily = Type.mono), color = t.faint)
@@ -657,7 +657,7 @@ private fun AskCard(ask: app.pervestiga.core.UserAsk, onPick: (app.pervestiga.co
 /** Something to begin with: a row, sent when it is tapped. */
 @Composable
 private fun Starter(label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).chargeClick(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f), style = Type.sm, color = t.fg)
         BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp)
     }

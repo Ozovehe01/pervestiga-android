@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The app's icons, the same family as the web's (src/components/ui/icons.tsx): drawn on a 20-unit
- * grid with a 1.6 stroke and round ends, in the text colour. Decorative beside words; give a
+ * grid with a 1.6 stroke and square ends, in the text colour. Decorative beside words; give a
  * description when one stands alone.
  */
 object Icons {
@@ -23,7 +23,7 @@ object Icons {
     private fun rect(x: Float, y: Float, w: Float, h: Float, r: Float) =
         "M${x + r},${y}h${w - 2 * r}a$r,$r 0 0 1 $r,${r}v${h - 2 * r}a$r,$r 0 0 1 ${-r},${r}h${-(w - 2 * r)}a$r,$r 0 0 1 ${-r},${-r}v${-(h - 2 * r)}a$r,$r 0 0 1 $r,${-r}z"
 
-    private fun icon(name: String, vararg paths: String): ImageVector =
+    internal fun icon(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(name, 20.dp, 20.dp, 20f, 20f).apply {
             for (d in paths) addPath(
                 addPathNodes(d), stroke = SolidColor(Color.Black), strokeLineWidth = 1.6f,

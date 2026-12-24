@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -122,37 +125,45 @@ fun LoginScreen(startInSignUp: Boolean) {
     val canResend = sent != null || error == UNCONFIRMED
     val noCaps = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
 
-    Strike(at = 0.9, spread = 0.42, seed = 4, modifier = Modifier.fillMaxSize()) {
-        PageColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), maxWidth = 440.dp) {
-            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.insulates()) { Logo() } }
-            Gap((LocalConfiguration.current.screenHeightDp * 0.08f).dp + 32.dp)
-            Text(if (signin) "Sign in" else "Create account", Modifier.padding(bottom = 24.dp).insulates(), style = Type.h1, color = t.fg)
+    // The front page's metal, above what is filled in. Its size is the screen's, so the keyboard moves nothing.
+    val screen = LocalConfiguration.current
+    val wide = screen.screenWidthDp.toFloat()
+    val room = (screen.screenHeightDp - 560f).coerceIn(56f, 220f)
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        val radius = room / 2 + 12
+        val right = (wide + minOf(wide, 440f)) / 2 - 20
+        Metal((right - radius).dp, (52 + radius).dp, radius.dp, Modifier.fillMaxWidth().height((64 + 2 * radius).dp).offset { IntOffset(0, -scroll.value) }, motionAllowed())
+        PageColumn(Modifier.fillMaxHeight().verticalScroll(scroll).padding(bottom = 24.dp), maxWidth = 440.dp) {
+            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) { Logo() }
+            Gap((room + 32).dp)
+            Text(if (signin) "Sign in" else "Create account", Modifier.padding(bottom = 24.dp), style = Type.h1.copy(fontSize = minOf(38f, wide * 0.095f).sp), color = t.fg)
             val deleted by Accounts.deletedNotice.collectAsState()
             if (deleted) {
                 Notice("Your account and everything in it were deleted.", Modifier.padding(bottom = 16.dp), onDismiss = { Accounts.clearDeletedNotice() }, error = false)
             }
-            Box(Modifier.insulates()) { GoogleButton(enabled = !loading, onError = { error = it }) }
-            Text("or", Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp).insulates(), style = Type.xs.copy(textAlign = TextAlign.Center), color = t.faint)
-            if (!signin) UnderlineField(username, { username = it }, "Username", Modifier.insulates(), keyboard = noCaps)
+            GoogleButton(enabled = !loading, onError = { error = it })
+            Text("or", Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), style = Type.xs.copy(textAlign = TextAlign.Center), color = t.faint)
+            if (!signin) UnderlineField(username, { username = it }, "Username", keyboard = noCaps)
             UnderlineField(
-                identifier, { identifier = it }, if (signin) "Email or username" else "Email", Modifier.insulates(),
+                identifier, { identifier = it }, if (signin) "Email or username" else "Email",
                 keyboard = noCaps.copy(keyboardType = KeyboardType.Email),
             )
-            UnderlineField(pass, { pass = it }, if (signin) "Password" else "Password (8+ characters)", Modifier.insulates(), password = true,
+            UnderlineField(pass, { pass = it }, if (signin) "Password" else "Password (8+ characters)", password = true,
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
             error?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { error = null }) }
             sent?.let {
                 Notice("We sent a link to $it. Open it to confirm, then you're in. Check spam if it's not there.", Modifier.padding(top = 16.dp), error = false)
             }
             Gap(32.dp)
-            FilledBtn(if (signin) "Sign in" else "Create account", ::submit, Modifier.fillMaxWidth().insulates(), enabled = !loading)
+            FilledBtn(if (signin) "Sign in" else "Create account", ::submit, Modifier.fillMaxWidth(), enabled = !loading)
             TextBtn(
                 if (signin) "Create an account" else "I have an account",
-                { signin = !signin; error = null }, Modifier.fillMaxWidth().padding(top = 4.dp).insulates(), center = true,
+                { signin = !signin; error = null }, Modifier.fillMaxWidth().padding(top = 4.dp), center = true,
             )
             if (signin && canResend) TextBtn("Resend confirmation email", ::resend, Modifier.fillMaxWidth(), enabled = !loading, center = true)
-            if (!signin) Text("No card. 100 AI requests and 20 GPU runs a day.", Modifier.fillMaxWidth().padding(top = 8.dp).insulates(), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
-            Row(Modifier.fillMaxWidth().padding(top = 40.dp).insulates(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
+            if (!signin) Text("Free, with no card. Your notes stay on this phone, with a private copy in your account.", Modifier.fillMaxWidth().padding(top = 8.dp), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
+            Row(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
                 TextBtn("Privacy", { uri.openUri(BuildConfig.WEB_URL + "/privacy") }, style = Type.xs)
                 TextBtn("Terms", { uri.openUri(BuildConfig.WEB_URL + "/terms") }, style = Type.xs)
             }
@@ -175,7 +186,7 @@ private fun GoogleButton(enabled: Boolean, onError: (String) -> Unit) {
     Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier.fillMaxWidth().widthIn(max = 400.dp).height(40.dp)
-                .then(if (dark) Modifier.background(Color(0xFF131314), shape) else Modifier.background(Color.White, shape).border(1.dp, Color(0xFF747775), shape))
+                .background(if (dark) Color(0xFF131314) else Color.White, shape).border(1.dp, if (dark) Color(0xFF8E918F) else Color(0xFF747775), shape)
                 .plainClick(enabled = enabled && !busy) {
                     busy = true
                     scope.launch {

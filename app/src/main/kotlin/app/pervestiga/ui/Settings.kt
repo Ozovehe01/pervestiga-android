@@ -333,7 +333,7 @@ private fun WorkPlaceRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val place by app.pervestiga.data.WorkPlace.current.collectAsState()
     val can = remember { app.pervestiga.run.PhoneMachines.available(context) }
-    if (!can) { Muted("In the cloud. This phone can’t run a Linux computer of its own.", Modifier.padding(vertical = 14.dp)); return }
+    if (!can) { Muted("In the cloud. This phone can’t run a Linux of its own.", Modifier.padding(vertical = 14.dp)); return }
     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Segmented(app.pervestiga.data.WorkPlace.Choice.entries.map { it to it.label }, place, { app.pervestiga.data.WorkPlace.set(context, it) })
         Muted(place.what, color = t.faint)

@@ -378,7 +378,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                 ) {
                     // How it ended, and the choice of it
                     Box {
-                        val outLabel = OUTCOME_CHOICES.firstOrNull { it.value == outcome }?.label ?: "Open"
+                        val outLabel = OUTCOME_CHOICES.firstOrNull { it.value == outcome }?.label ?: "Unmarked"
                         Row(
                             Modifier.heightIn(min = 36.dp).plainClick { choosingOutcome = true }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -665,13 +665,13 @@ private fun SaveIndicator(registry: SaveRegistry, online: Boolean, compact: Bool
                 Box(Modifier.size(6.dp).background(t.muted, Stud))
                 if (!compact) Text("Saved on this phone · syncs when online", style = Type.xs, color = t.muted)
             }
-            waiting > 0 && !unsaved -> { Arc(size = 12.dp); if (!compact) Text("Syncing…", style = Type.xs, color = t.faint) }
+            waiting > 0 && !unsaved -> { Busy(size = 12.dp); if (!compact) Text("Syncing…", style = Type.xs, color = t.faint) }
             s.state == SaveState.Error -> {
                 Box(Modifier.size(6.dp).background(t.fail, Stud))
                 if (!compact) Text("Not saved", style = Type.xs, color = t.fg)
                 TextBtn("Save now", onSaveNow, strong = true, style = Type.xs)
             }
-            s.state == SaveState.Saving -> { Arc(size = 12.dp); if (!compact) Text("Saving…", style = Type.xs, color = t.faint) }
+            s.state == SaveState.Saving -> { Busy(size = 12.dp); if (!compact) Text("Saving…", style = Type.xs, color = t.faint) }
             s.state == SaveState.Saved -> if (!compact) Text("Saved", style = Type.xs, color = t.faint)
         }
     }

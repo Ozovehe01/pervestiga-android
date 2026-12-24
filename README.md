@@ -2,7 +2,7 @@
 
 # Pervestiga for Android
 
-The Android app for [Pervestiga](https://pervestiga.vercel.app), a research notebook for your code. The name is Latin for "investigate thoroughly", from *vestigium*, a footprint or trace. It's a native app (Kotlin and Jetpack Compose, no WebView) and uses the same account and data as the [web app](https://github.com/Ozovehe01/pervestiga).
+The Android app for [Pervestiga](https://pervestiga.vercel.app), a lab notebook on your own device. The name is Latin for "investigate thoroughly", from *vestigium*, a footprint or trace. It's a native app (Kotlin and Jetpack Compose, no WebView). The Windows app is in [its own repository](https://github.com/Ozovehe01/pervestiga-desktop).
 
 ## Install
 

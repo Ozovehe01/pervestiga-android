@@ -63,7 +63,7 @@ object Type {
     /** Titles: the interface's own letters at their widest and heaviest. */
     val display = FontFamily(Font(R.font.archivo_mighty, FontWeight(780)))
     val sans = FontFamily(Font(R.font.archivo_regular, FontWeight.Normal), Font(R.font.archivo_medium, FontWeight.Medium), Font(R.font.archivo_semibold, FontWeight.SemiBold))
-    val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium))
+    val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium), Font(R.font.jetbrains_mono_bold, FontWeight.Bold))
     val body = TextStyle(fontFamily = sans, fontSize = 15.sp, lineHeight = 1.5.em)
     val sm = TextStyle(fontFamily = sans, fontSize = 14.sp, lineHeight = 20.sp)
     val xs = TextStyle(fontFamily = sans, fontSize = 12.sp, lineHeight = 16.sp)

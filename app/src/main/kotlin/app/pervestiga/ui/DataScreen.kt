@@ -137,7 +137,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
     PageColumn(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar(onHome = onHome) { AccountButton(onSettings) }
         Text("Data", Modifier.padding(top = 8.dp), style = Type.h1, color = t.fg)
-        Muted("Datasets you or the Assistant added. Any cell opens one by its name, on the phone, in the browser or on the server.", Modifier.padding(top = 8.dp))
+        Muted("Your datasets. Any cell opens one by its name.", Modifier.padding(top = 8.dp))
 
         // Add
         Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -226,7 +226,7 @@ private fun PhoneFolders() {
         }
         FilledBtn(if (folders.isEmpty()) "Choose a folder" else "Add another folder", { problem = null; connect() }, Modifier.padding(top = 12.dp), variant = ButtonVariant.Soft, icon = Icons.Folder, small = true)
         problem?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { problem = null }) }
-        Muted("Android’s folder chooser doesn’t offer the whole storage or the whole Download folder. Those are in the phone’s Terminal, in /sdcard, once you allow it. Changes there can’t be undone.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
+        Muted("Android doesn’t offer the whole storage or the whole Download folder here. The Terminal reaches them in /sdcard, once you allow it. Changes made there can’t be undone.", Modifier.padding(top = 8.dp), style = Type.xs, color = t.faint)
     }
     letGo?.let { name ->
         ConfirmDialog("The files stay on your phone. The Assistant and cells won’t reach them until you choose the folder again. What you saved to GitHub stays there.", title = "Disconnect $name?", confirmLabel = "Disconnect") { ok ->

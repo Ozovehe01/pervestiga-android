@@ -17,7 +17,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import app.pervestiga.core.KnotState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +46,7 @@ import app.pervestiga.core.Autosaver
 import app.pervestiga.core.Chunk
 import app.pervestiga.core.DiffKind
 import app.pervestiga.core.FixRequest
+import app.pervestiga.core.EdgeState
 import app.pervestiga.core.LANGUAGES
 import app.pervestiga.core.LastRun
 import app.pervestiga.core.Outcome
@@ -304,20 +304,20 @@ fun CellBlock(
     // At a glance, on the cell's edge: running, how its last run ended, or that the code changed since (as on the web).
     val ended = result?.outcome ?: if (hideSaved) null else cell.lastRun?.outcome
     val edge = when {
-        running -> KnotState.Running
-        stale -> KnotState.Stale
-        ended == app.pervestiga.core.RunOutcome.Ok -> KnotState.Ok
-        ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> KnotState.Failed
-        else -> KnotState.None
+        running -> EdgeState.Running
+        stale -> EdgeState.Stale
+        ended == app.pervestiga.core.RunOutcome.Ok -> EdgeState.Ok
+        ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> EdgeState.Failed
+        else -> EdgeState.None
     }
     Column(Modifier.fillMaxWidth().padding(top = 32.dp).cellEdge(edge)) {
         before()
         CellHeader(index + 1, cell.filename, language = {
             Box {
-                TextBtn(languageConfig(language).label, { picking = true }, style = headerMono)
+                TextBtn(languageConfig(language).label, { picking = true }, style = beside)
                 DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, containerColor = t.bg) {
                     app.pervestiga.core.pickerLanguages().forEach { l ->
-                        DropdownMenuItem(text = { Text(l.label, style = headerMono, color = if (l.id == language) t.fg else t.muted) }, onClick = {
+                        DropdownMenuItem(text = { Text(l.label, style = Type.sm, color = if (l.id == language) t.fg else t.muted) }, onClick = {
                             picking = false
                             language = l.id
                             chosen = true
@@ -327,7 +327,7 @@ fun CellBlock(
                 }
             }
             val place = if (serverable) app.pervestiga.core.placeLabel(app.pervestiga.core.readPlace(language, code.text)) else ""
-            if (place.isNotEmpty()) TextBtn(place, { placing = true }, style = headerMono)
+            if (place.isNotEmpty()) TextBtn(place, { placing = true }, style = beside)
         }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (running) {
@@ -439,6 +439,8 @@ private fun remove(cell: Cell, saver: Autosaver<*>, onBeforeRemove: suspend () -
 }
 
 private val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
+/** What is said beside code (its place, its language, how long it took): the interface's letters, figures of one width. The code's typeface is for code and file names. */
+internal val beside = Type.xs.copy(fontFeatureSettings = "tnum")
 
 /**
  * A code block's header row: file name and language on the left, actions (Run, Stop, ...) on the right.
@@ -448,7 +450,7 @@ private val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
 fun CellHeader(/** Its place in the note, from 1: what the Assistant and the messages call it. */ number: Int, filename: String, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Cell $number", style = headerMono, color = t.faint, maxLines = 1)
+            Text("Cell $number", style = beside, color = t.faint, maxLines = 1)
             if (filename.isNotEmpty()) Text(filename, Modifier.weight(1f, fill = false), style = headerMono, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             language()
         }
@@ -458,7 +460,7 @@ fun CellHeader(/** Its place in the note, from 1: what the Assistant and the mes
 
 /** The language as plain text in the header's type (read-only blocks). */
 @Composable
-fun LanguageLabel(language: String) = Text(languageConfig(language).label, style = headerMono, color = t.muted)
+fun LanguageLabel(language: String) = Text(languageConfig(language).label, style = beside, color = t.muted)
 
 /**
  * What a run printed, under a code block. Once it has finished it is laid out to be read (tables, labelled
@@ -498,10 +500,10 @@ fun RunOutput(
             )
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (running) Arc(size = 14.dp)
+            if (running) Busy(size = 14.dp)
             Text(
                 runSummary(result, running, status) + if (stale) " · Output from an earlier version" else "",
-                Modifier.weight(1f), style = TextStyle(fontFamily = Type.mono, fontSize = 12.sp), color = t.faint,
+                Modifier.weight(1f), style = beside, color = t.faint,
             )
             if (layout?.differs == true) TextBtn(if (asPrinted) "Laid out" else "As printed", { asPrinted = !asPrinted }, style = Type.xs)
             if (!running && onClear != null) {

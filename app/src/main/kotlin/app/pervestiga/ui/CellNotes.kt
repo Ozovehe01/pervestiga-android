@@ -121,7 +121,7 @@ private fun CellNote(state: MarkdownBlockState, side: CellNoteSide, filename: St
         Text(side.label, style = Type.xs, color = t.faint)
         MarkdownBlockEditor(
             state, name, placeholder = side.label, minHeight = 48.dp,
-            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp).onFocusChanged { f -> open = openAfterFocus(open, focused, f.isFocused, state.text); focused = f.isFocused },
+            modifier = Modifier.padding(top = 5.dp, bottom = 8.dp).onFocusChanged { f -> open = openAfterFocus(open, focused, f.isFocused, state.text); focused = f.isFocused },
         )
     }
     LaunchedEffect(focusOnOpen) { if (focusOnOpen) { runCatching { state.focus.requestFocus() }; focusOnOpen = false } }

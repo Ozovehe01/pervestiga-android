@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.scale
@@ -98,7 +99,7 @@ fun Logo(compact: Boolean = false, height: Dp = 19.dp, onClick: (() -> Unit)? = 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (compact) LogoMark()
-        // Centred on its capitals; the grip and the g hang below the line.
+        // Centred on its capitals; the g hangs below the line.
         else Canvas(Modifier.size(height * (Wordmark.WIDTH / 100).toFloat(), height)) {
             val s = this.size.height / 100
             scale(s, s, pivot = Offset.Zero) { drawPath(NAME, color) }
@@ -196,7 +197,7 @@ fun TextBtn(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val lit = charged(pressed)
+    val lit = fading(pressed)
     val pill = t.tint
     Box(
         modifier.heightIn(min = 48.dp)
@@ -231,14 +232,14 @@ fun TextBtn(
 enum class ButtonVariant { Primary, Soft, Neutral }
 
 /**
- * A filled button (the web's Button): a flat fill with cut corners; a press sends a discharge through it.
- * [loading] shows an arc and holds it.
+ * A filled button (the web's Button): a flat fill with cut corners; a press lights it.
+ * [loading] shows it is working and holds it.
  */
 @Composable
 fun FilledBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, variant: ButtonVariant = ButtonVariant.Primary, small: Boolean = false, loading: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, padding: Dp? = null) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val lit = charged(pressed)
+    val lit = fading(pressed)
     val shape = CutLg
     val active = enabled && !loading
     // small: an action at the end of a settings row (still a 44dp touch target).
@@ -253,20 +254,19 @@ fun FilledBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     val ink = if (variant == ButtonVariant.Primary) t.bg else t.fg
     Box(
         styled.clickable(interactionSource = source, indication = null, enabled = active, role = Role.Button, onClick = onClick)
-            .discharges(source, ink)
             .semantics { if (loading) stateDescription = "Working" }
             .padding(horizontal = padding ?: if (small) 16.dp else 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (loading) Arc(ink) else if (icon != null) BjIcon(icon, tint = ink, size = 17.dp)
+            if (loading) Busy(ink) else if (icon != null) BjIcon(icon, tint = ink, size = 17.dp)
             Text(text, style = TextStyle(fontFamily = Type.sans, fontSize = if (small) 14.sp else 15.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
         }
     }
 }
 
 /**
- * Work in progress, said in words (the web's <Working>): an arc and the label, announced
+ * Work in progress, said in words (the web's <Working>): the mark and the label, announced
  * politely. [detail] in mono beside it ("step 2 of 8").
  */
 @Composable
@@ -276,7 +276,7 @@ fun Working(label: String, modifier: Modifier = Modifier, detail: String? = null
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Arc()
+        Busy()
         Text(
             label, Modifier.weight(1f, fill = false),
             style = Type.sm, color = t.muted,
@@ -355,6 +355,7 @@ fun UnderlineField(
     actions: KeyboardActions = KeyboardActions.Default,
     password: Boolean = false,
     style: TextStyle = TextStyle(fontFamily = Type.sans, fontSize = 16.sp),
+    icon: ImageVector? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -370,9 +371,12 @@ fun UnderlineField(
         interactionSource = source,
         modifier = modifier.fillMaxWidth().height(48.dp).bottomLine(if (focused) t.faint else t.line).semantics { contentDescription = placeholder },
         decorationBox = { inner ->
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, style = style, color = t.faint)
-                inner()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (icon != null) BjIcon(icon, tint = t.faint)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = style, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    inner()
+                }
             }
         },
     )

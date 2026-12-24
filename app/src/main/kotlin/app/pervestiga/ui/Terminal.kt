@@ -166,10 +166,10 @@ fun TerminalBlock(command: String, output: String, status: String = "", live: Bo
                 buildAnnotatedString { withStyle(SpanStyle(color = faint)) { append("❯ ") }; append(commandShown(command)) },
                 Modifier.weight(1f), style = Type.code, color = t.fg,
             )
-            if (live) Arc(t.run, 14.dp, Modifier.padding(top = 2.dp))
+            if (live) Busy(t.run, 14.dp, Modifier.padding(top = 2.dp))
             if (status.isNotEmpty()) Text(status, style = Type.code, color = if (status.startsWith("failed")) t.fail else t.faint)
             if (onStop != null) Row(
-                Modifier.offset(y = (-6).dp).height(32.dp).clip(CutMd).chargeClick(onClick = onStop).padding(horizontal = 8.dp),
+                Modifier.offset(y = (-6).dp).height(32.dp).clip(CutMd).pressable(onClick = onStop).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 BjIcon(Icons.Stop, tint = t.muted, size = 12.dp)
@@ -251,7 +251,7 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machine, phone: Boolean, working: Boolean, drag: Modifier, tall: Boolean, /** The height its text has when the drawer is at its tallest. */ full: Dp, onWhole: (Boolean) -> Unit, onTall: () -> Unit, places: (@Composable () -> Unit)?, given: String?, onTaken: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val tabs = remember { Terminals(machine, scope, words = { Accounts.message(it, "run_server") }) }
+    val tabs = remember { Terminals(machine, scope, words = { Accounts.message(it) }) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var problem by remember { mutableStateOf<String?>(null) }
@@ -269,7 +269,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
     suspend fun look() {
         try { tabs.look(); problem = null } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // A program that goes on says so itself, and is found again.
-            problem = if (e is Unreached && tabs.all.any { o -> o.blocks.any { it.going } }) null else Accounts.message(e, "run_server")
+            problem = if (e is Unreached && tabs.all.any { o -> o.blocks.any { it.going } }) null else Accounts.message(e)
         }
         ready = true
     }
@@ -293,7 +293,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         tabs.on.run(given); end()
     }
     fun show(then: () -> Unit) { then(); leaving = null; end() }
-    fun close(o: Terminal) = show { scope.launch { try { tabs.close(o) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } } }
+    fun close(o: Terminal) = show { scope.launch { try { tabs.close(o) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e) } } }
     fun go(name: String) { term.run(goTo(name)); end() }
     val add = rememberFolderConnector({ problem = it }) { go(it) }
 
@@ -332,7 +332,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         Row(Modifier.fillMaxWidth().bottomLine(t.line).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Muted("Still running.", Modifier.weight(1f), Type.sm)
             BarText("Keep", "Keep it open") { leaving = null }
-            Box(Modifier.heightIn(min = 44.dp).clip(CutMd).chargeClick { close(o) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Text("Stop and close", style = Type.sm.copy(fontSize = 13.sp), color = t.fail) }
+            Box(Modifier.heightIn(min = 44.dp).clip(CutMd).pressable { close(o) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Text("Stop and close", style = Type.sm.copy(fontSize = 13.sp), color = t.fail) }
         }
     }
 
@@ -389,7 +389,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
             ) { live.screen.show(true).forEach { l -> Text(dressed(l, t), style = MONO, color = t.fg, softWrap = false, maxLines = 1) } }
         }
         else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            if (!ready) Arc()
+            if (!ready) Busy()
         }
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true, verticalArrangement = Arrangement.Top) {
             problem?.let { item("problem") { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { problem = null }) } }
@@ -443,21 +443,21 @@ private fun Tab(o: Terminal, on: Boolean, many: Boolean, seen: Int, onShow: () -
             Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp, max = 160.dp).clip(CutMd).selectable(on, role = Role.Tab, onClick = onShow).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
-            if (o.live != null) Arc(t.run, 14.dp)
+            if (o.live != null) Busy(t.run, 14.dp)
             Text(if (said) name else "Terminal", style = if (said) MONO else Type.sm, color = if (on) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (on && many) Box(Modifier.heightIn(min = 44.dp).widthIn(min = 36.dp).clip(CutMd).chargeClick(onClick = onClose).semantics { contentDescription = "Close $name" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
+        if (on && many) Box(Modifier.heightIn(min = 44.dp).widthIn(min = 36.dp).clip(CutMd).pressable(onClick = onClose).semantics { contentDescription = "Close $name" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
     }
 }
 
 @Composable
-private fun Size(tall: Boolean, onTall: () -> Unit) = Box(Modifier.size(44.dp).clip(CutLg).chargeClick(onClick = onTall).semantics { contentDescription = if (tall) "Make the terminal shorter" else "Make the terminal taller" }, contentAlignment = Alignment.Center) {
+private fun Size(tall: Boolean, onTall: () -> Unit) = Box(Modifier.size(44.dp).clip(CutLg).pressable(onClick = onTall).semantics { contentDescription = if (tall) "Make the terminal shorter" else "Make the terminal taller" }, contentAlignment = Alignment.Center) {
     BjIcon(Icons.Chevron, Modifier.rotate(if (tall) 90f else -90f), tint = t.muted, size = 16.dp)
 }
 
 @Composable
 private fun BarText(text: String, label: String, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 44.dp).clip(CutMd).chargeClick(onClick = onClick).semantics { contentDescription = label }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.heightIn(min = 44.dp).clip(CutMd).pressable(onClick = onClick).semantics { contentDescription = label }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
         Text(text, style = Type.sm.copy(fontSize = 13.sp), color = t.muted, maxLines = 1)
     }
 }
@@ -471,7 +471,7 @@ private fun firstWord(command: String) = commandShown(command).trim().substringB
 private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onPick: (String) -> Unit, onAgain: () -> Unit) {
     val lines = b.screen.show(live)
     if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("$tab ${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
-    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("Ended when the cloud computer restarted. Your files are safe.", style = Type.sm) }
+    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("Ended when the cloud machine restarted. Your files are safe.", style = Type.sm) }
     for (from in (0 until lines.size step PIECE).reversed()) item("$tab ${b.key} $from") {
         SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t, onPick.takeIf { live }), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
     }
@@ -487,7 +487,7 @@ private fun Asked(term: Terminal, b: Ran, live: Boolean, printed: Boolean, @Supp
         Row(Modifier.fillMaxWidth().plainClick(enabled = !b.going) { open = !open }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("❯", style = MONO, color = if (b.going) t.run else if (failed) t.fail else if (b.done?.why == RESTARTED) t.faint else t.ok)
             Text(commandShown(b.command), Modifier.weight(1f), style = MONO, color = t.fg)
-            if (b.going) Arc(t.run, 14.dp, Modifier.padding(top = 3.dp))
+            if (b.going) Busy(t.run, 14.dp, Modifier.padding(top = 3.dp))
             else ending(b).takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(top = 2.dp), style = Type.xs, color = if (failed) t.fail else t.faint) }
         }
         if (b.going && !live && b.job != null) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -725,7 +725,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
     // Asked for by what the user has just typed or run: it opens by itself. Later, its row waits to be tapped.
     LaunchedEffect(asker?.toOpen) { asker?.toOpen?.let { if (runCatching { browser.openUri(reachable(it)) }.isSuccess) term.opened(asker) } }
     if (remember(seen, live) { live?.away == true }) Row(Modifier.fillMaxWidth().topLine(t.line).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Arc(size = 14.dp)
+        Busy(size = 14.dp)
         Muted("No connection. The program is still running. Reconnecting…", Modifier.weight(1f), Type.sm)
     }
     val asked = signIn?.page ?: asker?.screen?.asked
@@ -751,7 +751,7 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
                 val copied = clipboard.getText()?.text.orEmpty()
                 if (passing) Unit else if (isHandBack(copied)) passOn(copied) else refused = "Copy the whole address. It starts with http://127.0.0.1:${signIn.port} or http://localhost:${signIn.port}."
             }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                if (passing) Arc() else Text("Paste", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
+                if (passing) Busy() else Text("Paste", style = Type.sm.copy(textDecoration = TextDecoration.Underline), color = t.fg)
             }
             Box(Modifier.size(44.dp).plainClick { term.leaveSignIn() }.semantics { contentDescription = "Dismiss" }, contentAlignment = Alignment.Center) { BjIcon(Icons.X, tint = t.muted, size = 14.dp) }
         }

@@ -130,7 +130,7 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (status == null) { if (problem == null) Arc() }
+        if (status == null) { if (problem == null) Busy() }
         else if (!status.connected) ConnectGitHub(status) { hub.status = it }
         else {
             val name = repoName(repo) ?: repoName("${status.login}/${repoSlug(repo)}")
@@ -154,7 +154,7 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
                                 val (ok, last) = toEnd(machine, saveCommand(folder, r.repo, message, install = phone, skip = skip)) { doing = it.ifEmpty { "Saving…" } }
                                 if (ok) saved = r else problem = last.ifEmpty { "It wasn’t saved. Try again." }
                                 onDone()
-                            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } finally { doing = null }
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e) } finally { doing = null }
                         }
                     }
                 }, enabled = doing == null && repo.isNotBlank(), small = true, loading = doing != null)
@@ -192,17 +192,17 @@ private fun OpenRepository(machine: Machine, phone: Boolean, choose: String?, on
             try {
                 val (ok, last) = toEnd(machine, openCommand(repo, install = phone)) {}
                 if (ok) onOpened(repo) else problem = last.ifEmpty { "It wasn’t opened. Try again." }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "run_server") } finally { doing = null }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e) } finally { doing = null }
         }
     }
     Column {
         UnderlineField(q, { q = it }, "Find one, or paste a link", Modifier.fillMaxWidth())
-        if (repos == null) Arc(modifier = Modifier.padding(top = 12.dp))
+        if (repos == null) Busy(modifier = Modifier.padding(top = 12.dp))
         val shown = repos.orEmpty().filter { q.trim().lowercase() in it.lowercase() }.take(5)
         (listOfNotNull(repoName(q)?.takeIf { it !in shown }) + shown).forEach { r ->
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).bottomLine(t.line).plainClick { if (doing == null) open(r) }, verticalAlignment = Alignment.CenterVertically) {
                 Text(r, Modifier.weight(1f), style = Type.code, color = if (doing == null || doing == r) t.fg else t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (doing == r) Arc(t.run, 14.dp)
+                if (doing == r) Busy(t.run, 14.dp)
             }
         }
         ChooseRepositories(choose)
@@ -247,7 +247,7 @@ internal fun AskedToSave(folder: String, repo: String, message: String, where: S
     val all = remember(chosen) { machines() }
     val place = where.ifEmpty { if (all?.cloud != null) Machines.CLOUD else Machines.PHONE }
     val machine = all?.at(place)
-    if (machine == null) Muted("That computer isn’t used in this note now. Choose where the Assistant works in its menu.")
+    if (machine == null) Muted("That machine isn’t used in this note now. Choose where the Assistant works in its menu.")
     else SaveToGitHub(rememberGitHub(), machine, place == Machines.PHONE, folder, repo, message)
 }
 
