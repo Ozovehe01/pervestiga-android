@@ -15,6 +15,13 @@ import kotlinx.serialization.json.contentOrNull
 // except for anything a queued change still has to reach it with (the phone's edit wins until it
 // is sent: one person's account, the latest edit is the one they made). The app keeps LocalData in
 // a file and sends the outbox (app/data/Offline.kt).
+//
+// A note made without an account is the phone's own (LocalData.phone): it is never queued, nothing
+// from the server touches it, and it stays that way after signing in and out. It joins the account
+// only when its owner says so (toAccount).
+
+/** Who a note made without an account belongs to: this phone. */
+const val PHONE_OWNER = "00000000-0000-0000-0000-000000000000"
 
 /** A change waiting to reach the server, in the order it was made. Ids are made on the phone. */
 @Serializable
@@ -42,7 +49,15 @@ data class LocalData(
     val outbox: List<Op> = emptyList(),
     /** When the whole account was last read from the server (ISO); null before the first time. */
     val syncedAt: String? = null,
+    /** The notes and projects that are on this phone alone, by id. */
+    val phone: Set<String> = emptySet(),
 )
+
+/** Whether a note is on this phone alone. */
+fun LocalData.onPhone(noteId: String): Boolean = noteId in phone
+
+/** Whether a cell's note is on this phone alone. */
+fun LocalData.cellOnPhone(cellId: String): Boolean = cells[cellId]?.noteId in phone
 
 private val opJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -89,9 +104,11 @@ private fun Cell.patched(f: JsonObject, now: String) = copy(
 
 /**
  * Makes a change on the phone's copy and queues it. A patch right after another patch of the same
- * note or cell joins it (typing makes many; one send is enough).
+ * note or cell joins it (typing makes many; one send is enough). What is on this phone alone isn't
+ * queued: with [here], a note or project made now is one of those, as is a note made under another
+ * or in a project that is.
  */
-fun LocalData.apply(op: Op, now: String): LocalData {
+fun LocalData.apply(op: Op, now: String, here: Boolean = false): LocalData {
     val changed = when (op) {
         is Op.CreateNote -> copy(notes = notes + (op.note.id to op.note))
         is Op.PatchNote -> notes[op.id]?.let { copy(notes = notes + (op.id to it.patched(op.fields, now))) } ?: this
@@ -109,13 +126,119 @@ fun LocalData.apply(op: Op, now: String): LocalData {
             notes = notes.mapValues { (_, e) -> if (e.projectId == op.id) e.copy(projectId = null) else e },
         )
     }
-    val last = changed.outbox.lastOrNull()
-    val queued = when {
-        op is Op.PatchNote && last is Op.PatchNote && last.id == op.id -> changed.outbox.dropLast(1) + Op.PatchNote(op.id, JsonObject(last.fields + op.fields))
-        op is Op.PatchCell && last is Op.PatchCell && last.id == op.id -> changed.outbox.dropLast(1) + Op.PatchCell(op.id, JsonObject(last.fields + op.fields))
-        else -> changed.outbox + op
+    val mine = when (op) {
+        is Op.CreateNote -> if (here || op.note.parentId in phone || op.note.projectId in phone) phone + op.note.id else phone
+        is Op.CreateProject -> if (here) phone + op.project.id else phone
+        is Op.DeleteNote -> phone - op.id
+        is Op.DeleteProject -> phone - op.id
+        else -> phone
     }
-    return changed.copy(outbox = queued)
+    return when (op) {
+        is Op.CreateNote -> op.note.id in mine
+        is Op.PatchNote -> op.id in phone
+        is Op.DeleteNote -> op.id in phone
+        is Op.CreateCells -> op.rows.all { it.noteId in phone }
+        is Op.PatchCell -> cellOnPhone(op.id)
+        is Op.DeleteCell -> cellOnPhone(op.id)
+        is Op.CreateProject -> op.project.id in mine
+        is Op.RenameProject -> op.id in phone
+        is Op.DeleteProject -> op.id in phone
+    }.let { only -> changed.copy(phone = mine).let { if (only) it else if (op is Op.PatchNote) it.queuePatch(op) else it.queue(op) } }
+}
+
+private fun LocalData.queue(op: Op): LocalData {
+    val last = outbox.lastOrNull()
+    return copy(outbox = when {
+        op is Op.PatchNote && last is Op.PatchNote && last.id == op.id -> outbox.dropLast(1) + Op.PatchNote(op.id, JsonObject(last.fields + op.fields))
+        op is Op.PatchCell && last is Op.PatchCell && last.id == op.id -> outbox.dropLast(1) + Op.PatchCell(op.id, JsonObject(last.fields + op.fields))
+        else -> outbox + op
+    })
+}
+
+/**
+ * A change to a note of the account that points at something on this phone alone: a project it is
+ * filed in joins the account first (a name, nothing more), and the note it is put under stays a
+ * matter of this phone.
+ */
+private fun LocalData.queuePatch(op: Op.PatchNote): LocalData {
+    val with = op.fields.str("project_id")?.let { projectToAccount(it) } ?: this
+    val fields = if (op.fields.str("parent_id") in phone) JsonObject(op.fields - "parent_id") else op.fields
+    return if (fields.isEmpty()) with else with.queue(Op.PatchNote(op.id, fields))
+}
+
+private fun LocalData.projectToAccount(id: String): LocalData =
+    projects.firstOrNull { it.id == id && id in phone }?.let { copy(phone = phone - id).queue(Op.CreateProject(it)) } ?: this
+
+/**
+ * The note joins the account, at its owner's word: it and its cells are queued as they are now. What
+ * its runs drew is kept as files on the phone, which the account can't reach, so those are left out
+ * here and sent after it (app/data/Backend.kt).
+ */
+fun LocalData.toAccount(noteId: String): LocalData {
+    val note = notes[noteId]?.takeIf { noteId in phone } ?: return this
+    val with = note.projectId?.let { projectToAccount(it) } ?: this
+    val rows = cellsOf(noteId).map { c -> if (c.lastRun?.outputs?.dir?.startsWith("$PHONE_OWNER/") == true) c.copy(lastRun = c.lastRun.copy(outputs = null)) else c }
+    var d = with.copy(phone = with.phone - noteId, cells = with.cells + rows.associateBy { it.id })
+        .queue(Op.CreateNote(note.copy(parentId = note.parentId?.takeIf { it !in phone })))
+    if (rows.isNotEmpty()) d = d.queue(Op.CreateCells(rows))
+    // A new note is made without these.
+    val more = listOfNotNull(
+        note.pinnedAt?.let { "pinned_at" to JsonPrimitive(it) },
+        note.derivedFrom?.takeIf { it !in phone && it in notes }?.let { "derived_from" to JsonPrimitive(it) },
+    )
+    return if (more.isEmpty()) d else d.queue(Op.PatchNote(noteId, JsonObject(more.toMap())))
+}
+
+/** Signing in: what was made on this phone before is there beside the account's own, and stays the phone's. */
+fun LocalData.withPhone(p: LocalData): LocalData = if (p.notes.isEmpty() && p.projects.isEmpty()) this else copy(
+    notes = p.notes + notes,
+    cells = p.cells + cells,
+    projects = (projects + p.projects.filter { mine -> projects.none { it.id == mine.id } }).sortedBy { it.name.lowercase() },
+    phone = phone + p.notes.keys + p.projects.map { it.id },
+)
+
+/** Signing out: what is on this phone alone, without the account's. */
+fun LocalData.phoneOnly(): LocalData = LocalData(
+    notes = notes.filterKeys { it in phone },
+    cells = cells.filterValues { it.noteId in phone },
+    projects = projects.filter { it.id in phone },
+    phone = phone,
+).settled()
+
+/** The phone's own notes never point at a note or project that is gone from the copy: they would be in no list. */
+private fun LocalData.settled(): LocalData {
+    if (phone.isEmpty()) return this
+    val filed = projects.mapTo(HashSet()) { it.id }
+    val loose = notes.values.filter { it.id in phone && ((it.projectId != null && it.projectId !in filed) || (it.parentId != null && it.parentId !in notes)) }
+    return if (loose.isEmpty()) this else copy(notes = notes + loose.associate { n -> n.id to n.copy(projectId = n.projectId?.takeIf { it in filed }, parentId = n.parentId?.takeIf { it in notes }) })
+}
+
+/** A note from the server, still under the note of this phone's it was put under here (the server knows nothing of that one). */
+private fun LocalData.placed(e: Note): Note {
+    val under = notes[e.id]?.parentId
+    return if (e.parentId == null && under != null && under in phone) e.copy(parentId = under) else e
+}
+
+/** The projects as the server has them now, with this phone's own. */
+private fun LocalData.withServerProjects(projects: List<Project>): List<Project> =
+    if (projectsWait()) this.projects else (projects + this.projects.filter { mine -> mine.id in phone && projects.none { it.id == mine.id } }).sortedBy { it.name.lowercase() }
+
+/** The projects as the server has them now, in the copy. */
+fun LocalData.takeProjects(projects: List<Project>): LocalData = copy(projects = withServerProjects(projects))
+
+/**
+ * What makes a new attempt of a note on this phone (the server's new_attempt() for the account's):
+ * its title as "<title> (attempt N)", its text with the one change it tries on top, its place and its
+ * code, without the runs or the outcome.
+ */
+fun LocalData.attempt(fromId: String, change: String, now: String, newId: () -> String): List<Op> {
+    val from = notes[fromId] ?: return emptyList()
+    val suffix = " (attempt ${family(fromId, notes.values.map { NoteIndexItem(it.id, it.title, it.parentId, it.outcome, it.projectId, it.createdAt, it.derivedFrom) }).size + 1})"
+    val base = from.title.replace(Regex("""\s*\(attempt \d+\)\s*$"""), "").trim().ifEmpty { "Untitled" }.take(200 - suffix.length)
+    val id = newId()
+    val note = Note(id, from.userId, from.projectId, from.parentId, base + suffix, withChange(from.notes, change), null, now, now, derivedFrom = fromId)
+    val rows = cellsOf(fromId).mapIndexed { i, c -> Cell(newId(), c.userId, id, c.filename, c.language, c.content, i, createdAt = now, updatedAt = now) }
+    return listOfNotNull(Op.CreateNote(note), rows.takeIf { it.isNotEmpty() }?.let { Op.CreateCells(it) })
 }
 
 /** The first queued change reached the server (or can never): it leaves the queue. */
@@ -123,12 +246,12 @@ fun LocalData.sent(): LocalData = copy(outbox = outbox.drop(1))
 
 /** A note as the server has it now; kept unless a queued change still has to reach it. */
 fun LocalData.withServerNote(e: Note): LocalData =
-    if (e.id in pendingIds()) this else copy(notes = notes + (e.id to e))
+    if (e.id in pendingIds() || e.id in phone) this else copy(notes = notes + (e.id to placed(e)))
 
 /** A note's cells as the server has them now; kept unless a queued change touches that note or its cells. */
 fun LocalData.withServerCells(noteId: String, rows: List<Cell>): LocalData {
     val pending = pendingIds()
-    if (noteId in pending || cells.values.any { it.noteId == noteId && it.id in pending }) return this
+    if (noteId in pending || noteId in phone || cells.values.any { it.noteId == noteId && it.id in pending }) return this
     return copy(cells = cells.filterValues { it.noteId != noteId } + rows.associateBy { it.id })
 }
 
@@ -139,16 +262,16 @@ fun LocalData.withServerCells(noteId: String, rows: List<Cell>): LocalData {
  */
 fun LocalData.withServerAccount(notes: List<Note>, cells: List<Cell>, projects: List<Project>, at: String): LocalData {
     val pending = pendingIds()
-    val keptNotes = this.notes.filterKeys { it in pending }
-    val keptCells = this.cells.filter { (id, s) -> id in pending || s.noteId in pending }
+    val keptNotes = this.notes.filterKeys { it in pending || it in phone }
+    val keptCells = this.cells.filter { (id, s) -> id in pending || s.noteId in pending || s.noteId in phone }
     val deletedHere = outbox.mapNotNull { (it as? Op.DeleteNote)?.id ?: (it as? Op.DeleteCell)?.id }.toSet()
     val have = this
     return copy(
-        notes = notes.filter { it.id !in deletedHere }.associate { e -> e.id to (have.notes[e.id]?.takeIf { it.updatedAt == e.updatedAt } ?: e) } + keptNotes,
+        notes = notes.filter { it.id !in deletedHere }.associate { e -> e.id to (have.notes[e.id]?.takeIf { it.updatedAt == e.updatedAt } ?: have.placed(e)) } + keptNotes,
         cells = cells.filter { it.id !in deletedHere && it.noteId !in deletedHere }.associate { s -> s.id to (have.cells[s.id]?.takeIf { it.updatedAt == s.updatedAt } ?: s) } + keptCells,
-        projects = if (projectsWait()) this.projects else projects.sortedBy { it.name.lowercase() },
+        projects = withServerProjects(projects),
         syncedAt = at,
-    )
+    ).settled()
 }
 
 private fun LocalData.projectsWait() = outbox.any { it is Op.CreateProject || it is Op.RenameProject || it is Op.DeleteProject }
@@ -175,14 +298,14 @@ fun LocalData.withServerChanges(c: Changes, projects: List<Project>): LocalData 
     val gone = c.deleted.filter { it.kind != "project" && it.id !in pending }.mapTo(HashSet()) { it.id }
     val notes = if (c.notes.isEmpty() && gone.isEmpty()) this.notes else HashMap(this.notes).apply {
         gone.forEach { remove(it) }
-        for (e in c.notes) if (e.id !in pending && e.id !in gone) put(e.id, this@withServerChanges.notes[e.id]?.takeIf { it.updatedAt == e.updatedAt } ?: e)
+        for (e in c.notes) if (e.id !in pending && e.id !in gone) put(e.id, this@withServerChanges.notes[e.id]?.takeIf { it.updatedAt == e.updatedAt } ?: placed(e))
     }
     val cells = if (c.cells.isEmpty() && gone.isEmpty()) this.cells else HashMap(this.cells).apply {
         gone.forEach { remove(it) }
         if (gone.isNotEmpty()) values.removeAll { it.noteId in gone && it.id !in pending }
         for (s in c.cells) if (s.id !in pending && s.noteId !in pending && s.id !in gone && s.noteId !in gone) put(s.id, this@withServerChanges.cells[s.id]?.takeIf { it.updatedAt == s.updatedAt } ?: s)
     }
-    return copy(notes = notes, cells = cells, projects = if (projectsWait()) this.projects else projects.sortedBy { it.name.lowercase() }, syncedAt = c.at)
+    return copy(notes = notes, cells = cells, projects = withServerProjects(projects), syncedAt = c.at).settled()
 }
 
 // Every note's cells, grouped once per version of the cells (the map is replaced, never changed in
