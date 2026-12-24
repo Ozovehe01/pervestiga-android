@@ -30,7 +30,8 @@ class PythonService : Service() {
             val id = msg.arg1
             val code = msg.data.getString(PyProtocol.CODE).orEmpty()
             val outDir = msg.data.getString(PyProtocol.OUT_DIR).orEmpty()
-            worker.execute { runOne(reply, id, code, outDir) }
+            val noteDir = msg.data.getString(PyProtocol.NOTE_DIR)
+            worker.execute { runOne(reply, id, code, outDir, noteDir) }
         } else if (msg.what == PyProtocol.RENDER) {
             val reply = msg.replyTo
             val id = msg.arg1
@@ -46,7 +47,7 @@ class PythonService : Service() {
 
     override fun onBind(intent: Intent): IBinder = Messenger(incoming).binder
 
-    private fun runOne(reply: Messenger, id: Int, code: String, outDir: String) {
+    private fun runOne(reply: Messenger, id: Int, code: String, outDir: String, noteDir: String?) {
         val emit = Emitter(reply, id)
         emit.send(PyProtocol.PID) { putInt(PyProtocol.PID_KEY, Process.myPid()) }
         try {
@@ -55,7 +56,7 @@ class PythonService : Service() {
                 Python.start(AndroidPlatform(applicationContext))
             }
             val work = java.io.File(filesDir, "python-home").path
-            Python.getInstance().getModule("pv_runner").callAttr("run", code, emit, outDir, work, PyProtocol.nativeStderr(this).path)
+            Python.getInstance().getModule("pv_runner").callAttr("run", code, emit, outDir, work, PyProtocol.nativeStderr(this).path, noteDir)
         } catch (e: Throwable) {
             android.util.Log.e("PythonService", "run failed", e)
             // pv_runner reports the user's own errors itself; this is Python failing to start or the bridge.
@@ -148,6 +149,8 @@ internal object PyProtocol {
     const val MADE_WITH = "made_with"
     /** Where pv_capture writes the run's figures, tables and charts (the app reads them after the run). */
     const val OUT_DIR = "out_dir"
+    /** The note's folder, where its cells run; none for code that isn't a note's. */
+    const val NOTE_DIR = "note_dir"
 
     /** The Python process's native stderr (fd 2) and faulthandler's tracebacks, one run's worth: what a
      *  native crash said, read by the app when the process dies (PythonRunner). */

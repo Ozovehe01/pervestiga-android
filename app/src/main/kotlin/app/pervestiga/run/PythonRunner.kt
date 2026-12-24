@@ -24,6 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -85,7 +86,9 @@ object PythonRunner {
     }
 
     /** `outDir`: an empty folder pv_capture fills with the run's outputs and manifest.json. */
-    fun run(context: Context, scope: CoroutineScope, code: String, events: RunEvents, timeoutMs: Long? = null, outDir: java.io.File? = null): RunHandle {
+    fun run(context: Context, scope: CoroutineScope, code: String, events: RunEvents, timeoutMs: Long? = null, outDir: java.io.File? = null, noteId: String? = null): RunHandle {
+        val note = noteId?.let { app.pervestiga.data.NoteBooks.folder(context, it) }
+        val work = note ?: app.pervestiga.data.DataLibrary.workDir(context)
         val id = nextId++
         val inbox = Channel<Message>(Channel.UNLIMITED)
         listeners[id] = inbox
@@ -102,11 +105,13 @@ object PythonRunner {
                     inbox.tryReceive().getOrNull()?.what == STOP
                 }
                 if (!mine) return@async RunResult(RunOutcome.Stopped, null, 0)
+                // The note's folder says what the note says now: a cell can import another.
+                noteId?.let { app.pervestiga.data.NoteBooks.inStep(it) }
                 // The Data library files the code names, into Python's working folder first.
-                runCatching { app.pervestiga.data.DataLibrary.place(context, code) { events.onStatus(it) } }
+                runCatching { app.pervestiga.data.DataLibrary.place(context, code, work) { events.onStatus(it) } }
                 // The phone's own files it names, from the folders the user connected.
                 try {
-                    placed = app.pervestiga.data.PhoneStore.place(code) { events.onStatus(it) }
+                    placed = app.pervestiga.data.PhoneStore.place(code, work) { events.onStatus(it) }
                 } catch (e: FriendlyException) {
                     events.onOutput(Stream.Stderr, "Couldn't get the phone's files for this run: ${e.message}\n")
                 }
@@ -125,6 +130,7 @@ object PythonRunner {
                         messenger.send(Message.obtain(null, PyProtocol.RUN, id, 0).apply {
                             data = Bundle().apply {
                                 putString(PyProtocol.CODE, code)
+                                putString(PyProtocol.NOTE_DIR, note?.path)
                                 putString(PyProtocol.OUT_DIR, (outDir ?: java.io.File(context.cacheDir, "py-out/$id")).path)
                             }
                             replyTo = replies
@@ -169,6 +175,8 @@ object PythonRunner {
                     }
                 }
                 RunTurn.give(turn)
+                // Code it wrote in the note's folder is in the note.
+                noteId?.let { app.pervestiga.data.Backend.scope.launch { app.pervestiga.data.NoteBooks.inStep(it) } }
             }
         }
         return RunHandle(done) { inbox.trySend(stop) }

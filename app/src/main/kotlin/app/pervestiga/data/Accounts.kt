@@ -95,7 +95,7 @@ object Accounts {
         deletedNotice.value = true
         app.pervestiga.ui.AgentSessions.forget()
         runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-        runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context) }
+        runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context, everything = true) }
         GitHub.forget()
         runCatching { PhoneStore.forget() }
         runCatching { client.auth.signOut() }

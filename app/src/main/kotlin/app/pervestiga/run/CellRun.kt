@@ -215,7 +215,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         val outDir = newOutDir()
         var serverOutputs: LocalOutputs? = null
         val h = if (onDevice) {
-            DeviceRunner.run(context, scope, lang, src, onStatus = { status = it }, onOutput = { s, txt -> buffer.add(s, txt) }, outDir = outDir)
+            DeviceRunner.run(context, scope, lang, src, onStatus = { status = it }, onOutput = { s, txt -> buffer.add(s, txt) }, outDir = outDir, noteId = noteId)
         } else {
             ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
         }

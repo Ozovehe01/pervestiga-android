@@ -84,6 +84,8 @@ class PhoneMachine(
     private val phone: PhoneOpens? = null,
     /** The phone's own files, seen in /sdcard once the user has opened them; null where there are none. */
     private val phoneFiles: PhoneFilesHere? = null,
+    /** Brings the note and its folder (/work) in step: before a command, every little while as it runs, and after it. */
+    private val note: suspend () -> Unit = {},
 ) : PhoneShell {
     @Serializable
     private data class Shell(val cwd: String = LinuxBox.WORK, val env: String = "", /** The user has been in it. */ val used: Boolean = false)
@@ -114,6 +116,7 @@ class PhoneMachine(
     }
     private fun more(): Map<String, File> = phoneFiles?.let { mapOf(LinuxBox.PHONE to it.at) }.orEmpty()
     private val work = Workspace(File(dir, "work"))
+    private suspend fun inStep() { try { note() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
     private val own = File(dir, "home")
     private val jobsDir = File(dir, "jobs").apply { deleteRecursively(); mkdirs() } // their programs ended with the app
     private val pastFile = File(dir, "terminal.json")
@@ -191,6 +194,7 @@ class PhoneMachine(
         try {
             if (!box.ready) { t.say("Setting up Linux (first use only)…\n"); box.prepare() }
             openFor("${t.command}\n${shell(t.tab).cwd}", t)
+            inStep()
             settle(t.tab, t.own)
             val at = shell(t.tab)
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
@@ -199,6 +203,8 @@ class PhoneMachine(
             val bridge = phone?.let { PhoneBridge(it) { p -> place(whole(p), here) } }
             // An answer goes in two pieces: whole, one about its size would be taken for a new size (LinuxBox.SIZE).
             val answers = TerminalAnswers()
+            // A long one (an editor, Claude Code) changes the note as it goes, and sees what the user changes.
+            val going = scope.launch(Dispatchers.IO) { while (true) { delay(NOTE_EVERY_MS); inStep() } }
             try {
                 val end = box.run(
                     t.command, work.files, at.cwd, time, (if (t.tty != null) ENV - "CI" + mapOf("GIT_TERMINAL_PROMPT" to "1", "COLORTERM" to "truecolor") else ENV) + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (phoneFiles != null) mapOf("PV_ABOUT" to ABOUT_PHONE) else emptyMap()) + (if (t.own) mapOf("PV_OWN" to "1") else emptyMap()), at.env,
@@ -209,10 +215,11 @@ class PhoneMachine(
                 if (exit == LinuxBox.KILLED) t.say(ENDED_BY_PHONE)
                 if (!t.gone) keep(t.tab, Shell(end.cwd, end.kept, at.used || t.own))
             } finally {
+                going.cancel()
                 bridge?.close()
                 t.keys?.close()
                 // Also when it was stopped: what it had finished writing is the user's.
-                withContext(NonCancellable) { sync.withLock { saveOut(t, here) } }
+                withContext(NonCancellable) { sync.withLock { saveOut(t, here) }; inStep() }
             }
         } catch (e: CancellationException) {
             if (t.why.isEmpty()) t.why = "stopped"
@@ -462,6 +469,7 @@ class PhoneMachine(
         val made = !f.exists()
         val before = if (made) "" else try { load(path, f) } catch (_: FriendlyException) { "" }
         save(f, text)
+        inStep()
         MachineWrote(p, made, before.take(SHOWN), text.take(SHOWN), text.count { it == '\n' } + if (text.isNotEmpty() && !text.endsWith("\n")) 1 else 0)
     }
 
@@ -480,6 +488,7 @@ class PhoneMachine(
         if (n > 1 && !all) throw FriendlyException("That text is in $path $n times, so nothing changed. Give more of the lines around it, or set all to change every one.")
         val new = body.replace(find, replace)
         save(f, if (crlf) new.replace("\n", "\r\n") else new)
+        inStep()
         val at = body.substring(0, body.indexOf(find)).count { it == '\n' }
         val span = maxOf(find.count { it == '\n' }, replace.count { it == '\n' }) + 4
         fun around(s: String) = s.split("\n").drop((at - 3).coerceAtLeast(0)).take(at + span - (at - 3).coerceAtLeast(0)).joinToString("\n").take(SHOWN)
@@ -492,10 +501,12 @@ class PhoneMachine(
 
     override suspend fun undo(mark: String, only: List<String>) = withContext(Dispatchers.IO) {
         work.putBack(mark.toLongOrNull() ?: throw FriendlyException("What it changed isn’t kept any more."), only.toSet())
+        inStep()
     }
 
     companion object {
         private const val CHUNK = 60_000L
+        private const val NOTE_EVERY_MS = 1_500L
         private const val MAX_OUT = 50L * 1024 * 1024
         private const val MAX_FILE = 8L * 1024 * 1024
         private const val PAGE = 9_000
@@ -514,7 +525,7 @@ private const val PHONE_FILES = "/sdcard"
 private val PHONE_PATH = Regex("(?<![\\w./-])/(?:sdcard|storage|mnt/phone)(?![\\w.-])")
 
 /** What an agent the user starts here (Claude Code, Codex) is told of the phone. */
-private const val ABOUT_PHONE = "This is a Linux inside an app on the user's Android phone. The phone's own files (Download, Documents, DCIM and the rest) are in /sdcard, and it works as a folder on a computer does: programs, git, npm and Python environments run there. /mnt/phone is the same folder. Names there don't tell capitals from small letters and can't hold : * ? \" < > |, and a file has one name only (no hard links). If /sdcard holds only a note that Android is asking, tell the user to allow it on their screen; the files are then there at once, without starting again. Changes in /sdcard are made to the user's real files and nothing keeps a copy, so change or delete there only what they asked for. Folders the user connected to this note are in /work by name."
+private const val ABOUT_PHONE = "This is a Linux inside an app on the user's Android phone. /work is the note they have open: note.md is its text, cells/ has a file for each code cell, data/ its data, and results/ what each cell last printed. Changing one of those files changes the note, a new code file in cells/ is a new cell, and deleting a cell's file deletes the cell. The phone's own files (Download, Documents, DCIM and the rest) are in /sdcard, and it works as a folder on a computer does: programs, git, npm and Python environments run there. /mnt/phone is the same folder. Names there don't tell capitals from small letters and can't hold : * ? \" < > |, and a file has one name only (no hard links). If /sdcard holds only a note that Android is asking, tell the user to allow it on their screen; the files are then there at once, without starting again. Changes in /sdcard are made to the user's real files and nothing keeps a copy, so change or delete there only what they asked for. Folders the user connected to this note are in /work by name."
 
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }

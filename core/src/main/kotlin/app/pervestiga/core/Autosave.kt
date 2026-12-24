@@ -82,6 +82,13 @@ class Autosaver<T>(
         }
     }
 
+    /** What is saved became [value] elsewhere, and the editor shows it now: there is nothing to save. */
+    fun taken(value: T) {
+        timer?.cancel()
+        latest = value
+        saved = value
+    }
+
     /** Saves now whatever is pending. */
     suspend fun flush() {
         timer?.cancel()

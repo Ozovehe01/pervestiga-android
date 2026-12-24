@@ -381,7 +381,7 @@ object Backend {
     suspend fun restoreNote(id: String) = updateNote(id) { deletedAt(null) }
 
     /** Deletes notes for good, now (from Recently Deleted): their cells and shares go too. */
-    suspend fun deleteNotesForever(ids: List<String>) = ids.forEach { Offline.change(Op.DeleteNote(it)) }
+    suspend fun deleteNotesForever(ids: List<String>) = ids.forEach { Offline.change(Op.DeleteNote(it)); NoteBooks.forget(it) }
 
     /**
      * Removes run files left behind by cells that are gone: notes emptied from Recently Deleted after

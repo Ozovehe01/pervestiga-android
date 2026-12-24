@@ -153,8 +153,23 @@ fun CellBlock(
     val fixable = remember(diagnostics) { fixableCount(diagnostics) }
     val ruff = remember { DeviceRunner.ruff(context) }
 
+    // What this editor last sent to be saved: that coming back is no change made elsewhere.
+    val sent = remember(cell.id) { arrayOfNulls<String>(1) }
     val saver = remember(cell.id) {
-        Autosaver(Backend.scope, CodeValue(initial, cell.content), registry, describe = { Accounts.message(it, "save_note") }) { v -> Backend.updateCellCode(cell.id, v.language, v.content) }
+        Autosaver(Backend.scope, CodeValue(initial, cell.content), registry, describe = { Accounts.message(it, "save_note") }) { v -> sent[0] = v.content; Backend.updateCellCode(cell.id, v.language, v.content) }
+    }
+    // Written from elsewhere (its file in the note's folder, another device): taken in when the code here
+    // is still what it replaced; what was typed since is never overwritten.
+    val seen = remember(cell.id) { arrayOf(cell.content, cell.language) }
+    LaunchedEffect(cell.content, cell.language) {
+        val (wasCode, wasLanguage) = seen
+        seen[0] = cell.content
+        seen[1] = cell.language
+        if ((cell.content == wasCode && cell.language == wasLanguage) || cell.content == sent[0] || code.text != wasCode) return@LaunchedEffect
+        if (language == wasLanguage && isLanguageId(cell.language)) language = cell.language
+        if (cell.content != wasCode) code.replaceAll(cell.content)
+        sent[0] = null // that text can come back from elsewhere too
+        saver.taken(CodeValue(language, code.text))
     }
     DisposableEffect(saver) { onDispose { Backend.scope.launch { saver.flush(); registry.remove(saver) } } }
 

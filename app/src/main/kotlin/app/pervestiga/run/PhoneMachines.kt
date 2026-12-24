@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import app.pervestiga.data.Backend
 import app.pervestiga.data.GitHub
+import app.pervestiga.data.NoteBooks
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.engine.LinuxBox
 import app.pervestiga.engine.PhoneFilesHere
@@ -16,6 +17,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** Deletes what is in [dir] but [stays] (and the folders they are in). */
+internal fun keepOnly(dir: File, stays: List<File>) {
+    for (f in dir.listFiles().orEmpty()) when {
+        f in stays -> {}
+        stays.any { it.startsWith(f) } -> keepOnly(f, stays)
+        else -> runCatching { f.deleteRecursivelyNoFollow() }
+    }
+}
 
 /**
  * This phone's own machine (engine PhoneMachine.kt), one for each note, kept by the app rather than by a
@@ -43,7 +53,7 @@ object PhoneMachines {
         val app = context.applicationContext
         machines[noteId]?.let { return it }
         val box = box(app).takeIf { it.available } ?: return null
-        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed, asking -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed, asking); asked = android.os.SystemClock.elapsedRealtime() }).also { machines[noteId] = it }
+        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed, asking -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed, asking); asked = android.os.SystemClock.elapsedRealtime() }) { NoteBooks.inStep(noteId) }.also { machines[noteId] = it }
     }
 
     /** A program that is already running looks for the phone's files: that asks the user for them too. */
@@ -76,13 +86,26 @@ object PhoneMachines {
     /** The commands running in the note are stopped. */
     fun stop(noteId: String) { synchronized(this) { machines[noteId] }?.stopAll() }
 
-    /** Signing out: what runs is stopped, and the notes' files here and everything installed go. */
-    suspend fun forget(context: Context) = withContext(Dispatchers.IO) {
+    /** The note was deleted for good: what runs in it is stopped, and its folder goes. */
+    suspend fun drop(context: Context, noteId: String) = withContext(Dispatchers.IO) {
+        val m = synchronized(this@PhoneMachines) { machines.remove(noteId) }
+        m?.stopAll()
+        repeat(60) { if (m?.busy == true) delay(100) }
+        runCatching { File(notes(context.applicationContext), noteId).deleteRecursivelyNoFollow() }
+    }
+
+    /**
+     * Signing out: what runs is stopped, and what is installed, the sign-ins made in terminals and the commands'
+     * history go. The notes' own folders stay, for when the same person signs in again: what cells and commands
+     * wrote there is nowhere else. [everything]: the account is deleted, and they go too.
+     */
+    suspend fun forget(context: Context, everything: Boolean = false) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val all = synchronized(this@PhoneMachines) { machines.values.toList().also { machines.clear() } }
         all.forEach { it.stopAll() }
         repeat(60) { if (all.any { it.busy }) delay(100) }
-        runCatching { notes(app).deleteRecursivelyNoFollow() }
+        if (everything) runCatching { notes(app).deleteRecursivelyNoFollow() }
+        else for (note in notes(app).listFiles().orEmpty()) keepOnly(note, listOf(NoteBooks.folder(app, note.name), File(note, NoteBooks.RECORD)))
         runCatching { box(app).reset() }
     }
 

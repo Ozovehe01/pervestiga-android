@@ -30,6 +30,8 @@ object DeviceRunner {
         timeoutMs: Long? = deviceTimeoutMs(code),
         /** Python: where its figures, tables and charts go (see PythonRunner). */
         outDir: File? = null,
+        /** The note it is a cell of: it runs in that note's folder (NoteBooks). */
+        noteId: String? = null,
     ): RunHandle {
         val status = onStatus
         val output = onOutput
@@ -38,7 +40,7 @@ object DeviceRunner {
             override fun onOutput(stream: Stream, text: String) = onMain { output(stream, text) }
         }
         return when (language) {
-            "python" -> PythonRunner.run(context, scope, code, events, timeoutMs, outDir)
+            "python" -> PythonRunner.run(context, scope, code, events, timeoutMs, outDir, noteId)
             else -> throw IllegalArgumentException("$language doesn't run on the device")
         }
     }

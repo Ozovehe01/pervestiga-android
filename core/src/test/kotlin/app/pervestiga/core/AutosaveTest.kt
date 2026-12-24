@@ -61,4 +61,16 @@ class AutosaveTest {
         assertEquals(SaveState.Saved, registry.summary.value.state)
         assertEquals(60_000L, retryDelayMs(9))
     }
+
+    @Test fun whatWasChangedElsewhereIsntSavedAgain() = runTest {
+        val saves = mutableListOf<Int>()
+        val s = Autosaver(backgroundScope, 0, delayMs = 100) { saves += it }
+        s.taken(5)
+        s.update(5)
+        advanceTimeBy(500); runCurrent()
+        assertEquals(emptyList<Int>(), saves)
+        s.update(6)
+        advanceTimeBy(500); runCurrent()
+        assertEquals(listOf(6), saves)
+    }
 }

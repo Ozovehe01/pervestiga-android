@@ -32,6 +32,9 @@ object AgentSessions {
         return sessions.getOrPut(noteId) { AgentSession(Backend.scope, noteId, LiveNote(app, noteId), app) { changed(app, it) } }
     }
 
+    /** The note as it is open on a screen now; null when it isn't. */
+    fun screenOf(noteId: String): OpenNote? = sessions[noteId]?.note?.screen
+
     /** The note's screen is gone ([saving] what was typed). A request still going goes on; else the thread is the saved one next time. */
     fun left(noteId: String, screen: OpenNote, saving: Job) {
         val s = sessions[noteId] ?: return

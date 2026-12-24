@@ -206,12 +206,29 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     val linkedFrom = links.value?.let { backlinksTo(note.id, it, notesIndex) }.orEmpty()
     val project = projects.value?.firstOrNull { it.id == projectId }
 
+    val sent = remember(note.id) { arrayOfNulls<NoteText>(1) }
     val saver = remember(note.id) {
         Autosaver(Backend.scope, NoteText(note.title, note.notes), registry, describe = { Accounts.message(it, "save_note") }) { v ->
+            sent[0] = v
             Backend.updateNote(note.id) { title(v.title); notes(v.notes) }
         }
     }
     LaunchedEffect(title, body.text) { saver.update(NoteText(title, body.text)) }
+    // Written from elsewhere (note.md in its folder, another device): taken in when what is here is still
+    // what it replaced; words typed since are never overwritten.
+    val now = rememberLive(note.id) { Backend.note(note.id) }.value
+    val seen = remember(note.id) { arrayOf(NoteText(note.title, note.notes)) }
+    LaunchedEffect(now?.title, now?.notes) {
+        val next = NoteText(now?.title ?: return@LaunchedEffect, now.notes)
+        val was = seen[0]
+        seen[0] = next
+        if (next == was || next == sent[0] || NoteText(title, body.text) != was) return@LaunchedEffect
+        title = next.title
+        if (body.text != next.notes) body.replace(next.notes, next.notes.length)
+        sent[0] = null // that text can come back from elsewhere too
+        saver.taken(next)
+    }
+    LaunchedEffect(note.id) { app.pervestiga.data.NoteBooks.inStep(note.id) }
     // A brand-new note starts with the cursor in the title.
     LaunchedEffect(note.id) { if (note.title.isEmpty() && note.notes.isEmpty()) runCatching { titleFocus.requestFocus() } }
 

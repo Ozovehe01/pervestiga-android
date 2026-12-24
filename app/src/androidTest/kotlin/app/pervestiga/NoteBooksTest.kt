@@ -1,0 +1,86 @@
+package app.pervestiga
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.pervestiga.core.Cell
+import app.pervestiga.core.Note
+import app.pervestiga.core.RunOutcome
+import app.pervestiga.core.cellsOf
+import app.pervestiga.data.NoteBooks
+import app.pervestiga.data.Offline
+import app.pervestiga.run.DeviceRunner
+import app.pervestiga.run.PhoneMachines
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+/** One folder for a note: its cells run in it with the phone's Python, its terminal opens in it, and a file changed there changes the note. */
+@RunWith(AndroidJUnit4::class)
+class NoteBooksTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val id = UUID.randomUUID().toString()
+    private val dir = NoteBooks.folder(context, id)
+    private val t0 = "2026-12-24T10:00:00Z"
+
+    @Before fun aNote() = runBlocking {
+        Offline.update { d ->
+            d.copy(
+                notes = d.notes + (id to Note(id, "u", title = "Warmup", notes = "Does it help?", createdAt = t0, updatedAt = t0)),
+                cells = d.cells + ("$id-a" to Cell("$id-a", "u", id, "train.py", "python", "def loss(): return 0.25", 0, createdAt = t0, updatedAt = t0)),
+            )
+        }
+        NoteBooks.inStep(id)
+    }
+
+    @After fun gone() = runBlocking {
+        Offline.update { d -> d.copy(notes = d.notes - id, cells = d.cells.filterValues { it.noteId != id }) }
+        NoteBooks.forget(id)
+        assertFalse(dir.exists())
+    }
+
+    private fun cell(code: String): String = runBlocking {
+        val out = StringBuilder()
+        val r = withContext(Dispatchers.Main) {
+            DeviceRunner.run(context, this, "python", code, onStatus = {}, onOutput = { _, s -> out.append(s) }, timeoutMs = 90_000, noteId = id).done.await()
+        }
+        assertEquals(r.error?.text ?: "$out", RunOutcome.Ok, r.outcome)
+        out.toString()
+    }
+
+    private fun shell(command: String): String = runBlocking {
+        val m = PhoneMachines.of(context, id)!!
+        var o = m.run(command, 50.0, 300)
+        var text = o.text
+        while (o.done == null) { o = m.poll(o.job, o.at, 50.0); text += o.text }
+        text
+    }
+
+    @Test fun cellsAndTheTerminalShareTheNotesFolder() {
+        assertEquals("def loss(): return 0.25\n", File(dir, "cells/train.py").readText())
+        // A cell uses another cell and writes a file; the terminal reads it, and leaves one for the next cell.
+        assertEquals("0.25\n", cell("import train\nopen('data/loss.txt', 'w').write(str(train.loss()))\nprint(train.loss())"))
+        assertTrue(shell("pwd; cat data/loss.txt; echo from-the-terminal > data/said.txt").contains("/work\n0.25"))
+        assertEquals("from-the-terminal\n\n", cell("print(open('data/said.txt').read())"))
+    }
+
+    @Test fun aFileChangedInTheTerminalChangesTheNote() = runBlocking {
+        shell("echo 'def loss(): return 0.5' > cells/train.py; echo 'print(7)' > cells/eval.py; printf '# Warmup sweep\\n\\nIt helps.\\n' > note.md")
+        withTimeout(15_000) { while (Offline.data.value.cellsOf(id).size < 2) delay(100) }
+        val d = Offline.data.value
+        assertEquals("Warmup sweep" to "It helps.", d.notes.getValue(id).let { it.title to it.notes })
+        assertEquals(listOf("def loss(): return 0.5", "print(7)"), d.cellsOf(id).map { it.content })
+        // The Python that ran before knows the module as it is now.
+        assertEquals("0.5\n", cell("import train; print(train.loss())"))
+    }
+}

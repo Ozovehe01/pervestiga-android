@@ -87,6 +87,22 @@ class PhoneMachineTest {
         assertEquals("/work\n\n", sh("pwd; echo \"\$NAME\"", machine("other")).text) // another note's own
     }
 
+    /** The note and its folder: a command finds the note's files, and what it changes is taken as it goes, not only at its end. */
+    @Test fun theNoteIsInStepAroundAndDuringACommand() {
+        val dir = File(tmp, "notes/book/work/files")
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val p = PhoneMachine(box, File(tmp, "notes/book"), scope, { emptyList() }, note = {
+            val f = File(dir, "cells/train.py")
+            if (!f.exists()) { f.parentFile!!.mkdirs(); f.writeText("print(1)\n") } else seen += f.readText().trim()
+        })
+        assertEquals("print(1)\n", sh("cat cells/train.py", p).text)
+        sh("echo 'print(2)' > cells/train.py; sleep 4; echo 'print(3)' > cells/train.py", p)
+        assertTrue("$seen", "print(2)" in seen)
+        assertEquals("print(3)", seen.last())
+        runBlocking { p.write("cells/train.py", "print(4)\n") }
+        assertEquals("print(4)", seen.last())
+    }
+
     @Test fun whatACommandOpensOpensOnThePhone() {
         val asked = mutableListOf<List<String>>()
         val sd = File(tmp, "sdcard").apply { mkdirs(); File(this, "a.txt").writeText("on the phone\n") }

@@ -10,6 +10,7 @@ done() and error(text).
 """
 import builtins
 import faulthandler
+import importlib
 import io
 import os
 import sys
@@ -23,6 +24,8 @@ import traceback
 # KMeans on armeabi-v7a. Pinning buys nothing on a phone; switch it off before libomp reads its
 # settings (at its first use, after this). A user's own KMP_AFFINITY still wins.
 os.environ.setdefault("KMP_AFFINITY", "disabled")
+
+sys.dont_write_bytecode = True  # no __pycache__ in the user's folders
 
 import pv_capture  # noqa: E402 (after the OpenMP setting above)
 
@@ -105,7 +108,27 @@ def _flush_files(names):
                 pass
 
 
-def run(code, emit, out_dir, work_dir, native_stderr=None):
+def _own_modules(note_dir):
+    """A note's cells can import each other's files (cells/train.py: import train), as they are now:
+    this process outlives a run, so a module from an earlier one, or from another note, is let go.
+    Last on the path, so a cell called random.py never stands in for Python's own."""
+    for name, m in list(sys.modules.items()):
+        at = getattr(m, "__file__", None)
+        if at and _notes and any(os.path.abspath(at).startswith(d + os.sep) for d in _notes):
+            del sys.modules[name]
+    sys.path[:] = [p for p in sys.path if p not in {q for d in _notes for q in (d, os.path.join(d, "cells"))}]
+    _notes.clear()
+    if note_dir:
+        d = os.path.abspath(note_dir)
+        _notes.add(d)
+        sys.path += [d, os.path.join(d, "cells")]
+        importlib.invalidate_caches()
+
+
+_notes = set()
+
+
+def run(code, emit, out_dir, work_dir, native_stderr=None, note_dir=None):
     if native_stderr:
         capture_native_stderr(native_stderr)
     out, err = _Stream(emit, "stdout"), _Stream(emit, "stderr")
@@ -115,7 +138,11 @@ def run(code, emit, out_dir, work_dir, native_stderr=None):
     try:
         # Files the code writes land here (kept between runs, like Pyodide's home folder).
         _matplotlib_home(work_dir)
-        os.chdir(work_dir)
+        # A note's cell runs in the note's folder, the one its terminal opens in.
+        if note_dir:
+            os.makedirs(note_dir, exist_ok=True)
+        _own_modules(note_dir)
+        os.chdir(note_dir or work_dir)
         emit.start()
         pv_capture.run_sync(code, out_dir, "<exec>", globals_)
         _flush_files(globals_)

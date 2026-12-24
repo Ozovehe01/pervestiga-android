@@ -53,8 +53,8 @@ object PhoneStore : AgentFiles {
 
     private class Folder(val name: String, val tree: Uri, val canEdit: Boolean)
 
-    /** What a Python run was given: each file's place in Python's folder, its time and size as given, and what to tell the user. */
-    class Placed(internal val tops: Set<String>, internal val given: Map<String, Pair<Long, Long>>, internal val note: String?)
+    /** What a Python run was given: the folder it runs in, each file's place in Python's folder, its time and size as given, and what to tell the user. */
+    class Placed(internal val work: File, internal val tops: Set<String>, internal val given: Map<String, Pair<Long, Long>>, internal val note: String?)
 
     private const val PREFS = "phone-folders"
     private const val KEY = "folders"
@@ -413,25 +413,30 @@ object PhoneStore : AgentFiles {
     private const val RUN_FILES = 500
     private const val RUN_BYTES = 400L * 1024 * 1024
     private const val PLACED = "placed"
+    private const val PLACED_AT = "placed-at"
 
     /** Removes the copies a run was given (also those of a run the phone cut short). */
     private fun clearPlaced() {
-        val work = DataLibrary.workDir(app)
+        val work = prefs.getString(PLACED_AT, null)?.let(::File) ?: DataLibrary.workDir(app)
         for (top in prefs.getStringSet(PLACED, null).orEmpty()) if (phonePath(top) == top && '/' !in top && top.isNotEmpty()) File(work, top).deleteRecursively()
-        prefs.edit().remove(PLACED).commit()
+        prefs.edit().remove(PLACED).remove(PLACED_AT).commit()
     }
 
-    /** Copies what [code] names from the phone's folders into Python's working folder; null when it names nothing. */
-    suspend fun place(code: String, status: (String) -> Unit): Placed? = withContext(Dispatchers.IO) {
+    /** Copies what [code] names from the phone's folders into [work], where it runs; null when it names nothing. */
+    suspend fun place(code: String, work: File, status: (String) -> Unit): Placed? = withContext(Dispatchers.IO) {
         clearPlaced()
         byRun.clear()
         val folders = folders()
         val paths = phonePathsIn(code, folders)
         if (paths.isEmpty()) return@withContext null
         status("Loading phone files…")
-        val work = DataLibrary.workDir(app).apply { mkdirs() }
+        work.mkdirs()
         val tops = paths.map { it.substringBefore('/') }.toSet()
-        prefs.edit().putStringSet(PLACED, tops).commit()
+        // The copies are removed after the run, so they never go where the note has files of its own.
+        tops.firstOrNull { File(work, it).let { f -> f.isFile || !f.list().isNullOrEmpty() } }?.let {
+            throw FriendlyException("this note already has a folder called $it. Rename one of them.")
+        }
+        prefs.edit().putStringSet(PLACED, tops).putString(PLACED_AT, work.path).commit()
         val given = HashMap<String, Pair<Long, Long>>()
         var bytes = 0L
         var left = 0
@@ -463,12 +468,12 @@ object PhoneStore : AgentFiles {
             if (e.name.startsWith(".")) continue
             if (e.folder) { File(work, e.path).mkdirs(); queue += e.path } else give(e)
         }
-        Placed(tops, given, if (left > 0 || queue.isNotEmpty()) "Not every file was given to this run: a run gets up to $RUN_FILES files, ${RUN_BYTES / 1_048_576} MB in all. Name the files it needs one by one." else null)
+        Placed(work, tops, given, if (left > 0 || queue.isNotEmpty()) "Not every file was given to this run: a run gets up to $RUN_FILES files, ${RUN_BYTES / 1_048_576} MB in all. Name the files it needs one by one." else null)
     }
 
     /** The run was stopped part way: what it was writing may be half there, so nothing is saved and the copies go. */
     suspend fun discard(placed: Placed): List<Pair<String, Boolean>> = withContext(Dispatchers.IO) {
-        val work = DataLibrary.workDir(app)
+        val work = placed.work
         val touched = placed.tops.any { top -> File(work, top).walkTopDown().any { it.isFile && placed.given[it.relativeTo(work).path] != it.lastModified() to it.length() } }
         clearPlaced()
         if (touched) listOf("The run was stopped, so files it was writing weren't saved on the phone." to true) else emptyList()
@@ -478,7 +483,7 @@ object PhoneStore : AgentFiles {
     suspend fun collect(placed: Placed): List<Pair<String, Boolean>> = withContext(Dispatchers.IO) {
         val out = mutableListOf<Pair<String, Boolean>>()
         placed.note?.let { out += it to true }
-        val work = DataLibrary.workDir(app)
+        val work = placed.work
         val folders = folders()
         var saved = 0
         for (top in placed.tops) File(work, top).walkTopDown().filter { it.isFile }.forEach { file ->

@@ -50,16 +50,23 @@ object DataLibrary {
         refresh()
     }
 
-    /** Python's working folder on the phone (PythonService). */
+    /** Python's own folder on the phone (PythonService), where code that isn't a note's runs. */
     fun workDir(context: Context) = File(context.filesDir, "python-home")
 
-    suspend fun place(context: Context, code: String, status: (String) -> Unit) = withContext(Dispatchers.IO) {
+    /** Puts the library's files [code] names in [dir], where it runs. */
+    suspend fun place(context: Context, code: String, dir: File, status: (String) -> Unit) = withContext(Dispatchers.IO) {
+        // Files a cell wrote before each note had a folder are all in Python's own: the ones this names come along.
+        val old = workDir(context)
+        if (dir != old) for (name in datasetsIn(code, old.listFiles { f -> f.isFile && !f.name.startsWith(".") }.orEmpty().map { it.name })) {
+            val dest = File(dir, name)
+            if (!dest.exists()) runCatching { File(old, name).copyTo(dest) }
+        }
         val me = runCatching { Backend.userId() }.getOrNull() ?: return@withContext
         val items = runCatching { bucket.list(me) { limit = 1000 } }.getOrNull() ?: return@withContext
         val sizes = items.associate { it.name to ((it.metadata?.get("size")?.toString()?.toLongOrNull()) ?: -1L) }
         val names = datasetsIn(code, sizes.keys.filter { it.isNotBlank() && !it.startsWith(".") })
         if (names.isEmpty()) return@withContext
-        val dir = workDir(context).apply { mkdirs() }
+        dir.mkdirs()
         for (name in names) {
             val dest = File(dir, File(name).name)
             if (dest.isFile && dest.length() == sizes[name]) continue
