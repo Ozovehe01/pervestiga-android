@@ -112,6 +112,7 @@ class Workspace(
             for (f in folder.listFiles().orEmpty()) {
                 val path = if (at.isEmpty()) f.name else "$at/${f.name}"
                 if (leaves(path)) continue
+                if (f.isDirectory && isJunction(f)) continue
                 val link = Files.isSymbolicLink(f.toPath())
                 if (link) { if (all) out[path] = f } else if (f.isDirectory) walk(f, path) else if (f.isFile) out[path] = f
             }
@@ -123,10 +124,10 @@ class Workspace(
     /** A place in the working copy that is really in it: not through a link a program made to somewhere else. */
     private fun inside(path: String): File {
         val f = File(files, path)
-        val root = files.canonicalPath
+        val root = real(files).path
         var up: File = f.parentFile!!
         while (!up.exists() && up.path.length > files.path.length) up = up.parentFile!!
-        val real = up.canonicalPath
+        val real = real(up).path
         if (path.split('/').any { it == ".." || it.isEmpty() } || (real != root && !real.startsWith(root + File.separator))) throw IOException("$path isn’t inside the workspace")
         return f
     }
@@ -242,8 +243,8 @@ class Workspace(
         return Checkpoint(id, label)
     }
 
-    private fun empty(): Set<String> = files.walkTopDown().onEnter { it == files || (!Files.isSymbolicLink(it.toPath()) && !leaves(it.relativeTo(files).invariantSeparatorsPath)) }
-        .filter { it != files && it.isDirectory && !Files.isSymbolicLink(it.toPath()) && it.list()?.isEmpty() == true }.mapTo(HashSet()) { it.relativeTo(files).invariantSeparatorsPath }
+    private fun empty(): Set<String> = files.walkTopDown().onEnter { it == files || (!Files.isSymbolicLink(it.toPath()) && !isJunction(it) && !leaves(it.relativeTo(files).invariantSeparatorsPath)) }
+        .filter { it != files && it.isDirectory && !Files.isSymbolicLink(it.toPath()) && !isJunction(it) && it.list()?.isEmpty() == true }.mapTo(HashSet()) { it.relativeTo(files).invariantSeparatorsPath }
 
     /** Oldest first. */
     fun checkpoints(): List<Checkpoint> = points.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull(::point).sortedBy { it.id }.map { Checkpoint(it.id, it.label) }
@@ -275,8 +276,8 @@ class Workspace(
             else { File(objects, e.hash).copyTo(to, overwrite = true); to.setExecutable(e.exec, true) }
         }
         // Folders left empty by files made since.
-        files.walkBottomUp().onEnter { it == files || !Files.isSymbolicLink(it.toPath()) && !leaves(it.relativeTo(files).invariantSeparatorsPath) }.forEach { d ->
-            if (d != files && d.isDirectory && !Files.isSymbolicLink(d.toPath()) && d.list()?.isEmpty() == true && d.relativeTo(files).invariantSeparatorsPath !in p.empty && p.files.keys.none { it.startsWith(d.relativeTo(files).invariantSeparatorsPath + "/") }) d.delete()
+        files.walkBottomUp().onEnter { it == files || !Files.isSymbolicLink(it.toPath()) && !isJunction(it) && !leaves(it.relativeTo(files).invariantSeparatorsPath) }.forEach { d ->
+            if (d != files && d.isDirectory && !Files.isSymbolicLink(d.toPath()) && !isJunction(d) && d.list()?.isEmpty() == true && d.relativeTo(files).invariantSeparatorsPath !in p.empty && p.files.keys.none { it.startsWith(d.relativeTo(files).invariantSeparatorsPath + "/") }) d.delete()
         }
         return stay
     }

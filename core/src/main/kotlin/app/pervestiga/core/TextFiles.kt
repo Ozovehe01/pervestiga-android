@@ -2,6 +2,7 @@ package app.pervestiga.core
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 
 // The Assistant's file tools on a machine whose files are at hand (the phone's own, the user's computer): a text
@@ -82,3 +83,19 @@ fun editPart(named: String, asked: String, f: File, find: String, replace: Strin
     fun around(s: String) = s.split("\n").drop((at - 3).coerceAtLeast(0)).take(at + span - (at - 3).coerceAtLeast(0)).joinToString("\n").take(SHOWN)
     return MachineEdited(named, n, at + 1, around(body), around(new))
 }
+
+/** Where [f] really is, every link on the way followed, also one to a place that isn't there. (On Windows a file's canonical path leaves links as they are.) */
+fun real(f: File, links: Int = 40): File {
+    val whole = f.absoluteFile.toPath().normalize()
+    val there = generateSequence(whole) { it.parent }.firstOrNull { Files.exists(it, LinkOption.NOFOLLOW_LINKS) } ?: return whole.toFile()
+    val real = runCatching { there.toRealPath().toFile() }.getOrElse {
+        if (links > 0 && Files.isSymbolicLink(there)) real(there.resolveSibling(Files.readSymbolicLink(there)).toFile(), links - 1) else there.toFile()
+    }
+    return if (there == whole) real else File(real, there.relativize(whole).toString())
+}
+
+/** A folder that leads somewhere else without being a link as such (a Windows junction). A folder kept online looks alike, and is where it says. */
+fun isJunction(f: File): Boolean = runCatching {
+    Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).let { it.isOther && it.isDirectory } &&
+        f.toPath().toRealPath() != f.absoluteFile.parentFile.toPath().toRealPath().resolve(f.name)
+}.getOrDefault(false)
