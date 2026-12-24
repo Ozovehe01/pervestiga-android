@@ -76,7 +76,23 @@ name=${0##*/}
 lists=${PV_LISTS:-/var/lib/apt/lists}
 some() { compgen -G "$lists/*Packages*" >/dev/null; }
 listed() { some && [ -n "$(find "$lists" -maxdepth 1 -name .pv-all -mtime -7 2>/dev/null)" ]; }
-lists() { "$(real apt-get)" update -qq -o Acquire::Retries=3 -o APT::Update::Error-Mode=any && touch "$lists/.pv-all"; }
+# Debian's copies on two networks: what the first can't give (it is down, or half renewed), the second is asked for,
+# and one that doesn't answer isn't waited for at every file. Only where the machine still has the sources it came with.
+fetch=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15)
+servers() {
+  local at=${PV_APT:-/etc/apt} first=deb.debian.org second=cdn-aws.deb.debian.org d
+  local from=$at/sources.list.d/debian.sources ask=/usr/lib/apt/apt-helper to
+  grep -q "^URIs: \(http://$first\|mirror+file:$at/mirrors\)/debian" "$from" 2>/dev/null || return 0
+  to=$(mktemp)
+  [ ! -x "$ask" ] || "$ask" -o Acquire::Retries=0 -o Acquire::http::Timeout=5 download-file "http://$first/debian/README" "$to" >/dev/null 2>&1 || { first=$second second=deb.debian.org; }
+  rm -f "$to"
+  mkdir -p "$at/mirrors"
+  for d in debian debian-security; do
+    printf 'http://%s/%s\tpriority:%s\n' "$first" "$d" 1 "$second" "$d" 2 >"$at/mirrors/$d.list" &&
+      sed -i "s#^URIs: http://deb.debian.org/$d\$#URIs: mirror+file:$at/mirrors/$d.list#" "$from"
+  done
+}
+lists() { servers; "$(real apt-get)" update -qq "${fetch[@]}" -o APT::Update::Error-Mode=any && touch "$lists/.pv-all"; }
 # A page a program wants opened: the terminal is told, and opens it where the person is.
 case "$name" in
   open|xdg-open|*-browser)
@@ -104,19 +120,19 @@ esac
 
 how=$(of "$name") || { echo "bash: $name: command not found" >&2; exit 127; }
 log=$(mktemp)
-fail() { grep -v '^$' "$log" | tail -n 8 >&2; echo "$name could not be installed: see above." >&2; rm -f "$log"; exit 127; }
+fail() { grep -v '^$' "$log" | tail -n 12 >&2; echo "$name could not be installed: see above." >&2; rm -f "$log" "$log.lists"; exit 127; }
 apt() {
   # A list that can't be had just now doesn't matter to a program that is in another. When it does, it is asked for
   # once more. Without any (no internet), apt only warns.
   local again
   for again in 1 ""; do
-    listed || lists >"$log" 2>&1
-    some || return 1
-    PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 "$@" </dev/null >"$log" 2>&1 && return
+    listed || lists >"$log.lists" 2>&1
+    some || { cp "$log.lists" "$log"; return 1; }
+    PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${fetch[@]}" -o Dpkg::Use-Pty=0 "$@" </dev/null >"$log" 2>&1 && return
     listed && return 1
     [ -z "$again" ] || sleep "${PV_WAIT:-15}"
   done
-  echo "Some of Debian's lists couldn't be had just now, which is most likely why. Try again in a few minutes." >>"$log"
+  { echo "Some of Debian's lists couldn't be had just now, which is most likely why:"; grep -m 3 '^[EW]: ' "$log.lists"; echo "Try again in a few minutes."; } >>"$log"
   return 1
 }
 # Two at once wait for each other.
@@ -128,7 +144,7 @@ if [ -z "$(real "$name")" ]; then
     *) apt $how || fail ;;
   esac
 fi
-rm -f "$log"
+rm -f "$log" "$log.lists"
 exec 9>&-
 hash -r
 to=$(real "$name")
