@@ -21,8 +21,7 @@ import kotlin.math.roundToInt
 class Moment(val front: Float, val flash: Float, val rest: Float)
 
 /**
- * The storm on OpenGL ES 3, as the web's lib/ui/storm/engine.ts, with the very same shaders (core's
- * resources/storm, written by scripts/web-fixtures.mjs). It draws only when asked, so a screen at rest
+ * The storm on OpenGL ES 3 (its shaders are core's resources/storm). It draws only when asked, so a screen at rest
  * costs nothing. Everything here happens on one thread. `open` gives null where the graphics chip can't
  * hold light brighter than white.
  */

@@ -9,9 +9,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// Lightning, as numbers (the web's src/lib/ui/trace.ts and components/ui/conductor.tsx): the way a
+// Lightning, as numbers: the way a
 // discharge takes between two points, the figure it leaves when it spreads, and the conductor, one line
-// that runs through what happened. Pure and seeded: the same seed gives the same shape on both.
+// that runs through what happened. Pure and seeded: the same seed gives the same shape every time.
 
 /** Numbers that look random and are the same for the same seed (mulberry32). */
 fun seeded(seed: Int): () -> Double {
@@ -184,7 +184,7 @@ fun stud(s: Double): List<Pt> { val c = abs(s) * 0.42; return listOf(Pt(-c, -s),
 /** Something the lightning leaves clear, in dp. */
 class Clear(val left: Double, val top: Double, val right: Double, val bottom: Double)
 
-/** How a strike on a whole screen is spread (the web's groundOf): most of the charge near where it comes down, less further off, none under the words. */
+/** How a strike on a whole screen is spread: most of the charge near where it comes down, less further off, none under the words. */
 fun groundOf(width: Double, height: Double, root: Pt, boxes: List<Clear>, spread: Double): (Double, Double) -> Double = fun(x: Double, y: Double): Double {
     var clear = Double.POSITIVE_INFINITY
     for (b in boxes) {
@@ -207,7 +207,7 @@ fun clearing(width: Double, want: Double, boxes: List<Clear>): Double {
     return want
 }
 
-/** The figure a strike leaves on a screen of this size (the web's Strike). `at` is where along the top, 0 to 1. */
+/** The figure a strike leaves on a screen of this size. `at` is where along the top, 0 to 1. */
 fun strikeOn(width: Double, height: Double, at: Double, boxes: List<Clear>, spread: Double, seed: Int): Trace {
     val root = Pt(clearing(width, width * at, boxes), 1.0)
     val far = max(width, height) * spread
