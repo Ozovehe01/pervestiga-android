@@ -105,6 +105,8 @@ interface Machine {
     suspend fun undo(mark: String, only: List<String>)
     /** The path in the note's folder, as its changes are listed, of a file named as this machine names it; null: it is outside, and [undo] doesn't reach it. */
     fun inside(path: String): String? = IN_WORK.find(path)?.groupValues?.get(1)
+    /** Its terminals answer by themselves what a program asks of one (where the cursor is, what it can do). */
+    val answers: Boolean get() = false
     /** A cell has run: what it wrote is read again before the next command. */
     fun cellRan() {}
 }

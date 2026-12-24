@@ -180,6 +180,7 @@ private suspend fun watch(m: Machine, first: ShellOutput, command: String, scree
         if (columns != null && lines != null) screen.resize(columns, lines)
         screen.feed(last.text)
         onLive?.invoke(LiveCommand(command, screen.text().takeLast(LIVE_CHARS)))
+        if (m.answers) screen.replies = ""
         if (screen.replies.isEmpty() || last.done != null) return
         try { m.type(first.job, screen.replies) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
         screen.replies = ""

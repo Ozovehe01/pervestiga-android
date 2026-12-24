@@ -1136,7 +1136,12 @@ suspend fun makeCall(call: AgentCall, note: AgentNote, undo: AgentUndo, reach: R
         }
         call.tool == "write_note" || call.tool == "replace_note" -> noteCall(call, note, undo)
         call.tool == "find_notes" || call.tool == "read_note" || call.tool == "ask_note" || call.tool == "propose_change" -> notesCall(call, reach)
-        call.tool == "list_data" || call.tool == "save_data" || call.tool == "delete_data" || call.tool == "find_datasets" -> dataCall(call, note.data)
+        call.tool == "list_data" || call.tool == "save_data" || call.tool == "delete_data" || call.tool == "find_datasets" -> {
+            // Into the note's own folder: what it brings goes again with Undo.
+            var r: Pair<String, AgentAction>? = null
+            if (call.tool == "save_data" && note.data?.folder != null) runOnComputer(note.machines, undo) { r = dataCall(call, note.data) }
+            r ?: dataCall(call, note.data)
+        }
         call.tool == "find_papers" -> papersCall(call.query.orEmpty().trim(), call.since, note)
         call.tool in PHONE_TOOLS -> phoneCall(call, note.files, undo)
         call.tool in MODEL_TOOLS -> modelCall(call, note.models, gpuOk)

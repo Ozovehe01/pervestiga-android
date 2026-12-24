@@ -11,6 +11,9 @@ import app.pervestiga.core.MachineFileChange
 import app.pervestiga.core.MachineLimits
 import app.pervestiga.core.MachineText
 import app.pervestiga.core.MachineWrote
+import app.pervestiga.core.editPart
+import app.pervestiga.core.readPage
+import app.pervestiga.core.writeWhole
 import app.pervestiga.core.PhoneChange
 import app.pervestiga.core.PhoneShell
 import app.pervestiga.core.ShellOutput
@@ -495,50 +498,11 @@ class PhoneMachine(
         return whole(path).takeIf { it.startsWith("${LinuxBox.WORK}/") }?.let { of(it.removePrefix("${LinuxBox.WORK}/")) }
     }
 
-    private fun load(path: String, f: File): String {
-        if (f.isDirectory) throw FriendlyException("$path is a folder: list it with ls.")
-        if (!f.isFile) {
-            val near = f.parentFile?.list().orEmpty().firstOrNull { it.equals(f.name, true) || it.substringBeforeLast('.') == f.name.substringBeforeLast('.') }
-            throw FriendlyException("There is no $path." + if (near != null) " Did you mean $near?" else "")
-        }
-        if (f.length() > MAX_FILE) throw FriendlyException("$path is too large to read whole (${f.length() / 1_048_576} MB): use head, sed -n or grep.")
-        val raw = f.readBytes()
-        if (raw.take(8_000).any { it == 0.toByte() }) throw FriendlyException("$path isn’t text.")
-        val text = String(raw)
-        if (!text.toByteArray().contentEquals(raw)) throw FriendlyException("$path isn’t UTF-8 text: use sed or iconv in the shell.")
-        return text
-    }
-
     override suspend fun read(path: String, line: Int?): MachineText = withContext(Dispatchers.IO) {
         settle()
         val p = whole(path)
         openFor(p)
-        val t = load(path, place(p, homes()))
-        val lines = t.split("\n").let { if (it.last().isEmpty()) it.dropLast(1) else it }
-        val first = (line ?: 1).coerceAtLeast(1)
-        if (first > lines.size) return@withContext MachineText(if (lines.isEmpty()) "The file is empty." else "The file has ${lines.size} lines.", lines.size, p)
-        val out = mutableListOf<String>()
-        var room = PAGE
-        var n = first
-        while (n <= lines.size) {
-            val s = lines[n - 1]
-            val row = "$n\t${s.take(1_500)}${if (s.length > 1_500) "…" else ""}"
-            room -= row.length + 1
-            if (room < 0 && out.isNotEmpty()) break
-            out += row
-            n++
-        }
-        if (n <= lines.size) out += "… ${lines.size - n + 1} more lines: read again from line $n."
-        MachineText(out.joinToString("\n"), lines.size, p)
-    }
-
-    private fun save(f: File, text: String) {
-        f.parentFile?.mkdirs()
-        val exec = f.isFile && f.canExecute()
-        val part = File(f.path + ".pv-part")
-        part.writeText(text)
-        if (exec) part.setExecutable(true)
-        Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        readPage(p, path, place(p, homes()), line)
     }
 
     override suspend fun write(path: String, text: String): MachineWrote = withContext(Dispatchers.IO) {
@@ -547,34 +511,13 @@ class PhoneMachine(
         val p = whole(path)
         openFor(p)
         val f = place(p, homes())
-        if (f.isDirectory) throw FriendlyException("$path is a folder.")
-        val made = !f.exists()
-        val before = if (made) "" else try { load(path, f) } catch (_: FriendlyException) { "" }
-        save(f, text)
-        inStep()
-        MachineWrote(p, made, before.take(SHOWN), text.take(SHOWN), text.count { it == '\n' } + if (text.isNotEmpty() && !text.endsWith("\n")) 1 else 0)
+        writeWhole(p, path, f, text).also { inStep() }
     }
 
     override suspend fun edit(path: String, find: String, replace: String, all: Boolean): MachineEdited = withContext(Dispatchers.IO) {
         settle()
         val p = whole(path)
-        val f = place(p, homes())
-        val t = load(path, f)
-        val crlf = "\r\n" in t && "\r\n" !in find
-        val body = if (crlf) t.replace("\r\n", "\n") else t
-        val n = if (find.isEmpty()) 0 else body.split(find).size - 1
-        if (n == 0) {
-            val close = if (find.isBlank()) -1 else body.split("\n").indexOfFirst { it.trim() == find.trim().substringBefore('\n').trim() }
-            throw FriendlyException("That text isn’t in $path, so nothing changed." + if (close >= 0) " Line ${close + 1} is close: check the spaces, and read the file again." else " Read the file again and copy the text exactly.")
-        }
-        if (n > 1 && !all) throw FriendlyException("That text is in $path $n times, so nothing changed. Give more of the lines around it, or set all to change every one.")
-        val new = body.replace(find, replace)
-        save(f, if (crlf) new.replace("\n", "\r\n") else new)
-        inStep()
-        val at = body.substring(0, body.indexOf(find)).count { it == '\n' }
-        val span = maxOf(find.count { it == '\n' }, replace.count { it == '\n' }) + 4
-        fun around(s: String) = s.split("\n").drop((at - 3).coerceAtLeast(0)).take(at + span - (at - 3).coerceAtLeast(0)).joinToString("\n").take(SHOWN)
-        MachineEdited(p, n, at + 1, around(body), around(new))
+        editPart(p, path, place(p, homes()), find, replace, all).also { inStep() }
     }
 
     // ------------------------------------------------------------------ keeping and undoing the note's own files
@@ -590,9 +533,6 @@ class PhoneMachine(
         private const val CHUNK = 60_000L
         private const val NOTE_EVERY_MS = 1_500L
         private const val MAX_OUT = 50L * 1024 * 1024
-        private const val MAX_FILE = 8L * 1024 * 1024
-        private const val PAGE = 9_000
-        private const val SHOWN = 12_000
         private const val SHOWN_JOBS = 40
         private const val KEPT_JOBS = 100
         private const val TAIL = 12_000L

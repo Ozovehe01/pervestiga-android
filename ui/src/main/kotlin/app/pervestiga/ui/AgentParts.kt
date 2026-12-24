@@ -150,7 +150,7 @@ fun Finished(
                 BjIcon(Icons.Chevron, tint = t.muted, size = 14.dp, modifier = Modifier.rotate(if (open) 90f else 0f))
                 Text(workedLine(secs, actions), style = Type.sm, color = t.muted)
             }
-            if (open) Told(320.dp) {
+            if (open) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 plan?.let { PlanList(it, working = false) }
                 ToldInOrder(narration, actions)
             }
@@ -179,14 +179,6 @@ private fun ToldInOrder(narration: List<String>, actions: List<app.pervestiga.co
             is app.pervestiga.core.ToldPart.Words -> NarrationWithReferee(p.text)
             is app.pervestiga.core.ToldPart.Did -> Activity(p.actions)
         }
-    }
-}
-
-/** What it said and did, in a box of its own that scrolls (the web's Told). */
-@Composable
-private fun Told(most: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }
 
@@ -260,7 +252,8 @@ private fun ActivityRow(a: app.pervestiga.core.AgentAction) {
                 }
                 "text" -> NoteMarkdown(d.text, emptyList()) {}
                 "code" -> StaticCode(d.text, "python", "Code", showLineNumbers = false)
-                else -> Text(d.text, style = Type.code, color = t.fg)
+                // The marks around what was printed are for the model.
+                else -> Text(d.text.lines().filter { it != "```" }.joinToString("\n"), style = Type.code, color = t.fg)
             }
         }
     }
