@@ -442,6 +442,10 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     }
                 }
 
+                // What its folder has to say: a file changed on both sides, or too long to show.
+                val said by app.pervestiga.data.NoteBooks.said.collectAsState()
+                said[note.id]?.let { Notice(it.joinToString("\n"), Modifier.padding(top = 24.dp), onDismiss = { app.pervestiga.data.NoteBooks.dismiss(note.id) }, error = false) }
+
                 // Code
                 Column(Modifier.padding(top = 40.dp).semantics { contentDescription = "Code" }) {
                     val shown = cells.value.orEmpty()

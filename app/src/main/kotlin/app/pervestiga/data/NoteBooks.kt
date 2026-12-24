@@ -17,7 +17,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +40,11 @@ object NoteBooks {
     /** How both sides looked when they last agreed, so a look that would find nothing costs almost nothing. */
     private class Seen(val note: Note, val cells: List<Cell>, val files: Map<String, Pair<Long, Long>>)
     private val seen = ConcurrentHashMap<String, Seen>()
+
+    /** What each note's screen has to say of its folder, until it is dismissed ([dismiss]): a version put in kept/, a file too long to show. */
+    val said = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val told = ConcurrentHashMap<String, MutableSet<String>>()
+    fun dismiss(noteId: String) = said.update { it - noteId }
 
     /** The note's folder: the machine's /work. */
     fun folder(context: Context, noteId: String) = File(context.filesDir, "machines/$noteId/work/files")
@@ -113,6 +120,8 @@ object NoteBooks {
         val step = NoteBook(dir, record(noteId)).look(note, cells, java.time.Instant.now().toString(), { UUID.randomUUID().toString() })
         for (op in step.changes) Offline.change(op, notify = false)
         step.finish()
+        val new = step.said.filter { told.getOrPut(noteId) { ConcurrentHashMap.newKeySet() }.add(it) }
+        if (new.isNotEmpty()) said.update { it + (noteId to it[noteId].orEmpty() + new) }
         if (step.changes.isNotEmpty()) Backend.changed()
         if (step.quiet && !step.again) seen[noteId] = Seen(note, cells, now) else seen.remove(noteId)
         return step.again
@@ -122,6 +131,8 @@ object NoteBooks {
     suspend fun forget(noteId: String) {
         seen.remove(noteId)
         locks.remove(noteId)
+        told.remove(noteId)
+        dismiss(noteId)
         PhoneMachines.drop(app, noteId)
     }
 

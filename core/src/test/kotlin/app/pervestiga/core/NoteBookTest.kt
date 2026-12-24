@@ -72,8 +72,27 @@ class NoteBookTest {
         val s = step()
         assertEquals("print('app')", cellNow("a")!!.content)
         assertEquals("print('app')\n", file("cells/train.py").readText())
-        assertEquals("print('file')\n", file(s.kept.single()).readText())
+        assertEquals("print('file')\n", file(s.kept.values.single()).readText())
+        assertEquals(listOf("cells/train.py was changed here and in its file. The app’s version stays, and the file’s is in ${s.kept.values.single()}."), s.said)
         settled()
+    }
+
+    @Test fun aFileTooLongIsSaid() {
+        step()
+        val long = "#".repeat(1_100_000)
+        file("cells/train.py").writeText(long)
+        file("cells/big.py").writeText(long)
+        val s = step()
+        assertEquals("print(1)", cellNow("a")!!.content)
+        assertEquals(long, file(s.kept.values.single()).readText())
+        assertEquals(
+            listOf(
+                "cells/train.py is too long to show here, so the app’s version stays. What was written in the file is in ${s.kept.values.single()}.",
+                "cells/big.py is too long to be a cell. It stays in the folder as a file.",
+            ),
+            s.said,
+        )
+        assertEquals(long, file("cells/big.py").readText())
     }
 
     @Test fun aNewFileIsANewCellAndKeepsItsName() {
@@ -167,7 +186,7 @@ class NoteBookTest {
         app = app.copy(cells = emptyMap())
         val s = step()
         assertFalse(file("cells/train.py").exists() || file("cells/cell-2.r").exists())
-        assertEquals("x <- 3\n", file(s.kept.single()).readText())
+        assertEquals("x <- 3\n", file(s.kept.values.single()).readText())
         assertTrue(app.cells.isEmpty())
         settled()
     }

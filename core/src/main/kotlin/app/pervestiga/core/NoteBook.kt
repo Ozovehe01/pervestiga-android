@@ -70,8 +70,8 @@ class NoteBook(val dir: File, private val record: File) {
      */
     class Step internal constructor(
         val changes: List<Op>,
-        /** Files whose text was put in kept/, because the app had changed the same thing. */
-        val kept: List<String>,
+        /** Files whose text was put in kept/, because the app had changed the same thing: each with where it is now. */
+        val kept: Map<String, String>,
         /** Files too large to be a cell or a note. */
         val tooBig: List<String>,
         /** A file was still being written: look again in a moment. */
@@ -79,6 +79,13 @@ class NoteBook(val dir: File, private val record: File) {
         /** Null when no file has to change. */
         private val files: (() -> Unit)?,
     ) {
+        /** What the user is told of it: what of theirs isn't where they left it, and what the app doesn't show. */
+        val said: List<String>
+            get() = kept.map { (path, to) ->
+                if (path in tooBig) "$path is too long to show here, so the app’s version stays. What was written in the file is in $to."
+                else "$path was changed here and in its file. The app’s version stays, and the file’s is in $to."
+            } + (tooBig - kept.keys).map { "$it is too long to be a cell. It stays in the folder as a file." }
+
         /** Nothing to do on either side. */
         val quiet get() = changes.isEmpty() && files == null
 
@@ -190,7 +197,7 @@ class NoteBook(val dir: File, private val record: File) {
     fun look(note: Note, cells: List<Cell>, now: String, newId: () -> String, clock: Long = System.currentTimeMillis()): Step {
         val was = record(note.id)
         val ops = mutableListOf<Op>()
-        val kept = mutableListOf<String>()
+        val kept = LinkedHashMap<String, String>()
         val tooBig = mutableListOf<String>()
         val copies = LinkedHashMap<String, String>()
         val writes = mutableListOf<Write>()
@@ -204,7 +211,7 @@ class NoteBook(val dir: File, private val record: File) {
             var n = 2
             while (to in copies || File(dir, to).exists()) to = "$KEPT_DIR/$at (${n++}) $name"
             copies[to] = text
-            kept += to
+            kept[path] = to
         }
         fun writing(path: String) = clock - File(dir, path).lastModified() in 0 until SETTLED_MS
 
