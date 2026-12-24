@@ -34,5 +34,7 @@ class NoteFolderTest {
         assertEquals("Project", safeName("  ...  ", "Project"))
         assertEquals("x-y", safeName("x\\y", "n"))
         assertEquals(80, safeName("z".repeat(200), "n").length)
+        assertEquals("z".repeat(78), safeName("z".repeat(78) + " . and more", "n")) // Windows drops what ends in a space or a dot
+        assertEquals(listOf("AUX_", "con_.py", "com1_", "console", "auxiliary.md"), listOf("AUX", "con.py", "com1", "console", "auxiliary.md").map { safeName(it, "n") })
     }
 }

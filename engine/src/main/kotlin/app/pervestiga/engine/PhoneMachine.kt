@@ -361,7 +361,7 @@ class PhoneMachine(
                 val r = box.run(
                     // An environment made in the note's folder is the note's.
                     "p=.venv/bin/python3; [ -x \$p ] || p=python3; exec \$p ${LinuxBox.CELL} ${LinuxBox.CELL_JOB} ${LinuxBox.CELL_OUT}",
-                    work.files, LinuxBox.WORK, timeoutMs, env - "CI", folders = folders + mapOf(LinuxBox.CELL_JOB to job, LinuxBox.CELL_OUT to out), onError = onError, onOutput = onOutput,
+                    work.files, LinuxBox.WORK, timeoutMs, env - "CI" + CELL_ENV, folders = folders + mapOf(LinuxBox.CELL_JOB to job, LinuxBox.CELL_OUT to out), onError = onError, onOutput = onOutput,
                 )
                 savedFrom(out, here)
                 val said = runCatching { File(job, "end").readText() }.getOrNull()
@@ -609,6 +609,8 @@ private val PHONE_PATH = Regex("(?<![\\w./-])/(?:sdcard|storage|mnt/phone)(?![\\
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }
 private val ENV = mapOf("PV_WORKDIR" to LinuxBox.WORK, "PYTHONUNBUFFERED" to "1", "PYTHONDONTWRITEBYTECODE" to "1", "CI" to "1")
+/** For cells: Android keeps an app from choosing its processors (pv_runner.py), and matplotlib's list of fonts is made once, not in every note. */
+private val CELL_ENV = mapOf("KMP_AFFINITY" to "disabled", "MPLCONFIGDIR" to "/var/cache/matplotlib")
 
         private fun put(f: File, text: String) {
             f.parentFile?.mkdirs()

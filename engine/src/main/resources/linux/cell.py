@@ -17,6 +17,8 @@ import subprocess
 import sys
 import traceback
 
+INSTALL = [sys.executable, "-m", "pip", "install", "-q", "--no-cache-dir"]
+
 
 def found(name):
     """Whether `import name` finds something with code in it: a folder of data of the same name isn't a library."""
@@ -36,7 +38,7 @@ def get(lines):
         return None
     sys.stderr.write(f"Installing {', '.join(missing)} (first use only)…\n")
     sys.stderr.flush()
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-cache-dir", *missing], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False)
+    r = subprocess.run([*INSTALL, *missing], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False)
     importlib.invalidate_caches()
     return None if r.returncode == 0 else "\n".join(r.stdout.strip().split("\n")[-6:]) + f"\n{', '.join(missing)} couldn't be installed: see above."
 
@@ -65,8 +67,6 @@ def main(job, out):
     if failed:
         return end(failed)
     sys.stderr.write("".join(line + "\n" for line in lines("say")))
-    os.environ.setdefault("KMP_AFFINITY", "disabled")  # Android keeps an app from choosing its processors (pv_runner.py)
-    os.environ.setdefault("MPLCONFIGDIR", "/var/cache/matplotlib")  # its list of fonts is made once, not in every note
     # Kept compiled, for the next cell; nothing is left beside the note's own files.
     sys.dont_write_bytecode = False
     sys.path.insert(0, here)

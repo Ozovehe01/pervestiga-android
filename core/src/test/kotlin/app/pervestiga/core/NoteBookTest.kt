@@ -57,6 +57,37 @@ class NoteBookTest {
         settled()
     }
 
+    @Test fun aFolderSomeoneWroteIsTakenAsItIs() {
+        dir.mkdirs()
+        val theirs = "# Week one\nReadings.\n\n\n"
+        file("note.md").writeText(theirs)
+        app = LocalData(notes = mapOf("n" to NoteBook.from(dir, Note("n", "u", title = "Week 1", createdAt = t0, updatedAt = t0))))
+        assertEquals("Week one" to "Readings.\n\n", app.notes["n"]!!.let { it.title to it.notes })
+        assertTrue(step().changes.isEmpty())
+        assertEquals(theirs, file("note.md").readText())
+        assertFalse(file("kept").exists())
+        settled()
+    }
+
+    @Test fun linesEndedTheWindowsWayAreTheSameLines() {
+        step()
+        // As git leaves them there: nothing was changed, so nothing is.
+        file("cells/train.py").writeText("print(1)\r\n")
+        file("note.md").writeText("# Warmup\r\n\r\nDoes it help?\r\n")
+        settled()
+        // Changed in an editor that ends them so: the cell has the text without them.
+        file("cells/train.py").writeText("print(1)\r\nprint(2)\r\n")
+        step()
+        assertEquals("print(1)\nprint(2)", cellNow("a")!!.content)
+        settled()
+        // Pasted into the app: they aren't put in the file.
+        edit("a", "print(3)\r\nprint(4)")
+        step()
+        assertEquals("print(3)\nprint(4)\n", file("cells/train.py").readText())
+        settled()
+        assertEquals(NoteBook.textOf(app.notes.getValue("n")), NoteBook.textIn(dir))
+    }
+
     @Test fun whatTheAppChangesReachesTheFile() {
         step()
         edit("a", "print(9)")

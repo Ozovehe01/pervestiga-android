@@ -162,7 +162,8 @@ class NoteBook(val dir: File, private val record: File) {
         c.made?.let { m -> m.files.any { (name, h) -> path == "$RESULTS_DIR/${m.folder}/$name" && bytesOf(path) == h } } == true
     }
 
-    private fun read(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.readText()
+    /** Lines end one way here: a program on Windows (git, an editor) that ends them its own way has changed nothing. */
+    private fun read(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.let { lines(it.readText()) }
     private fun hashOf(path: String): String? = read(path)?.let(::hash)
 
     private fun bytesOf(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.let { f ->
@@ -222,7 +223,7 @@ class NoteBook(val dir: File, private val record: File) {
             val appHash = hash(app)
             val moved = before != null && before.path != path
             if (before != null && !moved && disk != null && seen == before.file && appHash == before.app) return before
-            val text = asFile(app)
+            val text = lines(asFile(app))
             val fileChanged = disk != null && seen != before?.file && disk != text
             if (fileChanged && before != null && !moved && writing(path)) { again = true; return before }
             if (fileChanged) {
@@ -233,8 +234,9 @@ class NoteBook(val dir: File, private val record: File) {
             return Agreed(path, hash(text), appHash)
         }
 
-        // The note's text.
-        val text = settle(NOTE_FILE, was.text, noteText(note.title, note.notes), { it }) { disk ->
+        // The note's text. Where nothing is known of the file yet but it says what the app has, in whatever way, it is left as written.
+        val had = was.text ?: read(NOTE_FILE)?.takeIf { readNote(it, note.title) == note.title to note.notes }?.let { Agreed(NOTE_FILE, hash(it), hash(noteText(note.title, note.notes))) }
+        val text = settle(NOTE_FILE, had, noteText(note.title, note.notes), { it }) { disk ->
             val (title, body) = readNote(disk, note.title)
             if (title.length > MAX_TITLE || body.length > MAX_BODY) { tooBig += NOTE_FILE; return@settle null }
             val f = buildMap {
@@ -380,7 +382,7 @@ class NoteBook(val dir: File, private val record: File) {
         val r = c.lastRun
         val same = before?.takeIf { it.path == path }
         if (r == null) { if (same != null) hashOf(path)?.let { writes += Write(path, null, it) }; return null }
-        val text = printed(r)
+        val text = lines(printed(r))
         val h = hash(text)
         if (same != null && same.app == h && File(dir, path).exists()) return same
         hashOf(path).let { seen -> if (seen != h) writes += Write(path, text, seen) }
@@ -435,6 +437,17 @@ class NoteBook(val dir: File, private val record: File) {
             while (!taken.add(name.lowercase())) name = "$CELLS_DIR/$stem-${n++}.$own"
             return name
         }
+
+        private fun lines(s: String) = s.replace("\r\n", "\n")
+
+        /** What note.md says for [note]: how a folder with a new name is known to be the same note. */
+        fun textOf(note: Note): String = lines(noteText(note.title, note.notes))
+
+        /** [note] with the title and text that the file in [folder] has: for a folder the app doesn't know yet. */
+        fun from(folder: File, note: Note): Note = textIn(folder)?.let { readNote(it, note.title) }?.let { (title, body) -> note.copy(title = title, notes = body) } ?: note
+
+        /** What note.md in [folder] says; null when there is none. */
+        fun textIn(folder: File): String? = File(folder, NOTE_FILE).takeIf { it.isFile }?.let { lines(it.readText()) }
 
         private fun noteText(title: String, body: String) = "# ${title.ifBlank { UNTITLED }}\n" + if (body.isEmpty()) "" else "\n${ended(body)}"
         private const val UNTITLED = "Untitled"
