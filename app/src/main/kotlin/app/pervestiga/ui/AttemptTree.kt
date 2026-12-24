@@ -24,14 +24,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import app.pervestiga.core.KnotState
 import app.pervestiga.core.NoteIndexItem
+import app.pervestiga.core.TreeLines
+import app.pervestiga.core.treeLines
 import app.pervestiga.core.changeOf
 import app.pervestiga.core.codeChange
 import app.pervestiga.core.displayTitle
@@ -79,16 +85,17 @@ fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, onOpen: (String) -> 
                 )
             }
         }
-        if (tree.size > 1) Conductor(Modifier.padding(top = 12.dp)) {
-            Column {
-                tree.forEach { (n, depth) ->
+        if (tree.size > 1) {
+            val lines = remember(tree) { treeLines(tree) }
+            Column(Modifier.padding(top = 12.dp)) {
+                tree.forEachIndexed { i, (n, depth) ->
                     val from = n.derivedFrom
                     val said = f?.let { changeOf(it.bodies[n.id].orEmpty()) }.orEmpty()
                     val code = if (f != null && from != null && from in f.bodies) codeChange(f.cells[from].orEmpty(), f.cells[n.id].orEmpty()) else ""
                     val score = if (f != null && metric != null) scoreOf(n.id, f.runs, metric) else null
                     val before = if (f != null && metric != null && from != null) scoreOf(from, f.runs, metric) else null
                     AttemptRow(
-                        n, from, depth, here = n.id == noteId,
+                        n, lines[i], depth, here = n.id == noteId,
                         said = if (depth == 0 && said.isEmpty()) (if (f != null) "The first version" else "") else listOf(said, code).filter { it.isNotEmpty() }.joinToString(" · "),
                         score = score, by = if (score != null && before != null) score - before else null, up = metric?.let { higherIsBetter(it) },
                     ) { onOpen(n.id) }
@@ -100,23 +107,19 @@ fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, onOpen: (String) -> 
     if (asking) NewAttemptDialog(onStart) { asking = false }
 }
 
-/** One attempt: what was changed, and what it scored against the one it came from. Its branch says how it went. */
+/** One attempt: what was changed, and what it scored against the one it came from. Its dot says how it went. */
 @Composable
-internal fun AttemptRow(n: NoteIndexItem, from: String?, depth: Int, here: Boolean, said: String, score: Double?, /** Against the one it came from. */ by: Double?, /** Whether more is better, when that is known. */ up: Boolean?, onOpen: () -> Unit) {
+internal fun AttemptRow(n: NoteIndexItem, lines: TreeLines, depth: Int, here: Boolean, said: String, score: Double?, /** Against the one it came from. */ by: Double?, /** Whether more is better, when that is known. */ up: Boolean?, onOpen: () -> Unit) {
     val better = if (by == null || by == 0.0 || up == null) null else (by > 0) == up
     val went = app.pervestiga.core.Outcome.of(n.outcome)
     Row(
-        Modifier.fillMaxWidth().sendsCharge(n.id).then(if (here) Modifier else Modifier.plainClick(onClick = onOpen))
+        Modifier.fillMaxWidth().then(if (here) Modifier else Modifier.plainClick(onClick = onOpen))
             .semantics(mergeDescendants = true) { went?.let { stateDescription = it.label } }
-            .padding(start = (minOf(depth, 6) * 22).dp).padding(vertical = 14.dp),
+            .treeLines(lines, depth, went)
+            .padding(start = level(depth) + 18.dp).padding(vertical = 14.dp),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(
-            Modifier.weight(1f).knot(
-                when { went == app.pervestiga.core.Outcome.Success -> KnotState.Ok; went == app.pervestiga.core.Outcome.Failed || better == false -> KnotState.Failed; else -> KnotState.None },
-                id = n.id, from = from,
-            ),
-        ) {
+        Column(Modifier.weight(1f)) {
             Text(displayTitle(n.title), style = Type.body.copy(lineHeight = 24.sp, fontWeight = FontWeight.Medium), color = if (n.title.isBlank()) t.muted else t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (said.isNotEmpty()) Text(said, Modifier.padding(top = 2.dp), style = Type.sm.copy(fontSize = 13.sp, lineHeight = 18.sp), color = t.muted)
         }
@@ -128,6 +131,33 @@ internal fun AttemptRow(n: NoteIndexItem, from: String?, depth: Int, here: Boole
                 color = if (better == null) t.faint else if (better) t.ok else t.fail,
             )
         }
+    }
+}
+
+/** Where a depth's dots stand. */
+private fun level(depth: Int) = (minOf(depth, 6) * 22).dp + 5.dp
+
+/** The row's dot, the line that joins it to the attempt it came from, and those that only go past. */
+private fun Modifier.treeLines(lines: TreeLines, depth: Int, went: app.pervestiga.core.Outcome?): Modifier = composed {
+    val line = t.faint
+    val ground = t.bg
+    val worked = when (went) { app.pervestiga.core.Outcome.Success -> true; app.pervestiga.core.Outcome.Failed -> false; else -> null }
+    val color = when (worked) { true -> t.ok; false -> t.fail; null -> t.muted }
+    drawBehind {
+        val w = 1.5.dp.toPx()
+        val r = 5.dp.toPx()
+        val x = level(depth).toPx()
+        val y = 22.dp.toPx() // the middle of the title's first line
+        val cut = 6.dp.toPx()
+        fun down(at: Float, from: Float, to: Float) = drawLine(line, Offset(at, from), Offset(at, to), w)
+        for (l in lines.past) down(level(l).toPx(), 0f, size.height)
+        lines.from?.let {
+            val p = level(it).toPx()
+            if (p == x) down(x, 0f, y - r)
+            else drawPath(Path().apply { moveTo(p, 0f); lineTo(p, y - cut); lineTo(p + cut, y); lineTo(x - r, y) }, line, style = Stroke(w))
+        }
+        if (lines.starts) down(x, y + r, size.height)
+        outcomeStud(worked, Offset(x, y), r, color, ground)
     }
 }
 

@@ -159,15 +159,12 @@ fun NoteListScreen(
                     FilledBtn("New note", { newNote() }, Modifier.weight(1f), enabled = !busy, icon = Icons.Plus)
                     FilledBtn("Import", upload, variant = ButtonVariant.Soft, icon = Icons.Upload)
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BjIcon(Icons.Search, tint = t.faint)
-                    UnderlineField(
-                        query, { query = it },
-                        if (project != null) "Search ${project.name}" else "Search titles, notes and code",
-                        Modifier.weight(1f),
-                        keyboard = KeyboardOptions(imeAction = ImeAction.Search),
-                    )
-                }
+                UnderlineField(
+                    query, { query = it },
+                    if (project != null) "Search ${project.name}" else "Search titles, notes and code",
+                    Modifier.padding(top = 12.dp),
+                    keyboard = KeyboardOptions(imeAction = ImeAction.Search), icon = Icons.Search,
+                )
                 Segmented(OutcomeFilter.entries.map { it to it.label }, outcome, { outcome = it }, Modifier.padding(top = 8.dp))
                 ErrorLine(
                     error ?: notes.error,
@@ -265,7 +262,7 @@ fun NoteListScreen(
                 val hit = if (query.isBlank()) null else remember(copy, query, e.id) { copy.searchHit(e.id, searchTerms(query)) }
                 val went = Outcome.of(e.outcome)
                 Column(
-                    Modifier.fillMaxWidth().chargeClick { onOpenNoteAt(e.id, hit?.cellId) }
+                    Modifier.fillMaxWidth().pressable { onOpenNoteAt(e.id, hit?.cellId) }
                         .semantics(mergeDescendants = true) { went?.let { stateDescription = it.label } } // said in words for TalkBack
                         .padding(vertical = 16.dp),
                 ) {

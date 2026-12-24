@@ -350,9 +350,7 @@ private fun MapCanvas(s: Shown, lens: MapLens, focus: String?, selected: String?
                     val b = s.byId.getValue(e.target)
                     val (from, to) = edgeEnds(at(e.source), at(e.target), rim(a), rim(b)) ?: continue
                     val color = inks.edge(e.kind).let { if (matches != null && (e.source !in matches || e.target !in matches)) it.copy(alpha = 0.14f) else it }
-                    // On the way a discharge would take, the same way each time.
-                    val way = app.pervestiga.core.edgeWay(Pt(from.x / dp, from.y / dp), Pt(to.x / dp, to.y / dp), e.source + e.target)
-                    drawPath(way.toPath(dp.toFloat()), color, style = Stroke((edgeWidth(e.kind) * dp).toFloat(), join = androidx.compose.ui.graphics.StrokeJoin.Bevel, pathEffect = edgeDash(e.kind)?.let { d -> PathEffect.dashPathEffect(d.map { (it * dp).toFloat() }.toFloatArray()) }))
+                    drawLine(color, from.offset(), to.offset(), (edgeWidth(e.kind) * dp).toFloat(), pathEffect = edgeDash(e.kind)?.let { d -> PathEffect.dashPathEffect(d.map { (it * dp).toFloat() }.toFloatArray()) })
                     if (showArrow(e.kind, lens, zoom)) {
                         drawArrow(arrowHead(from, to, ARROW_DP * dp.toDouble()), color)
                         if (e.mutual) drawArrow(arrowHead(to, from, ARROW_DP * dp.toDouble()), color)
@@ -363,7 +361,7 @@ private fun MapCanvas(s: Shown, lens: MapLens, focus: String?, selected: String?
                     val r = (n.radius * dp).toFloat()
                     val isFocus = lens == MapLens.Around && n.id == focus
                     val ringR = (rim(n) + FOCUS_RING_GAP * dp).toFloat()
-                    if (isFocus || n.id == selected) drawPath(studPath(ringR, p), if (n.id == selected) inks.note else inks.ring, style = Stroke(HOLLOW_STROKE.toFloat() * dp))
+                    if (isFocus || n.id == selected) drawPath(studAt(p, ringR), if (n.id == selected) inks.note else inks.ring, style = Stroke(HOLLOW_STROKE.toFloat() * dp))
                     val faded = dim(n.id)
                     if (faded) drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(p.x - ringR, p.y - ringR, p.x + ringR, p.y + ringR), androidx.compose.ui.graphics.Paint().apply { alpha = 0.2f })
                     drawNodeMark(n.mark, p, r, inks)
@@ -446,24 +444,10 @@ private fun DrawScope.drawArrow(points: List<Pt>, color: Color) {
     drawPath(path, color)
 }
 
-private fun studPath(r: Float, c: Offset): Path = app.pervestiga.core.stud(r.toDouble()).toPath(1f).apply { close(); translate(c) }
-
-/** The web's NodeMark: cut like everything else. Green (successful), red and split through (failed, so it reads without its colour too), hollow (unmarked). */
-private fun DrawScope.drawNodeMark(mark: NodeMark, c: Offset, r: Float, inks: Inks) {
-    when (mark) {
-        NodeMark.Success -> drawPath(studPath(r, c), inks.success)
-        NodeMark.Failed -> {
-            drawPath(studPath(r, c), inks.failed)
-            val crack = Path().apply { moveTo(c.x + r * 0.5f, c.y - r * 1.1f); lineTo(c.x - r * 0.3f, c.y - r * 0.05f); lineTo(c.x + r * 0.3f, c.y + r * 0.1f); lineTo(c.x - r * 0.45f, c.y + r * 1.1f) }
-            drawPath(crack, inks.bg, style = Stroke(maxOf(1.1f * density, r * 0.26f), join = androidx.compose.ui.graphics.StrokeJoin.Bevel))
-        }
-        NodeMark.Unmarked -> {
-            val w = (HOLLOW_STROKE * density).toFloat()
-            val p = studPath(r - w / 2, c)
-            drawPath(p, inks.bg)
-            drawPath(p, inks.note, style = Stroke(w))
-        }
-    }
+private fun DrawScope.drawNodeMark(mark: NodeMark, c: Offset, r: Float, inks: Inks) = when (mark) {
+    NodeMark.Success -> outcomeStud(true, c, r, inks.success, inks.bg)
+    NodeMark.Failed -> outcomeStud(false, c, r, inks.failed, inks.bg)
+    NodeMark.Unmarked -> outcomeStud(null, c, r, inks.note, inks.bg)
 }
 
 /** Label text with a background-coloured halo (the web's stroke + paint-order), so lines never cut through it. */

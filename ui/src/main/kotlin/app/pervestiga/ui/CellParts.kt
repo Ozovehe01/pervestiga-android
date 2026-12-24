@@ -57,6 +57,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
+/** What is said beside code (its place, its language, how long it took): the interface's letters, figures of one width. The code's typeface is for code and file names. */
+internal val beside = Type.xs.copy(fontFeatureSettings = "tnum")
 
 /**
  * A code block's header row: file name and language on the left, actions (Run, Stop, ...) on the right.
@@ -66,7 +68,7 @@ internal val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
 fun CellHeader(/** Its place in the note, from 1: what the Assistant and the messages call it. */ number: Int, filename: String, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = tap()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.weight(1f).heightIn(min = tap()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Cell $number", style = headerMono, color = t.faint, maxLines = 1)
+            Text("Cell $number", style = beside, color = t.faint, maxLines = 1)
             if (filename.isNotEmpty()) Text(filename, Modifier.weight(1f, fill = false), style = headerMono, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             language()
         }
@@ -76,7 +78,7 @@ fun CellHeader(/** Its place in the note, from 1: what the Assistant and the mes
 
 /** The language as plain text in the header's type (read-only blocks). */
 @Composable
-fun LanguageLabel(language: String) = Text(languageConfig(language).label, style = headerMono, color = t.muted)
+fun LanguageLabel(language: String) = Text(languageConfig(language).label, style = beside, color = t.muted)
 
 /**
  * What a run printed, under a code block. Once it has finished it is laid out to be read (tables, labelled
@@ -116,10 +118,10 @@ fun RunOutput(
             )
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (running) Arc(size = 14.dp)
+            if (running) Busy(size = 14.dp)
             Text(
                 runSummary(result, running, status) + if (stale) " · Output from an earlier version" else "",
-                Modifier.weight(1f), style = TextStyle(fontFamily = Type.mono, fontSize = 12.sp), color = t.faint,
+                Modifier.weight(1f), style = beside, color = t.faint,
             )
             if (layout?.differs == true) TextBtn(if (asPrinted) "Laid out" else "As printed", { asPrinted = !asPrinted }, style = Type.xs)
             if (!running && onClear != null) {

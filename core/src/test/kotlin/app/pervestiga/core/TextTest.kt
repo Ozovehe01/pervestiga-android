@@ -87,7 +87,7 @@ class TextTest {
     @Test fun outcomes() {
         assertEquals(Outcome.Success, Outcome.of("success"))
         assertEquals(null, Outcome.of(null))
-        assertEquals(listOf("—", "Successful", "Failed"), OUTCOME_CHOICES.map { it.label })
+        assertEquals(listOf("Unmarked", "Successful", "Failed"), OUTCOME_CHOICES.map { it.label })
         assertEquals(listOf("All", "Successful", "Failed", "Unmarked"), OutcomeFilter.entries.map { it.label })
         assertEquals(null, OutcomeFilter.All.param)
         assertEquals("unmarked", OutcomeFilter.Unmarked.param)

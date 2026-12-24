@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pervestiga.core.BracketMatch
@@ -303,14 +305,14 @@ private fun rememberCodeTones(): CodeTones {
     return remember(tk) {
         CodeTones(
             tokens = mapOf(
-                TokenKind.Keyword to SpanStyle(color = tk.hlKeyword),
+                TokenKind.Keyword to SpanStyle(color = tk.hlKeyword, fontWeight = FontWeight.Bold),
                 TokenKind.Str to SpanStyle(color = tk.hlString),
                 TokenKind.Number to SpanStyle(color = tk.hlNumber),
                 TokenKind.Comment to SpanStyle(color = tk.hlComment, fontStyle = FontStyle.Italic),
                 TokenKind.Type to SpanStyle(color = tk.hlType),
             ),
             brackets = listOf(
-                SpanStyle(color = tk.hlKeyword),
+                SpanStyle(color = tk.muted),
                 SpanStyle(color = tk.hlType),
                 SpanStyle(color = tk.hlNumber),
             ),
@@ -487,31 +489,22 @@ private fun LineNumbersGutter(
 ) {
     val digits = maxOf(2, lineCount.toString().length)
     val gutterWidth = (digits * 9 + 14).dp
-    val lineStyle = Type.code.copy(fontSize = 12.sp, textAlign = TextAlign.End)
-    val density = LocalDensity.current
-    val rowHeight = with(density) { (Type.code.fontSize * 1.65f).toDp() }
-    Column(
+    val (fail, fg, faint) = Triple(t.fail, t.fg, t.faint)
+    // One text in the code's own type, so that each number stands on its line's own baseline.
+    Text(
+        remember(lineCount, activeLine, errorLine, fail, fg, faint) {
+            buildAnnotatedString {
+                for (n in 1..lineCount) {
+                    if (n > 1) append('\n')
+                    val isErr = errorLine == n
+                    val isActive = activeLine == n
+                    withStyle(SpanStyle(color = if (isErr) fail else if (isActive) fg else faint, fontWeight = if (isActive || isErr) FontWeight.Medium else FontWeight.Normal)) { append("$n") }
+                }
+            }
+        },
         modifier.width(gutterWidth).padding(vertical = 8.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.End,
-    ) {
-        for (n in 1..lineCount) {
-            val isErr = errorLine == n
-            val isActive = activeLine == n
-            val color = when {
-                isErr -> t.fail
-                isActive -> t.fg
-                else -> t.faint
-            }
-            Box(Modifier.fillMaxWidth().height(rowHeight), contentAlignment = Alignment.CenterEnd) {
-                Text(
-                    "$n",
-                    style = lineStyle.copy(fontWeight = if (isActive || isErr) FontWeight.Medium else FontWeight.Normal),
-                    color = color,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
+        style = Type.code.copy(textAlign = TextAlign.End), softWrap = false,
+    )
 }
 
 @Composable

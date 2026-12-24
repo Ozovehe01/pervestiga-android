@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.pervestiga.core.Autosaver
 import app.pervestiga.core.Cell
 import app.pervestiga.core.FixRequest
-import app.pervestiga.core.KnotState
+import app.pervestiga.core.EdgeState
 import app.pervestiga.core.LastRun
 import app.pervestiga.core.Outcome
 import app.pervestiga.core.RunHandle
@@ -300,20 +300,20 @@ fun CellBlock(
     // At a glance, on the cell's edge: running, how its last run ended, or that the code changed since (as on the web).
     val ended = result?.outcome ?: if (hideSaved) null else cell.lastRun?.outcome
     val edge = when {
-        running -> KnotState.Running
-        stale -> KnotState.Stale
-        ended == app.pervestiga.core.RunOutcome.Ok -> KnotState.Ok
-        ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> KnotState.Failed
-        else -> KnotState.None
+        running -> EdgeState.Running
+        stale -> EdgeState.Stale
+        ended == app.pervestiga.core.RunOutcome.Ok -> EdgeState.Ok
+        ended == app.pervestiga.core.RunOutcome.Error || ended == app.pervestiga.core.RunOutcome.Timeout -> EdgeState.Failed
+        else -> EdgeState.None
     }
     Column(Modifier.fillMaxWidth().padding(top = 32.dp).cellEdge(edge)) {
         before()
         CellHeader(index + 1, cell.filename, language = {
             Box {
-                TextBtn(languageConfig(language).label, { picking = true }, style = headerMono)
+                TextBtn(languageConfig(language).label, { picking = true }, style = beside)
                 DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, containerColor = t.bg) {
                     app.pervestiga.core.pickerLanguages().forEach { l ->
-                        DropdownMenuItem(text = { Text(l.label, style = headerMono, color = if (l.id == language) t.fg else t.muted) }, onClick = {
+                        DropdownMenuItem(text = { Text(l.label, style = Type.sm, color = if (l.id == language) t.fg else t.muted) }, onClick = {
                             picking = false
                             language = l.id
                             chosen = true
@@ -323,7 +323,7 @@ fun CellBlock(
                 }
             }
             val place = if (serverable) app.pervestiga.core.placeLabel(app.pervestiga.core.readPlace(language, code.text)) else ""
-            if (place.isNotEmpty()) TextBtn(place, { placing = true }, style = headerMono)
+            if (place.isNotEmpty()) TextBtn(place, { placing = true }, style = beside)
         }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (running) {

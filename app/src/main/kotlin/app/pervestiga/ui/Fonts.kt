@@ -16,7 +16,7 @@ import app.pervestiga.R
 internal object Fonts {
     val display = FontFamily(Font(R.font.archivo_mighty, FontWeight(780)))
     val sans = FontFamily(Font(R.font.archivo_regular, FontWeight.Normal), Font(R.font.archivo_medium, FontWeight.Medium), Font(R.font.archivo_semibold, FontWeight.SemiBold))
-    val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium))
+    val mono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal), Font(R.font.jetbrains_mono_medium, FontWeight.Medium), Font(R.font.jetbrains_mono_bold, FontWeight.Bold))
 }
 
 /** The app's own letters for what is drawn straight on a canvas (charts, the map). */

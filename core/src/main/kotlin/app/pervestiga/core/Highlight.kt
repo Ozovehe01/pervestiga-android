@@ -1,8 +1,8 @@
 package app.pervestiga.core
 
 // A small, honest syntax highlighter for the code editor: comments, strings,
-// numbers, keywords (from LANGUAGES) and capitalised types. Greyscale tones in
-// the UI, like the web's CodeMirror theme. Not a parser: good enough to read by.
+// numbers, keywords (from LANGUAGES), and names that are types or are called. The colours are
+// the theme's, as on the web (code-theme.ts). Not a parser: good enough to read by.
 
 enum class TokenKind { Keyword, Str, Number, Comment, Type }
 
@@ -21,7 +21,7 @@ fun highlight(code: String, language: String): List<Token> {
     val keywords = if (caseInsensitive) cfg.keywords.map { it.lowercase() }.toSet() else cfg.keywords.toSet()
     val comment = cfg.comment
     val blockComments = cfg.comment == "//" || language == "css"
-    val tripleQuotes = language == "python"
+    val python = language == "python"
     val out = mutableListOf<Token>()
     var i = 0
     val n = code.length
@@ -37,7 +37,7 @@ fun highlight(code: String, language: String): List<Token> {
             out += Token(i, end, TokenKind.Comment); i = end; continue
         }
         // Strings
-        if (tripleQuotes && (code.startsWith("\"\"\"", i) || code.startsWith("'''", i))) {
+        if (python && (code.startsWith("\"\"\"", i) || code.startsWith("'''", i))) {
             val q = code.substring(i, i + 3)
             val end = code.indexOf(q, i + 3).let { if (it < 0) n else it + 3 }
             out += Token(i, end, TokenKind.Str); i = end; continue
@@ -61,8 +61,11 @@ fun highlight(code: String, language: String): List<Token> {
             val key = if (caseInsensitive) word.lowercase() else word
             when {
                 word in BOOL_NULL -> out += Token(i, end, TokenKind.Number)
+                python && word.length <= 2 && end < n && (code[end] == '"' || code[end] == '\'') -> out += Token(i, end, TokenKind.Str) // the f of f"…"
+                python && code.startsWith("(", end) -> out += Token(i, end, TokenKind.Type) // print( and range( are functions, like any other
                 key in keywords -> out += Token(i, end, TokenKind.Keyword)
                 word[0].isUpperCase() && word.length > 1 && !caseInsensitive -> out += Token(i, end, TokenKind.Type)
+                code.startsWith("(", end) -> out += Token(i, end, TokenKind.Type) // a function's name
             }
             i = end; continue
         }

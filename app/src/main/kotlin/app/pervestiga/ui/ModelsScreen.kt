@@ -60,7 +60,7 @@ fun ModelsScreen(onHome: () -> Unit, onSettings: () -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(reload) {
         entries = null; error = null
-        runCatching { WebApi.labList() }.onSuccess { entries = it }.onFailure { error = Accounts.message(it, "run_server") }
+        runCatching { WebApi.labList() }.onSuccess { entries = it }.onFailure { error = Accounts.message(it, "load") }
     }
     val models = entries.orEmpty().filter { it.kind != "folder" }
     val folders = entries.orEmpty().filter { it.kind == "folder" }
@@ -160,7 +160,7 @@ private fun ModelCard(e: LabEntry) {
                             scope.launch {
                                 runCatching { WebApi.labDownload(e.path, e.kind) }
                                     .onSuccess { link = it; runCatching { uri.openUri(it) } }
-                                    .onFailure { problem = Accounts.message(it, "run_server") }
+                                    .onFailure { problem = Accounts.message(it, "download") }
                                 busy = false
                             }
                         },
@@ -248,7 +248,7 @@ private fun PushBox(e: LabEntry) {
         scope.launch {
             runCatching { WebApi.labPush(e, repo, private) }
                 .onSuccess { done = it }
-                .onFailure { problem = Accounts.message(it, "run_server"); offerHf = (it as? app.pervestiga.data.OfferException)?.offer == "hf" }
+                .onFailure { problem = Accounts.message(it); offerHf = (it as? app.pervestiga.data.OfferException)?.offer == "hf" }
             busy = false
         }
     }
@@ -299,7 +299,7 @@ private fun FindModels(onGot: () -> Unit) {
         if ((q.isBlank() && task == null) || busy) return
         busy = true; problem = null
         scope.launch {
-            runCatching { WebApi.labModels(q.trim(), task) }.onSuccess { found = it }.onFailure { problem = Accounts.message(it, "run_server") }
+            runCatching { WebApi.labModels(q.trim(), task) }.onSuccess { found = it }.onFailure { problem = Accounts.message(it, "load") }
             busy = false
         }
     }
@@ -354,7 +354,7 @@ private fun FoundRow(m: app.pervestiga.core.FoundModel, onGot: () -> Unit) {
                 scope.launch {
                     runCatching { WebApi.labGet(m.id) }
                         .onSuccess { state = "got"; onGot() }
-                        .onFailure { state = "idle"; problem = Accounts.message(it, "run_server"); offerHf = (it as? app.pervestiga.data.OfferException)?.offer == "hf" }
+                        .onFailure { state = "idle"; problem = Accounts.message(it); offerHf = (it as? app.pervestiga.data.OfferException)?.offer == "hf" }
                 }
             }, enabled = state == "idle", variant = ButtonVariant.Soft, small = true, loading = state == "getting")
             TextBtn(if (copied) "Copied" else "Copy code", {

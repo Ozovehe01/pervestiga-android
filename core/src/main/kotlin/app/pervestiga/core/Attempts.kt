@@ -27,6 +27,19 @@ fun family(id: String, notes: List<NoteIndexItem>): List<Branch> {
     return out
 }
 
+/** The tree's lines beside one row: at which depths a line goes past it, at which one its own comes from, and whether one starts at it. */
+data class TreeLines(val past: Set<Int>, val from: Int?, val starts: Boolean)
+
+/** Every row's lines: each note is joined to the one it came from, further up. */
+fun treeLines(rows: List<Branch>): List<TreeLines> {
+    val at = rows.withIndex().associate { (i, b) -> b.note.id to i }
+    val from = rows.mapIndexed { i, b -> b.note.derivedFrom?.let(at::get)?.takeIf { it < i } }
+    return rows.indices.map { i ->
+        val past = (i + 1..rows.lastIndex).mapNotNull { j -> from[j]?.takeIf { it < i } }.map { rows[it].depth }.toSet()
+        TreeLines(past, from[i]?.let { rows[it].depth }, starts = from.drop(i + 1).any { it == i })
+    }
+}
+
 private val CHANGE = Regex("""^\*\*Change:\*\*[ \t]*(.*)$""", RegexOption.MULTILINE)
 
 /** The change an attempt says it tries: the note's "**Change:** …" line; "" when it has none. */

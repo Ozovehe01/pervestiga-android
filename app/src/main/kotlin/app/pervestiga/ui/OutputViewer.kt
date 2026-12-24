@@ -251,14 +251,14 @@ fun OutputViewer(
             TopBar(onHome, back = backLabel to onBack) {
                 if (items.size > 1) {
                     if (index > 0) TextBtn("Prev", { onStep(index - 1) })
-                    Text("${index + 1} / ${items.size}", style = mono12, color = t.faint)
+                    Text("${index + 1} / ${items.size}", style = beside, color = t.faint)
                     if (index < items.size - 1) TextBtn("Next", { onStep(index + 1) })
                 }
             }
             if (item == null) { Muted("This output isn’t here any more. Run the code again to make it."); return@PageColumn }
             val label = outputLabel(item) + if (!item.isTable && item.title.isNotEmpty()) " · ${item.title}" else ""
             badge?.let { Box(Modifier.padding(bottom = 8.dp)) { it() } }
-            Text(label, Modifier.padding(bottom = 8.dp), style = mono12, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, Modifier.padding(bottom = 8.dp), style = beside, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val chart = if (item.isChart) rememberChart(item, files) else null
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
@@ -268,7 +268,7 @@ fun OutputViewer(
                     chart is LoadedChart.Ready -> ChartCanvas(chart.state, interactive = true, modifier = Modifier.fillMaxSize())
                     chart is LoadedChart.Fallback -> Column(Modifier.fillMaxSize()) {
                         chart.image?.let { Image(it, item.title, Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit) }
-                        Text(fallbackNote(chart.reason, chart.image != null), style = mono12, color = t.muted)
+                        Text(fallbackNote(chart.reason, chart.image != null), style = beside, color = t.muted)
                     }
                     else -> {}
                 }
