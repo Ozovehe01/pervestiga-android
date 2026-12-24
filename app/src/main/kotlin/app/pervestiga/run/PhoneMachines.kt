@@ -31,7 +31,7 @@ object PhoneMachines {
     @Synchronized
     private fun box(app: Context): LinuxBox = box ?: LinuxBox.android(
         File(app.applicationInfo.nativeLibraryDir), home(app), android.os.Process::sendSignal,
-        names = { nameservers(app) }, git = { own -> runCatching { GitHub.settings(own) }.getOrNull() },
+        names = { nameservers(app) }, files = android.os.Environment.getExternalStorageDirectory(), git = { own -> runCatching { GitHub.settings(own) }.getOrNull() },
     ).also { box = it }
 
     /** Whether this phone can have it. */
@@ -43,7 +43,7 @@ object PhoneMachines {
         val app = context.applicationContext
         machines[noteId]?.let { return it }
         val box = box(app).takeIf { it.available } ?: return null
-        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed); asked = android.os.SystemClock.elapsedRealtime() }).also { machines[noteId] = it }
+        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed, asking -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed, asking); asked = android.os.SystemClock.elapsedRealtime() }).also { machines[noteId] = it }
     }
 
     /** A program that is already running looks for the phone's files: that asks the user for them too. */

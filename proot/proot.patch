@@ -1,0 +1,627 @@
+--- a/src/GNUmakefile
++++ b/src/GNUmakefile
+@@ -88,6 +88,7 @@
+ 	extension/sysvipc/sysvipc_sem.o \
+ 	extension/sysvipc/sysvipc_shm.o \
+ 	extension/link2symlink/link2symlink.o \
++	extension/phone_files/phone_files.o \
+ 	extension/fix_symlink_size/fix_symlink_size.o
+ 
+ define define_from_arch.h
+--- a/src/cli/proot.c
++++ b/src/cli/proot.c
+@@ -290,6 +290,9 @@
+ 	if (status < 0)
+ 		note(tracee, WARNING, INTERNAL, "link2symlink not initialized");
+ 
++	/* The folders of the phone, if any: see phone_files.c.  */
++	(void) initialize_extension(tracee, phone_files_callback, NULL);
++
+ 	return 0;
+ }
+ 
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -41,6 +41,7 @@
+ #include "path/temp.h"
+ #include "path/binding.h"
+ #include "extension/extension.h"
++#include "extension/phone_files/phone_files.h"
+ #include "tracee/tracee.h"
+ #include "syscall/syscall.h"
+ #include "syscall/sysnum.h"
+@@ -146,7 +147,7 @@
+ 		return -ENOENT;
+ 
+ 	status = access(host_path, X_OK);
+-	if (status < 0)
++	if (status < 0 && !is_phone_path(host_path))
+ 		return -EACCES;
+ 
+ 	status = lstat(host_path, &statl);
+--- a/src/extension/extension.h
++++ b/src/extension/extension.h
+@@ -248,6 +248,7 @@
+ extern int hidden_files_callback(Extension *extension, ExtensionEvent event, intptr_t d1, intptr_t d2);
+ extern int port_switch_callback(Extension *extension, ExtensionEvent event, intptr_t d1, intptr_t d2);
+ extern int link2symlink_callback(Extension *extension, ExtensionEvent event, intptr_t d1, intptr_t d2);
++extern int phone_files_callback(Extension *extension, ExtensionEvent event, intptr_t d1, intptr_t d2);
+ extern int fix_symlink_size_callback(Extension *extension, ExtensionEvent event, intptr_t d1, intptr_t d2);
+ #if defined(__ANDROID__) || defined(__BIONIC__)
+ extern int ashmem_memfd_callback(Extension *extension, ExtensionEvent event, intptr_t d1, intptr_t d2);
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -6,6 +6,8 @@
+ #include <sys/types.h> /* lstat(2), */
+ #include <sys/stat.h>  /* lstat(2), */
+ #include <sys/ptrace.h>/* PTRACE_SYSCALL, */
++#include <time.h>
++#include <stdint.h>
+ #include <errno.h>     /* E*, */
+ #include <limits.h>    /* PATH_MAX, */
+ #include <ctype.h>     /* isdigit, */
+@@ -16,6 +18,7 @@
+ #include "cli/note.h"
+ #include "execve/execve.h"
+ #include "extension/extension.h"
++#include "extension/phone_files/phone_files.h"
+ #include "tracee/tracee.h"
+ #include "tracee/mem.h"
+ #include "tracee/statx.h"
+@@ -48,6 +51,7 @@
+ 
+ static int decrement_intermediate_count(Tracee *tracee, const char original[PATH_MAX],
+ 					const char intermediate[PATH_MAX]);
++static int take_link_count(char target[PATH_MAX]);
+ 
+ /**
+  * Configuration of this extension, attached to each tracee.  It only
+@@ -318,6 +322,7 @@
+ 	if (size >= PATH_MAX)
+ 		return -ENAMETOOLONG;
+ 	value[size] = '\0';
++	(void) take_link_count(value);
+ 
+ 	return 0;
+ }
+@@ -411,47 +416,90 @@
+ }
+ 
+ /**
+- * Copy in @new_final the name the file @final -- c.f. get_link_count()
+- * -- has once its link count is @link_count.  This function returns
+- * -errno if an error occured, otherwise 0.
++ * An intermediate says how many links its file has once this isn't what
++ * the name of this file says anymore: the final file keeps the name it was
++ * first given.  It used to be renamed each time, and a path was gone for
++ * whoever had just been given it: a syscall another thread or process was
++ * about to make failed with ENOENT, on a file that existed.  That's what
++ * npm does to every file it stores -- link(tmp, file), then unlink(tmp)
++ * and chmod(file) at once -- and packages were randomly missing.
++ *
++ * The count is written in binary between the directory and the name of the
++ * final file, in a way that is the same path to the kernel: "/." stands for
++ * 1 and "/" for 0.  Hence "/dir/.//.l2s.a0001.0002" has 2 links, and so
++ * does "/dir/.l2s.a0001.0002", where only the name says it.
++ *
++ * Remove the count from @target, the content of an intermediate.  This
++ * function returns it, or -1 if there's none.
+  */
+-static int name_link_count(const char final[PATH_MAX], int link_count, char new_final[PATH_MAX])
++static int take_link_count(char target[PATH_MAX])
+ {
+-	int length;
+-	int status;
++	char *name;
++	char *end;
++	int count = 0;
++	int bit = 1;
+ 
+-	/* The count is rewritten as a whole, rather than its last 4
+-	 * characters, since it gains or loses a digit at 10000.  */
+-	length = strrchr(final, '.') + 1 - final;
++	name = strrchr(target, '/');
++	if (name == NULL || get_link_count(target) < 0)
++		return -1;
+ 
+-	status = snprintf(new_final, PATH_MAX, "%.*s%04d", length, final, link_count);
+-	if (status < 0 || status >= PATH_MAX)
+-		return -ENAMETOOLONG;
++	for (end = name; end > target && bit > 0; bit *= 2) {
++		if (end[-1] == '/')
++			end--;
++		else if (end[-1] == '.' && end - 1 > target && end[-2] == '/') {
++			end -= 2;
++			count += bit;
++		}
++		else
++			break;
++	}
+ 
+-	return 0;
++	if (end == name)
++		return -1;
++
++	memmove(end, name, strlen(name) + 1);
++	return count;
+ }
+ 
+ /**
+- * Rename the final file @final to @new_final, its name for another link
+- * count, c.f. name_link_count().  rename(2) replaces whatever is in the
+- * way: what's left of a broken chain -- a new one only checks the name
+- * it gets for 2 links -- or a file the tracee named like that, which
+- * was lost.  This function returns -EEXIST if there's one, -errno if
+- * another error occured, otherwise 0.
++ * Return the number of links of the file of @intermediate, whose content
++ * -- @final -- was read already, c.f. take_link_count().
+  */
+-static int rename_final(const char final[PATH_MAX], const char new_final[PATH_MAX])
++static int read_link_count(const char intermediate[PATH_MAX], const char final[PATH_MAX])
+ {
+-	struct stat statl;
++	char target[PATH_MAX];
++	const char *name;
++	int dir_fd;
++	ssize_t size;
++	int count = -1;
+ 
+-	if (l2s_lstat(new_final, &statl) == 0)
+-		return -EEXIST;
+-	if (errno != ENOENT)
+-		return errno > 0 ? -errno : -EEXIST;
++	if (l2s_entry(intermediate, &dir_fd, &name) == 0) {
++		size = readlinkat(dir_fd < 0 ? AT_FDCWD : dir_fd, name, target, PATH_MAX);
++		if (size > 0 && size < PATH_MAX) {
++			target[size] = '\0';
++			count = take_link_count(target);
++		}
++	}
+ 
+-	if (l2s_rename(final, new_final) < 0)
+-		return -errno;
++	return count >= 0 ? count : get_link_count(final);
++}
+ 
+-	return 0;
++/**
++ * As read_link_count(), for the final file @final.
++ */
++static int get_final_link_count(const char final[PATH_MAX])
++{
++	char intermediate[PATH_MAX];
++	size_t length;
++
++	if (get_link_count(final) < 0)
++		return -1;
++
++	length = strrchr(final, '.') - final;
++	memcpy(intermediate, final, length);
++	intermediate[length] = '\0';
++
++	return read_link_count(intermediate, final);
+ }
+ 
+ /**
+@@ -590,6 +638,37 @@
+ }
+ 
+ /**
++ * Point @intermediate to @final, its file, which has @link_count links from
++ * now on, c.f. take_link_count().  This function returns -errno if an error
++ * occured, otherwise 0.
++ */
++static int write_link_count(const char intermediate[PATH_MAX], const char final[PATH_MAX], int link_count)
++{
++	char target[PATH_MAX];
++	const char *name;
++	size_t length;
++	int bit;
++
++	name = strrchr(final, '/');
++	if (name == NULL || strlen(final) + 64 >= PATH_MAX)
++		return -ENAMETOOLONG;
++
++	length = name - final;
++	memcpy(target, final, length);
++
++	for (bit = 30; bit >= 0 && (link_count >> bit) == 0; bit--)
++		;
++	for (; bit >= 0; bit--) {
++		target[length++] = '/';
++		if (((link_count >> bit) & 1) != 0)
++			target[length++] = '.';
++	}
++	strcpy(target + length, name);
++
++	return replace_symlink(intermediate, target);
++}
++
++/**
+  * Copy in @moved the host path of the final file the intermediate
+  * @intermediate pointed to at @final, a path that is gone, once their
+  * directory was renamed: they are always next to each other.  This
+@@ -714,6 +793,8 @@
+ 	if (name == NULL || strncmp(name + 1, PREFIX, strlen(PREFIX)) != 0)
+ 		return;
+ 
++	(void) take_link_count(target);
++
+ 	/* Nothing to check for the usual chains -- next to the link,
+ 	 * and the intermediate next to its final file -- nor for the
+ 	 * ones in the l2s directory.  */
+@@ -731,6 +812,10 @@
+ 	if (is_intermediate_of(path, target)) {
+ 		if (!find_moved_final(path, target, moved))
+ 			return;
++
++		(void) write_link_count(path, moved, read_link_count(path, target));
++		strcpy(target, moved);
++		return;
+ 	}
+ 	else {
+ 		if (is_lost_intermediate(target))
+@@ -1277,6 +1362,31 @@
+ }
+ 
+ /**
++ * Append to @path the start of the names of a new chain for the file named
++ * @name: "<PREFIX><name>.<ID>", where <ID> is no other chain's.  Without it
++ * two chains get the same path when a directory is renamed and another is
++ * made in its place, since a chain is known by the path it was made at.
++ * That's how npm updates a package: it moves the former one away, installs
++ * the new one, then removes the former one -- whose names led to the files
++ * of the new one, that were removed with it.  Updating Claude Code left no
++ * program.  A long @name is cut, for this one to be a valid name too.
++ */
++static void append_chain_name(char path[PATH_MAX], const char *name)
++{
++	static uint32_t id = 0;
++	struct timespec now;
++
++	if (id == 0) {
++		clock_gettime(CLOCK_REALTIME, &now);
++		id = (uint32_t) now.tv_sec * 1000003u ^ (uint32_t) now.tv_nsec ^ (uint32_t) getpid() << 12;
++	}
++	/* An odd step goes through all of them.  */
++	id += 0x9e3779b9u;
++
++	sprintf(path + strlen(path), "%s%.200s.%08x", PREFIX, name, (unsigned int) id);
++}
++
++/**
+  * Move the path pointed to by @tracee's @sysarg to a new location,
+  * symlink the original path to this new one, make @tracee's @sysarg
+  * point to the new location.  This function returns -errno if an
+@@ -1289,7 +1399,6 @@
+ 	char intermediate[PATH_MAX];
+ 	char new_intermediate[PATH_MAX];
+ 	char final[PATH_MAX];
+-	char new_final[PATH_MAX];
+ 	char * name;
+ 	struct stat statl;
+ 	ssize_t size;
+@@ -1310,6 +1419,10 @@
+ 	if (status < 0)
+ 		return status;
+ 
++	status = refuse_phone_hard_link(original, link);
++	if (status < 0)
++		return status;
++
+ 	/* Sanity check: directories can't be linked.  */
+ 	status = lstat(original, &statl);
+ 	if (status < 0)
+@@ -1371,7 +1484,7 @@
+ 			 * the name appended here: a short directory and a
+ 			 * long name passed it and then overran these
+ 			 * buffers.  */
+-			if (l2s_directory_length + strlen(PREFIX) + strlen(name) + 11 >= PATH_MAX)
++			if (l2s_directory_length + strlen(PREFIX) + strlen(name) + 20 >= PATH_MAX)
+ 				return -ENAMETOOLONG;
+ 
+ 			/* Ask for the descriptor here, so a directory that
+@@ -1386,14 +1499,13 @@
+ 			strcpy(intermediate, l2s_directory);
+ 			strcat(intermediate, "/");
+ 		} else {
+-			if (strlen(PREFIX) + strlen(original) + 5 >= PATH_MAX)
++			if (strlen(PREFIX) + strlen(original) + 20 >= PATH_MAX)
+ 				return -ENAMETOOLONG;
+ 
+ 			strncpy(intermediate, original, strlen(original) - strlen(name));
+ 			intermediate[strlen(original) - strlen(name)] = '\0';
+ 		}
+-		strcat(intermediate, PREFIX);
+-		strcat(intermediate, name);
++		append_chain_name(intermediate, name);
+ 	}
+ 
+ 	/* The names of the chain of this file are reserved for it: when
+@@ -1473,37 +1585,17 @@
+ 			return status;
+ 		}
+ 	} else {
+-		/*Move the original content to new location, by incrementing count at end of path. */
+ 		status = read_intermediate(intermediate, final);
+ 		if (status < 0)
+ 			return status;
+ 
+-		link_count = get_link_count(final);
++		link_count = read_link_count(intermediate, final);
+ 		if (link_count >= MAX_LINK_COUNT)
+ 			return -EMLINK;
+ 
+-		status = name_link_count(final, link_count + 1, new_final);
+-		if (status < 0)
+-			return status;
+-
+-		/* The count can't be recorded when its name is taken:
+-		 * the file can't get one more link, then.  */
+-		status = rename_final(final, new_final);
+-		if (status == -EEXIST)
+-			return -EMLINK;
++		status = write_link_count(intermediate, final, link_count + 1);
+ 		if (status < 0)
+ 			return status;
+-		status = notify_extensions(tracee, LINK2SYMLINK_RENAME, (intptr_t) final, (intptr_t) new_final);
+-		if (status < 0)
+-			return status;
+-		strcpy(final, new_final);
+-		/* Symlink the intermediate to the final file.  */
+-		status = l2s_unlink(intermediate);
+-		if (status < 0)
+-			return -errno;
+-		status = l2s_symlink(final, intermediate);
+-		if (status < 0)
+-			return -errno;
+ 	}
+ 
+ 	/* Perform symlink() operation within PRoot.  */
+@@ -1531,7 +1623,6 @@
+ 					const char intermediate[PATH_MAX])
+ {
+ 	char final[PATH_MAX];
+-	char new_final[PATH_MAX];
+ 	int status;
+ 	int link_count;
+ 
+@@ -1543,39 +1634,13 @@
+ 		return 0;
+ 	}
+ 
+-	link_count = get_link_count(final);
+-	link_count--;
++	link_count = read_link_count(intermediate, final) - 1;
+ 
+ 	/* Check if it is or is not the last link to delete */
+ 	if (link_count > 0) {
+-		status = name_link_count(final, link_count, new_final);
+-		if (status < 0)
+-			return status;
+-
+-		/* Nor can a lower count: the one recorded is then too
+-		 * high, which only keeps the file longer.  */
+-		status = rename_final(final, new_final);
+-		if (status == -EEXIST) {
+-			VERBOSE(tracee, 1, "link2symlink: \"%s\" is in the way, the count of \"%s\" is left as is",
+-				new_final, final);
+-			return 0;
+-		}
+-		if (status < 0)
+-			return status;
+-		status = notify_extensions(tracee, LINK2SYMLINK_RENAME, (intptr_t) final, (intptr_t) new_final);
++		status = write_link_count(intermediate, final, link_count);
+ 		if (status < 0)
+ 			return status;
+-
+-		strcpy(final, new_final);
+-
+-		/* Symlink the intermediate to the final file.  */
+-		status = l2s_unlink(intermediate);
+-		if (status < 0)
+-			return -errno;
+-
+-		status = l2s_symlink(final, intermediate);
+-		if (status < 0)
+-			return -errno;
+ 	} else {
+ 		/* If it is the last, delete the intermediate and final */
+ 		status = l2s_unlink(intermediate);
+@@ -2397,7 +2462,7 @@
+ 			return 0;
+ 
+ 		final_proc_stat:
+-		link_count = get_link_count(final);
++		link_count = get_final_link_count(final);
+ 		if (link_count < 0)
+ 			return 0;
+ 
+@@ -2479,7 +2544,7 @@
+ 	if (!(state->statx_buf.stx_mask & STATX_NLINK))
+ 		return;
+ 
+-	link_count = get_link_count(state->host_path);
++	link_count = get_final_link_count(state->host_path);
+ 	if (link_count < 0)
+ 		return;
+ 
+--- a/src/path/canon.c
++++ b/src/path/canon.c
+@@ -37,6 +37,7 @@
+ #include "path/proc.h"
+ #include "path/f2fs-bug.h"
+ #include "extension/extension.h"
++#include "extension/phone_files/phone_files.h"
+ 
+ /**
+  * Put an end-of-string ('\0') right before the last component of @path.
+@@ -154,6 +155,10 @@
+ 		if (status == 0)
+ 			access.lstat = &statl;
+ 
++		/* On the storage of a phone, a link is a file.  */
++		if (status == 0 && phone_files_enabled() && read_phone_link(host_path, &statl, NULL) >= 0)
++			statl.st_mode = S_IFLNK | 0777;
++
+ #ifdef __ANDROID__
+ 		/* Some directories, like /linkerconfig and /dev/dri, are present
+ 		 * and accessible on Android but cannot be stat()'d, use hardcoded
+@@ -373,6 +378,10 @@
+ 			}
+ 		}
+ 
++		/* What it holds is already as the tracees see it.  */
++		if (phone_files_enabled() && read_phone_link(host_path, NULL, scratch_path) >= 0)
++			goto canon;
++
+ 		status = readlink(host_path, scratch_path, sizeof(scratch_path));
+ 		if (status < 0)
+ 			return -errno;
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -26,6 +26,7 @@
+ #if defined(HAVE_SECCOMP_FILTER)
+ 
+ #include <sys/prctl.h>     /* prctl(2), PR_* */
++#include <sys/mman.h>      /* PROT_EXEC, MAP_ANONYMOUS, */
+ #include <linux/filter.h>  /* struct sock_*, */
+ #include <linux/seccomp.h> /* SECCOMP_MODE_FILTER, */
+ #include <linux/filter.h>  /* struct sock_*, */
+@@ -121,13 +122,44 @@
+ 	return 0;
+ }
+ 
++/* mmap(2) is only traced when it maps code from a file, see
++ * phone_files.c: this is far too common otherwise.  */
++#define LENGTH_TRACE_MMAP 7
++static bool is_mmap(Sysnum sysnum)
++{
++	return sysnum == PR_mmap || sysnum == PR_mmap2;
++}
++
++static int add_trace_mmap(struct sock_fprog *program, word_t syscall, int flag)
++{
++	/* The lower half, on the little-endian architectures Android
++	 * has.  */
++	const size_t prot_offset  = offsetof(struct seccomp_data, args[2]);
++	const size_t flags_offset = offsetof(struct seccomp_data, args[3]);
++
++	struct sock_filter statements[LENGTH_TRACE_MMAP] = {
++		BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K, syscall, 0, 6),
++		BPF_STMT(BPF_LD + BPF_W + BPF_ABS, prot_offset),
++		BPF_JUMP(BPF_JMP + BPF_JSET + BPF_K, PROT_EXEC, 0, 3),
++		BPF_STMT(BPF_LD + BPF_W + BPF_ABS, flags_offset),
++		BPF_JUMP(BPF_JMP + BPF_JSET + BPF_K, MAP_ANONYMOUS, 1, 0),
++		BPF_STMT(BPF_RET + BPF_K, SECCOMP_RET_TRACE + flag),
++		BPF_STMT(BPF_RET + BPF_K, SECCOMP_RET_ALLOW)
++	};
++
++	if (syscall > UINT32_MAX)
++		return -ERANGE;
++
++	return add_statements(program, LENGTH_TRACE_MMAP, statements);
++}
++
+ /**
+  * Append to @program->filter the statements that allow anything (if
+- * unfiltered).  Note that @nb_traced_syscalls is used to make a
++ * unfiltered).  Note that @length_traced_syscalls is used to make a
+  * sanity check.  This function returns -errno if an error occurred,
+  * otherwise 0.
+  */
+-static int end_arch_section(struct sock_fprog *program, size_t nb_traced_syscalls)
++static int end_arch_section(struct sock_fprog *program, size_t length_traced_syscalls)
+ {
+ 	int status;
+ 
+@@ -144,7 +176,7 @@
+ 
+ 	/* Sanity check, see start_arch_section().  */
+ 	if (   talloc_array_length(program->filter) - program->len
+-	    != LENGTH_END_SECTION + nb_traced_syscalls * LENGTH_TRACE_SYSCALL)
++	    != LENGTH_END_SECTION + length_traced_syscalls)
+ 		return -ERANGE;
+ 
+ 	return 0;
+@@ -152,16 +184,15 @@
+ 
+ /**
+  * Append to @program->filter the statements that check the current
+- * @architecture.  Note that @nb_traced_syscalls is used to make a
++ * @architecture.  Note that @length_traced_syscalls is used to make a
+  * sanity check.  This function returns -errno if an error occurred,
+  * otherwise 0.
+  */
+-static int start_arch_section(struct sock_fprog *program, uint32_t arch, size_t nb_traced_syscalls)
++static int start_arch_section(struct sock_fprog *program, uint32_t arch, size_t length_traced_syscalls)
+ {
+ 	const size_t arch_offset    = offsetof(struct seccomp_data, arch);
+ 	const size_t syscall_offset = offsetof(struct seccomp_data, nr);
+-	const size_t section_length = LENGTH_END_SECTION +
+-					nb_traced_syscalls * LENGTH_TRACE_SYSCALL;
++	const size_t section_length = LENGTH_END_SECTION + length_traced_syscalls;
+ 	int status;
+ 
+ 	/* Sanity checks.  */
+@@ -191,7 +222,7 @@
+ 	};
+ 
+ 	DEBUG_FILTER("FILTER: if arch == %ld, up to %zdth statement\n",
+-		arch, nb_traced_syscalls);
++		arch, length_traced_syscalls);
+ 
+ 	status = add_statements(program, LENGTH_START_SECTION, statements);
+ 	if (status < 0)
+@@ -256,7 +287,7 @@
+ 	size_t nb_archs = sizeof(seccomp_archs) / sizeof(SeccompArch);
+ 
+ 	struct sock_fprog program = { .len = 0, .filter = NULL };
+-	size_t nb_traced_syscalls;
++	size_t length_traced_syscalls;
+ 	size_t i, j, k;
+ 	int status;
+ 
+@@ -268,19 +299,20 @@
+ 	for (i = 0; i < nb_archs; i++) {
+ 		word_t syscall;
+ 
+-		nb_traced_syscalls = 0;
++		length_traced_syscalls = 0;
+ 
+-		/* Pre-compute the number of traced syscalls for this architecture.  */
++		/* Pre-compute the length of what traces syscalls for this architecture.  */
+ 		for (j = 0; j < seccomp_archs[i].nb_abis; j++) {
+ 			for (k = 0; sysnums[k].value != PR_void; k++) {
+ 				syscall = detranslate_sysnum(seccomp_archs[i].abis[j], sysnums[k].value);
+ 				if (syscall != SYSCALL_AVOIDER)
+-					nb_traced_syscalls++;
++					length_traced_syscalls += (is_mmap(sysnums[k].value)
++							? LENGTH_TRACE_MMAP : LENGTH_TRACE_SYSCALL);
+ 			}
+ 		}
+ 
+ 		/* Filter: if handled architecture */
+-		status = start_arch_section(&program, seccomp_archs[i].value, nb_traced_syscalls);
++		status = start_arch_section(&program, seccomp_archs[i].value, length_traced_syscalls);
+ 		if (status < 0)
+ 			goto end;
+ 
+@@ -292,14 +324,15 @@
+ 					continue;
+ 
+ 				/* Filter: trace if handled syscall */
+-				status = add_trace_syscall(&program, syscall, sysnums[k].flags);
++				status = (is_mmap(sysnums[k].value) ? add_trace_mmap : add_trace_syscall)
++					(&program, syscall, sysnums[k].flags);
+ 				if (status < 0)
+ 					goto end;
+ 			}
+ 		}
+ 
+ 		/* Filter: allow untraced syscalls for this architecture */
+-		status = end_arch_section(&program, nb_traced_syscalls);
++		status = end_arch_section(&program, length_traced_syscalls);
+ 		if (status < 0)
+ 			goto end;
+ 	}

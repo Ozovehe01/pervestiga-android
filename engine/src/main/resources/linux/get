@@ -109,16 +109,19 @@ how=$(of "$name") || { echo "$name: command not found" >&2; exit 127; }
 log=$(mktemp)
 fail() { grep -v '^$' "$log" | tail -n 8 >&2; echo "$name could not be installed: see above." >&2; rm -f "$log"; exit 127; }
 apt() {
-  listed || PATH=$rest apt-get update -qq >"$log" 2>&1 || return 1
-  PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >"$log" 2>&1
+  # A list that can't be had just now (a mirror being renewed) doesn't matter to a program that is in another. Without
+  # any (no internet), apt only warns.
+  listed || PATH=$rest apt-get update -qq -o Acquire::Retries=3 >"$log" 2>&1
+  compgen -G '/var/lib/apt/lists/*Packages*' >/dev/null || return 1
+  PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 "$@" </dev/null >"$log" 2>&1
 }
 # Two at once wait for each other.
 exec 9>/tmp/.pv-get.lock; flock 9 2>/dev/null
 if [ -z "$(real "$name")" ]; then
   echo "Installing $name…" >&2
   case "$how" in
-    pip:*) python3 -m pip install -q "${how#pip:}" >"$log" 2>&1 || fail ;;
-    npm:*) [ -n "$(real npm)" ] || apt nodejs npm || fail; PATH=$rest npm install -g "${how#npm:}" >"$log" 2>&1 || fail ;;
+    pip:*) python3 -m pip install -q "${how#pip:}" </dev/null >"$log" 2>&1 || fail ;;
+    npm:*) [ -n "$(real npm)" ] || apt nodejs npm || fail; PATH=$rest npm install -g "${how#npm:}" </dev/null >"$log" 2>&1 || fail ;;
     link:*) IFS=: read -r _ to package <<< "$how"; apt "$package" || fail; ln -sf "$(real "$to")" "/usr/local/bin/$name" ;;
     *) apt $how || fail ;;
   esac

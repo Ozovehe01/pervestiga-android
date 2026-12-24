@@ -77,18 +77,18 @@ class LinuxBox(
         made.writeText(version)
     }
 
-    /** The programs this machine gets by itself, and `phone`: written again when an update of the app changed them. */
+    /** The programs this machine gets by itself, and what opens a page or a file on the phone: written again when an update of the app changed them. */
     private fun tools(system: File) {
-        if (runCatching { listOf("get", "phone").all { File(system, "usr/local/lib/pervestiga/$it").readText() == part(it) } }.getOrDefault(false)) return
+        if (runCatching { listOf("get", "open").all { File(system, "usr/local/lib/pervestiga/$it").readText() == part(it) } }.getOrDefault(false)) return
         val tools = File(system, "usr/local/lib/pervestiga").apply { mkdirs() }
-        for (name in listOf("get", "phone")) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
+        for (name in listOf("get", "open")) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
+        File(tools, "phone").delete() // an earlier version's
         val bin = File(tools, "bin").apply { deleteRecursivelyNoFollow(); mkdirs() }
         fun link(name: String, to: String) = java.nio.file.Files.createSymbolicLink(File(bin, name).toPath(), File(to).toPath())
         for (name in Regex("NAMES=\"([^\"]+)\"").find(part("get"))!!.groupValues[1].split(' ').distinct()) link(name, "../get")
-        link("phone", "../phone")
         // What opens a page comes before any other of its name: the others look for a screen in here (pv_shell.sh).
         File(bin, ".open").mkdirs()
-        for (name in listOf("open", "xdg-open", "sensible-browser", "www-browser", "x-www-browser")) link(".open/$name", "../../phone")
+        for (name in listOf("open", "xdg-open", "sensible-browser", "www-browser", "x-www-browser")) link(".open/$name", "../../open")
         // So does Debian's installer, which finds nothing until it has the list of what there is.
         for (name in listOf("apt", "apt-get", "apt-cache")) link(".open/$name", "../../get")
         File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
@@ -107,7 +107,7 @@ class LinuxBox(
     fun phoneFiles(open: Boolean) {
         if (!root.isDirectory) return
         val shut = closed.apply { mkdirs() }
-        File(shut, "WAITING FOR ANDROID.txt").let { if (!it.isFile) it.writeText("Android is asking the user to let this terminal see the phone's files. Once they allow it the files are here, in /sdcard: look again then, nothing has to be started again. To be asked again, run: phone files\n") }
+        File(shut, "WAITING FOR ANDROID.txt").let { if (!it.isFile) it.writeText("Android is asking the user to let this terminal see the phone's files. Once they allow it the files are here, in /sdcard: look again then, nothing has to be started again. If they said no, using /sdcard asks them again.\n") }
         val to = File(if (open) PHONE else "/" + closed.relativeTo(root).path).toPath()
         File(root, "storage/emulated").mkdirs()
         File(root, PHONE).mkdirs()
@@ -324,12 +324,14 @@ class LinuxBox(
         private fun part(name: String) = LinuxBox::class.java.getResourceAsStream("/linux/$name")!!.use { it.reader().readText() }
 
         /** Android's: the programs in the app's native library folder. */
-        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, git: (own: Boolean) -> String? = { null }) = LinuxBox(
+        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, /** Where the phone's own files are. */ files: File? = null, git: (own: Boolean) -> String? = { null }) = LinuxBox(
             proot = File(libDir, "libproot.so"),
             prootEnv = buildMap {
                 put("LD_LIBRARY_PATH", libDir.path)
                 put("PROOT_LOADER", File(libDir, "libproot-loader.so").path)
                 File(libDir, "libproot-loader32.so").takeIf { it.isFile }?.let { put("PROOT_LOADER_32", it.path) }
+                // There Android refuses links, programs and file locks: PRoot gives them (proot/phone_files.c).
+                files?.let { put("PROOT_PHONE_FILES", it.path) }
             },
             // Android doesn't let an app make hard links (git and dpkg do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),

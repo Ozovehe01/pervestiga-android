@@ -1,0 +1,12 @@
+#!/bin/bash
+# Opens a page or a file on the phone, for whatever opens a browser or a document from the Linux in the app
+# (a sign-in, a server's page): it asks the app (engine/PhoneBridge.kt), which answers on this run's own port.
+[ $# -gt 0 ] || { echo "Say what to open: open https://… or open FILE" >&2; exit 2; }
+[ -n "${PV_PHONE:-}" ] && exec 3<>"/dev/tcp/127.0.0.1/${PV_PHONE%%:*}" 2>/dev/null || { echo "Open this on the phone: $*"; exit 0; }
+{
+  printf '%s\n%s\n' "${PV_PHONE#*:}" "$#"
+  for a in "$PWD" "$@"; do printf %s "$a" | base64 -w0; echo; done
+} >&3
+read -r code <&3
+cat <&3
+exit "${code:-1}"

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Puts the workspace's Linux into app/src/main/jniLibs/<abi>/ (scripts/linux.lock, sha256-checked).
 # Everything is named lib*.so because Android unpacks only those, into the one folder an app may run
-# programs from: libproot.so, libproot-loader.so (+ -loader32), libtalloc.so, libandroid-shmem.so, and
-# liblinux.so, which is the system itself, a .tar.gz (one per chip, so a phone downloads only its own):
+# programs from: libproot.so and libproot-loader.so (+ -loader32), which scripts/build-proot-android.sh builds,
+# the two libraries PRoot uses (libtalloc.so, libandroid-shmem.so), and liblinux.so, which is the system
+# itself, a .tar.gz (one per chip, so a phone downloads only its own):
 # Debian with Python and pip, the same image the cloud machine starts from (python:3.12-slim), so what
 # installs there installs here.
 #   scripts/fetch-linux.sh        the app's
 #   scripts/fetch-linux.sh host   the engine tests' PRoot, for this machine
+#   scripts/fetch-linux.sh image  the system alone, for this machine's chip (build/linux-host/linux.tgz)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 lock() { grep "^$1=" scripts/linux.lock | cut -d= -f2-; }
@@ -31,39 +33,39 @@ if [ "${1:-}" = host ]; then # PRoot for this machine, for the engine tests (bui
   sum "$t/p.apk" "$want"; tar -xzf "$t/p.apk" -C "$t" 2>/dev/null
   install -m 755 "$(ls "$t"/usr/bin/proot*)" build/linux-host/proot; rm -rf "$t"; exit 0
 fi
+# Python 3.12 of this machine compiles Python's own modules; without one the phone compiles them as it goes.
+PY=$(command -v python3.12 || echo -)
+system() { # termux arch, out: the system itself, from the image's layers
+  local d p n=0 layers=(); d=$(mktemp -d)
+  for p in $(lock "image.$1"); do n=$((n + 1)); layer "$p" "$d/layer.$n"; layers+=("$d/layer.$n"); done
+  python3 -I scripts/linux-image.py "$2" "$PY" "${layers[@]}"; rm -rf "$d"
+}
+if [ "${1:-}" = image ]; then mkdir -p build/linux-host; system "$(uname -m)" build/linux-host/linux.tgz; exit 0; fi
 one() { # termux arch, abi
-  local d=app/src/main/jniLibs/$2 mark=build/linux-markers/$2 t p n url want layers=()
+  local d=app/src/main/jniLibs/$2 mark=build/linux-markers/$2 t p url want
   local key; key=$(cat scripts/linux.lock scripts/fetch-linux.sh scripts/linux-image.py | sha256sum | cut -d' ' -f1)
-  if [ "$(cat "$mark" 2>/dev/null)" = "$key" ] && [ -f "$d/libproot.so" ] && [ -f "$d/liblinux.so" ]; then return 0; fi
+  if [ "$(cat "$mark" 2>/dev/null)" = "$key" ] && [ -f "$d/libtalloc.so" ] && [ -f "$d/liblinux.so" ]; then return 0; fi
   t=$(mktemp -d); mkdir -p "$d" build/linux-markers
-  for p in proot talloc shmem; do
+  for p in talloc shmem; do
     read -r url want <<< "$(lock "$p.$1")"
     curl -fsSL --retry 4 -o "$t/$p.deb" "https://packages.termux.dev/apt/termux-main/$url"
     sum "$t/$p.deb" "$want"; dpkg-deb -x "$t/$p.deb" "$t/$p"
   done
-  n=0
-  for p in $(lock "image.$1"); do n=$((n + 1)); layer "$p" "$t/layer.$n"; layers+=("$t/layer.$n"); done
   local u=data/data/com.termux/files/usr
   # Android's package manager unpacks only names ending in .so, so libtalloc.so.2 is asked for by a shorter name (same bytes, padded).
-  python3 -I - "$t/proot/$u/bin/proot" "$d/libproot.so" "$(ls "$t/talloc/$u"/lib/libtalloc.so.2.*)" "$d/libtalloc.so" <<'PY'
+  python3 -I - "$(ls "$t/talloc/$u"/lib/libtalloc.so.2.*)" "$d/libtalloc.so" <<'PY'
 import sys
-a = sys.argv[1:]
-for src, dst in ((a[0], a[1]), (a[2], a[3])):
-    b = open(src, "rb").read()
-    old = b"libtalloc.so.2\0"
-    assert b.count(old) == 1, (src, b.count(old))
-    open(dst, "wb").write(b.replace(old, b"libtalloc.so\0\0\0"))
+b = open(sys.argv[1], "rb").read()
+old = b"libtalloc.so.2\0"
+assert b.count(old) == 1, b.count(old)
+open(sys.argv[2], "wb").write(b.replace(old, b"libtalloc.so\0\0\0"))
 PY
-  cp "$t/proot/$u/libexec/proot/loader" "$d/libproot-loader.so"
-  [ -f "$t/proot/$u/libexec/proot/loader32" ] && cp "$t/proot/$u/libexec/proot/loader32" "$d/libproot-loader32.so"
   cp "$t/shmem/$u/lib/libandroid-shmem.so" "$d/libandroid-shmem.so"
-  python3 -I scripts/linux-image.py "$t/linux.tgz" "$PY" "${layers[@]}"
+  system "$1" "$t/linux.tgz"
   rm -f "$d/libalpine.so"; mv "$t/linux.tgz" "$d/liblinux.so"
-  chmod 755 "$d"/lib{proot,proot-loader,talloc,android-shmem}*.so
+  chmod 755 "$d"/lib{talloc,android-shmem}.so
   rm -rf "$t"; echo "$key" > "$mark"; echo "linux ($2)"
 }
-# Python 3.12 of this machine compiles Python's own modules; without one the phone compiles them as it goes.
-PY=$(command -v python3.12 || echo -)
 one aarch64 arm64-v8a & P1=$!
 one arm armeabi-v7a & P2=$!
 one x86_64 x86_64 & P3=$!

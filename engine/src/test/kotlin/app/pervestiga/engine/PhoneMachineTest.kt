@@ -37,7 +37,8 @@ class PhoneMachineTest {
             box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { own -> "[user]\n\tname = ${if (own) "Ada" else "gate"}\n" })
             box.prepare()
         }
-        @AfterClass @JvmStatic fun tearDown() = dir.deleteRecursivelyNoFollow()
+        /** A command that was just stopped may still be putting its last words away. */
+        @AfterClass @JvmStatic fun tearDown() { for (n in 1..20) { if (runCatching { dir.deleteRecursivelyNoFollow() }.isSuccess) return; Thread.sleep(100) }; dir.deleteRecursivelyNoFollow() }
     }
 
     private val tmp = Files.createTempDirectory(dir.toPath(), "t").toFile()
@@ -86,20 +87,38 @@ class PhoneMachineTest {
         assertEquals("/work\n\n", sh("pwd; echo \"\$NAME\"", machine("other")).text) // another note's own
     }
 
-    @Test fun thePhoneAnswersFromItsOwnLinux() {
-        val asked = mutableListOf<String>()
+    @Test fun whatACommandOpensOpensOnThePhone() {
+        val asked = mutableListOf<List<String>>()
         val sd = File(tmp, "sdcard").apply { mkdirs(); File(this, "a.txt").writeText("on the phone\n") }
-        val p = PhoneMachine(box, File(tmp, "notes/bridge"), scope, { emptyList() }, phone = { args, byUser, file ->
-            asked += "$byUser ${args.joinToString("|")}"
-            when (args.first()) {
-                "read" -> PhoneSaid(file(args[1]).readText())
-                "no" -> throw app.pervestiga.core.FriendlyException("Not that.")
-                else -> PhoneSaid("done")
-            }
+        val p = PhoneMachine(box, File(tmp, "notes/bridge"), scope, { emptyList() }, phone = { what, file ->
+            asked += what
+            if (what.first() == "no") throw app.pervestiga.core.FriendlyException("Not that.")
+            PhoneSaid(what.firstOrNull { "://" in it }?.let { "page" } ?: what.joinToString("") { file(it).readText() })
         }, phoneFiles = PhoneFilesHere(sd, { true }))
-        val o = sh("printf 'two\\nlines' | phone say - \"it's 5\"; echo hi > here.txt; phone read here.txt; phone read /sdcard/a.txt; cat /sdcard/a.txt; xdg-open https://example.com; phone no; echo \$?; env -u PV_PHONE phone x", p)
-        assertEquals("done\nhi\non the phone\non the phone\ndone\nNot that.\n1\nphone works in the terminal you type in yourself.\n", o.text)
-        assertEquals(listOf("false say|two\nlines|it's 5", "false read|here.txt", "false read|/sdcard/a.txt", "false open|https://example.com", "false no"), asked)
+        val o = sh("echo hi > here.txt; open here.txt /sdcard/a.txt; xdg-open 'https://example.com/?a=1&b=2'; python3 -c 'import webbrowser as w; w.open(\"http://localhost:8000\")'; open no; echo \$?; env -u PV_PHONE xdg-open https://x.y", p)
+        assertEquals("hi\non the phone\npage\npage\nNot that.\n1\nOpen this on the phone: https://x.y\n", o.text)
+        assertEquals(listOf(listOf("here.txt", "/sdcard/a.txt"), listOf("https://example.com/?a=1&b=2"), listOf("http://localhost:8000"), listOf("no")), asked)
+    }
+
+    /** As on a computer: the user's terminal opens where their files are; the Assistant's own work isn't left among them. */
+    @Test fun theUsersTerminalOpensInTheirFiles() = runBlocking {
+        val sd = File(tmp, "sdcard3").apply { File(this, "Documents/essay").mkdirs(); File(this, "Documents/essay/one.txt").writeText("mine\n") }
+        val tty = app.pervestiga.core.Tty(80, 24)
+        suspend fun typed(p: PhoneMachine, command: String, tab: Int = 1): ShellOutput { var r = p.run(command, 10.0, tty = tty, tab = tab); while (r.done == null) r = p.poll(r.job, 0, 10.0); return r }
+        fun note(name: String) = PhoneMachine(box, File(tmp, "notes/$name"), scope, { emptyList() }, phoneFiles = PhoneFilesHere(sd, { true }))
+        val p = note("mine")
+        assertEquals("/work\n", sh("pwd", p).text)
+        assertEquals("/sdcard", p.jobs().cwd)
+        assertEquals(listOf("Documents/"), p.complete("cd Doc").options)
+        assertEquals("Documents", typed(p, "ls").text.trim())
+        assertEquals("/sdcard/Documents/essay", typed(p, "cd Documents/essay && cat one.txt").cwd)
+        // One shell for both from then on, and where the user put it, it stays.
+        assertEquals("/sdcard/Documents/essay\n", sh("pwd", p).text)
+        assertEquals("/work", typed(p, "cd /work").cwd); assertEquals("/work", typed(note("mine"), "true").cwd)
+        assertEquals("/sdcard", typed(p, "true", tab = 2).cwd)
+        // Something is there for them in the note's folder: they are where it is.
+        val q = note("made"); sh("echo 1 > app.py", q)
+        assertEquals("/work", q.jobs().cwd); assertEquals("app.py", typed(q, "ls").text.trim())
     }
 
     /** Nobody has to know a command for it: looking for the phone's files asks for them, and they are there when it is allowed. */
@@ -107,7 +126,7 @@ class PhoneMachineTest {
         val sd = File(tmp, "sdcard2/Download").apply { mkdirs(); File(this, "cv.txt").writeText("mine\n") }.parentFile!!
         var open = false; var allow = false
         val asked = mutableListOf<Boolean>()
-        val p = PhoneMachine(box, File(tmp, "notes/files"), scope, { emptyList() }, phoneFiles = PhoneFilesHere(sd, { open }) { needed -> asked += needed; if (allow) open = true })
+        val p = PhoneMachine(box, File(tmp, "notes/files"), scope, { emptyList() }, phoneFiles = PhoneFilesHere(sd, { open }) { needed, asking -> asked += needed; if (needed) asking(); if (allow) open = true })
         assertEquals("hi\n", sh("echo hi", p).text); assertEquals(emptyList<Boolean>(), asked)
         // Refused: it says so, and no folder looks empty.
         assertTrue(sh("ls /sdcard/", p).text.trim().endsWith("WAITING FOR ANDROID.txt"))
@@ -272,21 +291,6 @@ class PhoneMachineTest {
         val now = m.jobs()
         assertEquals(listOf("echo started; sleep 60", "echo quick", "sleep 30"), now.jobs.map { it.command })
         assertEquals(3, machine().jobs().jobs.size) // the terminal reads the same when the app is opened again
-    }
-
-    @Test fun aPairedPhoneRunsAnyNumberOfPrograms() {
-        // adb stands in for the phone: it says it is there, which Android it is, and writes down what it was told.
-        sh("mkdir -p /work/bin /root/.android; echo 5 > /root/.android/pervestiga-port; cat > /work/bin/adb <<'E'\n#!/bin/bash\n[ \"$1\" = -s ] && shift 2\ncase \"$*\" in get-state) echo device ;; *getprop*) cat /work/sdk ;; shell*) echo \"$*\" >> /work/told ;; esac\nE\nchmod +x /work/bin/adb")
-        fun control(sdk: Int, how: String = "") = sh("rm -f /work/told; echo $sdk > /work/sdk; PV_PHONE=1:x PATH=/work/bin:\$PATH phone control $how; cat /work/told 2>/dev/null").text
-        assertTrue(control(30).trim().endsWith("ends it."))
-        val on = control(34)
-        assertTrue(on, on.endsWith("Android's limit of 32 programs at once is lifted too.\nshell settings put global settings_enable_monitor_phantom_procs false\n"))
-        assertFalse("lifted" in control(34)) // done once
-        val off = control(34, "off")
-        assertTrue(off, "shell settings delete global settings_enable_monitor_phantom_procs\nshell settings put global adb_wifi_enabled 0" in off)
-        sh("echo 5 > /root/.android/pervestiga-port")
-        assertTrue("max_phantom_processes 2147483647" in control(31))
-        assertTrue("delete activity_manager max_phantom_processes" in control(31, "off"))
     }
 
     @Test fun aProgramIsAnsweredAtOnceAndItsScreenComesBack() = runBlocking {

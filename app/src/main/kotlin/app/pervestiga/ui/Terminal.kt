@@ -389,10 +389,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.Shell(machine: Machin
         }
         else if (blocks.isEmpty() && problem == null) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (!ready) Arc()
-            else Column {
-                Muted(if (!phone) "A Linux computer for this note. What you install stays, and the Assistant uses the same one. For more room, drag or tap the bar at the top." else if (folders.isEmpty()) "Linux on this phone. What you install stays, and the Assistant uses the same one." else "Linux on this phone, with ${folders.joinToString(", ") { it.name }}. What you change there is saved in ${if (folders.size == 1) "your folder" else "your folders"}.")
-                if (phone && folders.isEmpty()) TextBtn("Work in a folder on this phone", add, underline = true)
-            }
+            else if (!phone) Muted("A Linux computer for this note. What you install stays, and the Assistant uses the same one. For more room, drag or tap the bar at the top.")
+            else Muted(
+                (if (term.cwd == "/sdcard") "A Linux terminal in your phone’s own files. " else "A Linux terminal on this phone${if (folders.isEmpty()) "" else ", with ${folders.joinToString(", ") { it.name }}"}. Your phone’s files are in /sdcard, once you allow it when Android asks. ") +
+                    "ls lists what is here, cd Documents goes into a folder. To have Claude Code work on them: npm install -g @anthropic-ai/claude-code, then claude. What you install stays.",
+            )
         }
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), list, reverseLayout = true, verticalArrangement = Arrangement.Top) {
             problem?.let { item("problem") { Notice(it, Modifier.padding(vertical = 8.dp), onDismiss = { problem = null }) } }

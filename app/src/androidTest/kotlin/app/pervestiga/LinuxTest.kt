@@ -21,7 +21,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LinuxTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val box = LinuxBox.android(File(context.applicationInfo.nativeLibraryDir), File(context.filesDir, "linux"), android.os.Process::sendSignal)
+    private val box = LinuxBox.android(File(context.applicationInfo.nativeLibraryDir), File(context.filesDir, "linux"), android.os.Process::sendSignal, files = android.os.Environment.getExternalStorageDirectory())
     private val work = File(context.filesDir, "linux-test").apply { deleteRecursivelyNoFollow(); mkdirs() }
 
     // The CI's 32-bit run is ARM code translated on an x86 machine, where one program can't trace another.
@@ -62,7 +62,8 @@ class LinuxTest {
     @Test fun installsAndUsesEverything() {
         assertEquals("4950\n", ok("python3 -c 'print(sum(range(100)))'"))
         ok("pip install modal && modal --version && pip install numpy && python3 -c 'import modal, numpy; print(numpy.arange(4).sum())'", 400_000).let { assertTrue(it, it.trim().endsWith("6") && "Successfully installed" in it) }
-        // git isn't there yet: asking for it installs it (Debian's own installer, dpkg and all).
+        // git isn't there (another test may have had it): asking for it installs it (Debian's own installer, dpkg and all).
+        sh("apt-get purge -y -qq git", timeoutMs = 200_000)
         ok("git init -q -b main . && git config user.name T && git config user.email t@example.com && echo one > f && git add f && git commit -qm first && echo two >> f && git diff --stat && git commit -qam second && git log --oneline", 400_000)
             .let { assertTrue(it, "Installing git…" in it && "first" in it && "second" in it) }
         assertTrue(ok("git clone -q --depth 1 https://github.com/octocat/Hello-World.git h && ls h", 120_000).contains("README"))
@@ -102,8 +103,26 @@ class LinuxTest {
             until("the command that waited") { all(named.job).let { it.done?.exit == 0 && "theirs.txt" in it.text } }
             assertEquals("made here\n", phone("cat /sdcard/Download/pv-test/ours.txt"))
             until("the app in front again") { "MainActivity" in top() }
+            // And it is a folder as on a computer: everything runs there, Claude Code too.
+            suspend fun typed(command: String): String {
+                val said = StringBuilder(); var r = m.run(command, 20.0, tty = tty, tab = 3)
+                while (true) { said.append(r.text); if (r.done != null) break; r = m.poll(r.job, r.at, 20.0) }
+                android.util.Log.i("LinuxTest", "$ $command\n$said\n-> ${r.done}")
+                return said.toString()
+            }
+            assertEquals("/sdcard", typed("pwd").trim())
+            for (f in listOf("phone-files.sh", "claude-code.sh", "claude-code.mjs")) m.write("/root/$f", javaClass.classLoader!!.getResource(f)!!.readText())
+            typed("bash ~/phone-files.sh /sdcard/Download/pv-test/work").let { assertTrue(it, it.trim().endsWith("ALL GOOD")) }
+            typed("bash ~/claude-code.sh /sdcard/Download/pv-test/claude").let { assertTrue(it, "ALL DONE" in it && it.trim().endsWith("print('two')")) }
+            assertEquals("print('two')\n", phone("cat /sdcard/Download/pv-test/claude/made.py"))
         }
         phone("rm -r /sdcard/Download/pv-test")
+    }
+
+    /** What npm does with each file it stores, many at once: a file must never seem gone while it gets and loses a name. */
+    @Test fun aFileKeepsItsNamesWhileManyUseIt() {
+        File(work, "names.py").writeText(javaClass.classLoader!!.getResource("names.py")!!.readText())
+        assertEquals("fine left: 0\nupdated: new new 2\n", ok("python3 names.py /work 1000", 200_000))
     }
 
     /** A server started in the terminal is at this phone's own address, so its link opens in the phone's browser. */

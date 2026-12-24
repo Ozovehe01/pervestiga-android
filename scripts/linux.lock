@@ -1,11 +1,9 @@
 # The Linux a workspace runs on the phone (engine/LinuxBox.kt), pinned by sha256: scripts/fetch-linux.sh.
-# PRoot (GPL-2.0, source: github.com/termux/proot), talloc (LGPL-3.0, talloc.samba.org) and
+# PRoot (GPL-2.0, source: github.com/termux/proot, built with what proot/ adds: scripts/build-proot-android.sh), talloc (LGPL-3.0, talloc.samba.org) and
 # libandroid-shmem (BSD-3-Clause, github.com/termux/libandroid-shmem), as Termux builds them for Android; run as programs of their
 # own, never linked into the app. 
 # image.*: python:3.12-slim-trixie (Debian 13, Python 3.12.16) as published 2026-12-19; its layers, in order.
-proot.aarch64=pool/main/p/proot/proot_5.1.107.105_aarch64.deb da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439
-proot.arm=pool/main/p/proot/proot_5.1.107.105_arm.deb 6f09d7c90c516b1d83a4260fa7cb6735d3b80bb672b2a7a94cecb2f72382d72e
-proot.x86_64=pool/main/p/proot/proot_5.1.107.105_x86_64.deb 34ffe5451db21351365202c4932b0713d668628c34aad4a04046fe2dacc9e388
+proot.source=https://github.com/termux/proot/archive/v5.1.107.105.zip d41ccba799f2998b19f13b89cf1bcc756cdd1f264f8d74f41fbf6bcf77990971
 talloc.aarch64=pool/main/libt/libtalloc/libtalloc_2.6.0_aarch64.deb 9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d
 talloc.arm=pool/main/libt/libtalloc/libtalloc_2.6.0_arm.deb 4d158f3035a909f68ee3fe52533101b9437d3ee780382c54f5e4128ee66e96dc
 talloc.x86_64=pool/main/libt/libtalloc/libtalloc_2.6.0_x86_64.deb 55769ac31bb6ff4ac4ef3df9e12d4d78a48ac788047d3b45581bdcf577c93fff

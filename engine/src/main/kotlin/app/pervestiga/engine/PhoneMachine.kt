@@ -56,8 +56,11 @@ class PhoneHome(
 class PhoneFilesHere(
     val at: File,
     val open: () -> Boolean,
-    /** Has Android ask the user. Needed for what comes next: it waits for the answer. Otherwise it asks once, ever, and nothing waits. */
-    val ask: suspend (needed: Boolean) -> Unit = {},
+    /**
+     * Has Android ask the user, and waits for the answer ([asking] is called as it asks): always when what comes next
+     * needs them, otherwise once, ever, when they first use the terminal.
+     */
+    val ask: suspend (needed: Boolean, asking: () -> Unit) -> Unit = { _, _ -> },
 )
 
 /**
@@ -77,13 +80,13 @@ class PhoneMachine(
     private val folders: suspend (onChange: (PhoneChange) -> Unit) -> List<PhoneHome>,
     /** Held while a command runs, so the phone doesn't stop the app under it. */
     private val awake: (Boolean) -> Unit = {},
-    /** What the `phone` command does here ([PhoneBridge]); null when it does nothing. */
-    private val phone: PhoneCommands? = null,
+    /** Opens a page or a file on the phone ([PhoneBridge]); null when nothing does. */
+    private val phone: PhoneOpens? = null,
     /** The phone's own files, seen in /sdcard once the user has opened them; null where there are none. */
     private val phoneFiles: PhoneFilesHere? = null,
 ) : PhoneShell {
     @Serializable
-    private data class Shell(val cwd: String = LinuxBox.WORK, val env: String = "")
+    private data class Shell(val cwd: String = LinuxBox.WORK, val env: String = "", /** The user has been in it. */ val used: Boolean = false)
     @Serializable
     private data class Past(val jobs: List<TerminalJob> = emptyList())
 
@@ -105,8 +108,7 @@ class PhoneMachine(
         if (!files.open()) {
             box.phoneFiles(false)
             val needed = PHONE_PATH.containsMatchIn(named)
-            if (needed) t?.say("Android is asking you to let this terminal see your phone’s files. Allow it, then come back.\n")
-            if (needed || t?.own == true) files.ask(needed)
+            if (needed || t?.own == true) files.ask(needed) { t?.say("Android is asking you to let this terminal see your phone’s files. Allow it, then come back.\n") }
         }
         box.phoneFiles(files.open())
     }
@@ -133,9 +135,19 @@ class PhoneMachine(
 
     private suspend fun homes() = folders(::took).filter { ':' !in it.name }
 
-    /** Until a command has left the shell somewhere, it is in the user's folder when they connected one. */
-    private suspend fun settle(tab: Int = 1) {
-        if (!shellFile(tab).exists()) shells[tab] = Shell(homes().singleOrNull()?.let { "${LinuxBox.WORK}/${it.name}" } ?: LinuxBox.WORK)
+    /**
+     * Until a command has left the shell somewhere, it is in the user's folder when they connected one. The user's
+     * own terminal opens in the phone's files, as a computer's does in theirs, unless something was made for them
+     * in the note's folder. The Assistant, working by itself, stays in the note's folder: what it makes along the way isn't left among theirs.
+     */
+    private suspend fun settle(tab: Int = 1, own: Boolean = false) {
+        val homes = homes()
+        if (!shellFile(tab).exists()) shells[tab] = Shell(homes.singleOrNull()?.let { "${LinuxBox.WORK}/${it.name}" } ?: LinuxBox.WORK)
+        if (own) shells[tab] = start(shell(tab), homes)
+    }
+    private fun start(s: Shell, homes: List<PhoneHome>): Shell {
+        val bare = work.files.list().orEmpty().all { n -> homes.any { it.name == n } }
+        return if (!s.used && s.cwd == LinuxBox.WORK && bare && phoneFiles?.open() == true) s.copy(cwd = PHONE_FILES) else s
     }
 
     // ------------------------------------------------------------------ jobs
@@ -178,13 +190,13 @@ class PhoneMachine(
         awake(true)
         try {
             if (!box.ready) { t.say("Setting up Linux (first use only)…\n"); box.prepare() }
-            settle(t.tab)
+            openFor("${t.command}\n${shell(t.tab).cwd}", t)
+            settle(t.tab, t.own)
             val at = shell(t.tab)
-            openFor("${t.command}\n${at.cwd}", t)
             val here = sync.withLock { bringIn(t, "${t.command}\n${at.cwd}") }
             // Someone at the terminal decides how long their own command goes on.
             val time = if (t.tty != null) null else (limit ?: MachineLimits.COMMAND_S) * 1000L
-            val bridge = phone?.let { PhoneBridge(it, asked = t.tty != null) { p -> place(whole(p), here) } }
+            val bridge = phone?.let { PhoneBridge(it) { p -> place(whole(p), here) } }
             // An answer goes in two pieces: whole, one about its size would be taken for a new size (LinuxBox.SIZE).
             val answers = TerminalAnswers()
             try {
@@ -195,7 +207,7 @@ class PhoneMachine(
                 exit = end.exit
                 if (end.timedOut) t.why = "limit"
                 if (exit == LinuxBox.KILLED) t.say(ENDED_BY_PHONE)
-                if (!t.gone) keep(t.tab, Shell(end.cwd, end.kept))
+                if (!t.gone) keep(t.tab, Shell(end.cwd, end.kept, at.used || t.own))
             } finally {
                 bridge?.close()
                 t.keys?.close()
@@ -308,7 +320,8 @@ class PhoneMachine(
 
     override suspend fun jobs(): TerminalNow = withContext(Dispatchers.IO) {
         settle()
-        TerminalNow((past + tasks.values.filter { !it.gone }.map(::shown)).takeLast(SHOWN_JOBS), shell().cwd, tabs = others().map { TerminalTab(it, shell(it).cwd) })
+        val homes = homes()
+        TerminalNow((past + tasks.values.filter { !it.gone }.map(::shown)).takeLast(SHOWN_JOBS), start(shell(), homes).cwd, tabs = others().map { TerminalTab(it, start(shell(it), homes).cwd) })
     }
 
     override suspend fun clear(tab: Int, close: Boolean) = withContext(Dispatchers.IO) {
@@ -327,7 +340,7 @@ class PhoneMachine(
     override suspend fun complete(line: String, tab: Int): Completion = withContext(Dispatchers.IO) {
         if (!box.available || !box.ready) return@withContext Completion()
         settle(tab)
-        val at = shell(tab)
+        val at = start(shell(tab), homes())
         val said = StringBuilder()
         val end = box.run(COMPLETE, work.files, at.cwd, 6_000, ENV + mapOf("PV_LINE" to line), at.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), onOutput = { said.append(it) })
         if (end.timedOut) return@withContext Completion()
@@ -492,13 +505,16 @@ class PhoneMachine(
         private const val TAIL = 12_000L
         private val json = Json { ignoreUnknownKeys = true }
         /** Android ends an app's programs when they are many (32 across the phone, from Android 12) or take much memory; it doesn't say so itself. */
-private const val ENDED_BY_PHONE = "\nProcess killed, most likely by Android's memory or process limit. Run it in the cloud or in smaller parts, or lift the process limit with: phone control\n"
+private const val ENDED_BY_PHONE = "\nProcess killed, most likely by Android's memory or process limit. Run it in the cloud or in smaller parts, or, on Android 14 and later, turn on “Disable child process restrictions” in the phone's Developer options.\n"
+
+/** Where the user's terminal opens: the phone's own files. */
+private const val PHONE_FILES = "/sdcard"
 
 /** Where Android's programs know the phone's files to be. */
 private val PHONE_PATH = Regex("(?<![\\w./-])/(?:sdcard|storage|mnt/phone)(?![\\w.-])")
 
 /** What an agent the user starts here (Claude Code, Codex) is told of the phone. */
-private const val ABOUT_PHONE = "This is a Linux inside an app on the user's Android phone. The phone's own files (Download, Documents, DCIM and the rest) are in /sdcard. If /sdcard holds only a note that Android is asking, tell the user to allow it on their screen, or run `phone files`, which asks and waits for them; the files are then there at once, without starting again. Changes in /sdcard are made to the user's real files and nothing keeps a copy, so change or delete there only what they asked for. Folders the user connected to this note are in /work by name. `phone help` lists what else the phone can do from here: open, share, copy, photo, notify and more."
+private const val ABOUT_PHONE = "This is a Linux inside an app on the user's Android phone. The phone's own files (Download, Documents, DCIM and the rest) are in /sdcard, and it works as a folder on a computer does: programs, git, npm and Python environments run there. /mnt/phone is the same folder. Names there don't tell capitals from small letters and can't hold : * ? \" < > |, and a file has one name only (no hard links). If /sdcard holds only a note that Android is asking, tell the user to allow it on their screen; the files are then there at once, without starting again. Changes in /sdcard are made to the user's real files and nothing keeps a copy, so change or delete there only what they asked for. Folders the user connected to this note are in /work by name."
 
 /** What Tab offers (the web's pv_complete.sh). */
 private val COMPLETE by lazy { PhoneMachine::class.java.getResourceAsStream("/linux/complete")!!.use { it.reader().readText() } }
