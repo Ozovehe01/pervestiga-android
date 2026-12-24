@@ -254,7 +254,8 @@ fun MarkdownBlockEditor(state: MarkdownBlockState, label: String, modifier: Modi
     val activeTo = if (focused) text.indexOf('\n', state.selectionMax).let { if (it < 0) text.length else it } else -1
     val spans = remember(text, activeFrom, activeTo) { liveSpans(text, activeFrom, activeTo) }
     val formulas = rememberFormulas(renderedMath(text, spans), colors.text)
-    val view = remember(spans, formulas) { liveView(text, spans) { it in formulas } }
+    // By the text too: plain words have the same (no) formatting before and after a change.
+    val view = remember(text, spans, formulas) { liveView(text, spans) { it in formulas } }
     val density = LocalDensity.current
     val widths = remember(formulas, density) { formulas.mapValues { with(density) { it.value.width.toSp() } } }
     val transform = remember(view, colors, widths) { LiveTransformation(text, view, colors, widths) }
