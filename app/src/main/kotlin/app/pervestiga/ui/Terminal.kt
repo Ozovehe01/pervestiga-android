@@ -458,7 +458,7 @@ private fun firstWord(command: String) = commandShown(command).trim().substringB
 private fun LazyListScope.ran(tab: String, term: Terminal, b: Ran, live: Boolean, seen: Int, onPick: (String) -> Unit, onAgain: () -> Unit) {
     val lines = b.screen.show(live)
     if (!b.problem.isNullOrEmpty() || longWhy(b) != null) item("$tab ${b.key} why") { Text(longWhy(b) ?: b.problem.orEmpty(), style = Type.sm, color = t.fail) }
-    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("Ended when the cloud computer restarted. Your files are safe.", style = Type.sm) }
+    if (b.done?.why == RESTARTED) item("$tab ${b.key} restarted") { Muted("Ended when the cloud machine restarted. Your files are safe.", style = Type.sm) }
     for (from in (0 until lines.size step PIECE).reversed()) item("$tab ${b.key} $from") {
         SelectionContainer { Text(dressed(lines.subList(from, minOf(from + PIECE, lines.size)), t, onPick.takeIf { live }), Modifier.fillMaxWidth(), style = MONO, color = t.fg.copy(alpha = 0.86f)) }
     }

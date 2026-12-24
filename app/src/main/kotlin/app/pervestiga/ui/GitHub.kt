@@ -247,7 +247,7 @@ internal fun AskedToSave(folder: String, repo: String, message: String, where: S
     val all = remember(chosen) { machines() }
     val place = where.ifEmpty { if (all?.cloud != null) Machines.CLOUD else Machines.PHONE }
     val machine = all?.at(place)
-    if (machine == null) Muted("That computer isn’t used in this note now. Choose where the Assistant works in its menu.")
+    if (machine == null) Muted("That machine isn’t used in this note now. Choose where the Assistant works in its menu.")
     else SaveToGitHub(rememberGitHub(), machine, place == Machines.PHONE, folder, repo, message)
 }
 

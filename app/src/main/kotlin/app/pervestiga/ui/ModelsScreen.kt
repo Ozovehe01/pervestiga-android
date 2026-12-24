@@ -73,7 +73,7 @@ fun ModelsScreen(onHome: () -> Unit, onSettings: () -> Unit) {
                     AccountButton(onSettings)
                 }
                 Text("Models", Modifier.padding(top = 8.dp), style = Type.h1, color = t.fg)
-                Muted("Your lab, and every public model on Hugging Face.", Modifier.padding(top = 8.dp))
+                Muted("The models in your lab, and every public one on Hugging Face.", Modifier.padding(top = 8.dp))
                 FindModels(onGot = { reload++ })
                 error?.let { Notice(it, Modifier.padding(top = 16.dp), actions = listOf(NoticeAction("Try again") { reload++ })) }
                 if (entries == null && error == null) Working("Loading…", Modifier.padding(top = 20.dp))

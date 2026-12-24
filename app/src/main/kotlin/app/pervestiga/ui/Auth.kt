@@ -162,7 +162,7 @@ fun LoginScreen(startInSignUp: Boolean) {
                 { signin = !signin; error = null }, Modifier.fillMaxWidth().padding(top = 4.dp), center = true,
             )
             if (signin && canResend) TextBtn("Resend confirmation email", ::resend, Modifier.fillMaxWidth(), enabled = !loading, center = true)
-            if (!signin) Text("No card. 100 AI requests and 20 GPU runs a day.", Modifier.fillMaxWidth().padding(top = 8.dp), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
+            if (!signin) Text("Free, with no card. Your notes stay on this phone, with a private copy in your account.", Modifier.fillMaxWidth().padding(top = 8.dp), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
             Row(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
                 TextBtn("Privacy", { uri.openUri(BuildConfig.WEB_URL + "/privacy") }, style = Type.xs)
                 TextBtn("Terms", { uri.openUri(BuildConfig.WEB_URL + "/terms") }, style = Type.xs)
