@@ -44,7 +44,7 @@ private fun colour(c: Int, t: Tokens): Color = when {
     else -> Color(step((c - 16) / 36), step((c - 16) / 6 % 6), step((c - 16) % 6))
 }
 private fun step(v: Int) = if (v == 0) 0 else 55 + v * 40
-private fun TextLook.span(t: Tokens, text: String): SpanStyle {
+internal fun TextLook.span(t: Tokens, text: String): SpanStyle {
     // Bold in the eight plain colours is the bright one, as terminals have always shown it.
     val front = fg?.let { colour(if (bold && it < 8) it + 8 else it, t) }
     // A program that paints its ground black means the terminal's own.

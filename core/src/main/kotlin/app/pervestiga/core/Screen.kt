@@ -291,7 +291,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
             if (n > 0) {
                 val gone = rows.removeAt(top)
                 rows.add(bottom, blank())
-                if (top == 0 && main == null) { past.addLast(gone); if (past.size > HISTORY) past.removeFirst() }
+                if (top == 0 && main == null) { past.addLast(gone); if (past.size > HISTORY) { past.removeFirst(); lost++ } }
             } else { rows.removeAt(bottom); rows.add(top, blank()) }
         }
     }
@@ -377,6 +377,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         href = null
         soften()
         main = null
+        lost += past.size
         past.clear()
         rows = MutableList(lines) { blank() }
         stops.clear(); noStops = false
@@ -413,7 +414,7 @@ class Screen(columns: Int = 80, lines: Int = 24) {
                 if (what == 0) erase(y, x, columns)
                 if (what == 1) erase(y, 0, x + 1)
                 for (k in 0 until lines) if (what == 2 || (what == 0 && k > y) || (what == 1 && k < y)) erase(k, 0, columns)
-                if (what == 3) past.clear()
+                if (what == 3) { lost += past.size; past.clear() }
             }
             'K' -> { val what = n(0, 0); if (what < 3) erase(y, if (what == 0) x else 0, if (what == 1) x + 1 else columns) }
             'X' -> { go(x, y); erase(y, x, x + n()) }
@@ -629,6 +630,60 @@ class Screen(columns: Int = 80, lines: Int = 24) {
         }
         return linked(out, columns)
     }
+
+    // Row by row, for a terminal whose view is as large as its screen (a computer's).
+
+    /** A row as it is on the screen: a letter for each cell, none in the second half of a wide one. [on]: broken only for lack of width. */
+    class Seen(val ch: Array<String>, val look: Array<TextLook>, val on: Boolean)
+    private val above get() = if (main == null) past.size else 0
+    /** How many rows there are: those that went up, then the screen's. A program that has the whole screen has only that. */
+    val height get() = above + rows.size
+    /** Rows that are gone for good: counted from there, a row's number stays its own. */
+    var lost = 0L; private set
+    /** The cursor's row among them. */
+    val caretRow get() = above + y
+    private fun row(at: Int) = if (at < above) past[at] else rows[at - above]
+
+    /** The rows, their web addresses as links: those a program made, and those that read as one, also where one goes on in the next row. */
+    fun rows(from: Int, until: Int): List<Seen> {
+        val a = maxOf(0, from)
+        val b = minOf(height, until)
+        if (a >= b) return emptyList()
+        // An address can be a few rows long: the lines around are read too, each whole.
+        var first = maxOf(0, a - 12)
+        while (first > 0 && row(first - 1).on) first--
+        var last = minOf(height, b + 12)
+        while (last < height && row(last - 1).on) last++
+        val seen = (first until last).map { k -> row(k).let { Seen(it.ch.copyOf(), it.st.copyOf(), it.on) } }
+        val starts = seen.indices.filter { it == 0 || !seen[it - 1].on }
+        val lines = starts.mapIndexed { n, at -> line((at until starts.getOrElse(n + 1) { seen.size }).map { row(first + it) }) }
+        linked(lines, columns).forEachIndexed { n, runs ->
+            var at = 0
+            for (r in runs) {
+                val w = wide(r.text)
+                if (r.style.link != null) for (c in at until at + w) seen.getOrNull(starts[n] + c / columns)?.let { it.look[c % columns] = it.look[c % columns].copy(link = r.style.link) }
+                at += w
+            }
+        }
+        return seen.subList(a - first, b - first)
+    }
+
+    /** What is written from one cell until another, the rows between them whole; a line broken for lack of width is one line. */
+    fun text(fromRow: Int, fromColumn: Int, toRow: Int, toColumn: Int): String {
+        val out = StringBuilder()
+        val last = minOf(toRow, height - 1)
+        for (k in maxOf(0, fromRow)..last) {
+            val r = row(k)
+            val part = StringBuilder()
+            for (c in (if (k == fromRow) fromColumn else 0) until minOf(if (k == toRow) toColumn else columns, columns)) part.append(if (r.st[c].hidden && r.ch[c].isNotEmpty()) " " else r.ch[c])
+            out.append(if (r.on && k < last) part else part.trimEnd())
+            if (!r.on && k < last) out.append('\n')
+        }
+        return out.toString()
+    }
+
+    /** The web address in a cell. */
+    fun linkAt(row: Int, column: Int): String? = rows(row, row + 1).firstOrNull()?.look?.getOrNull(column)?.link
 
     /** For a view with less room than a whole-screen program: the row being typed in (-1: none is shown), and the last with anything on it. */
     val places: Pair<Int, Int> get() {

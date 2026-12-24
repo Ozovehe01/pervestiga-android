@@ -168,7 +168,7 @@ private fun Preview(item: OutputItem, files: OutputFiles) {
                 LoadedChart.Loading -> Box(Modifier.fillMaxWidth().height(h))
                 is LoadedChart.Ready -> ChartCanvas(c.state, interactive = false, modifier = Modifier.fillMaxWidth().height(h))
                 is LoadedChart.Fallback -> Column {
-                    c.image?.let { Image(it, item.title, Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit) }
+                    c.image?.let { Image(it, item.title, Modifier.fillMaxWidth().heightIn(max = 480.dp), Alignment.CenterStart, ContentScale.Fit) }
                     Text(fallbackNote(c.reason, c.image != null), Modifier.padding(vertical = 4.dp), style = mono12, color = t.muted)
                 }
             }
@@ -179,7 +179,7 @@ private fun Preview(item: OutputItem, files: OutputFiles) {
             // While it loads, hold the height it will take (the run records its size), so the page
             // doesn't grow under the reader, nor under a scroll position restored on coming back.
             if (img == null) Box(Modifier.fillMaxWidth().height(imagePlaceholderHeight(maxWidth.value, item.width, item.height).dp))
-            else Image(img, item.title.ifEmpty { outputLabel(item) }, Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit)
+            else Image(img, item.title.ifEmpty { outputLabel(item) }, Modifier.fillMaxWidth().heightIn(max = 480.dp), Alignment.CenterStart, ContentScale.Fit)
         }
     }
 }
@@ -197,7 +197,7 @@ fun RunOutputs(items: List<OutputItem>, notes: List<String>, files: OutputFiles,
             val open = onOpen?.let { o -> Modifier.plainClick { o(i) } } ?: Modifier
             Column(Modifier.fillMaxWidth().then(if (item.isTable) Modifier else open).testTag("output-$i")) {
                 Preview(item, files)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (item.isTable) open else Modifier), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = tap()).then(if (item.isTable) open else Modifier), verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f), style = mono12, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (onOpen != null) Text("Open", style = Type.xs, color = t.muted)
                 }

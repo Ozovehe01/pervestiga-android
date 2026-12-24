@@ -110,7 +110,7 @@ private fun BarButton(label: String, checked: Boolean?, enabled: Boolean, onClic
     val c = editorColors()
     val shape = CutXl
     // 40dp chip, 48dp touch target (Material's minimum interactive size).
-    val m = Modifier.padding(horizontal = 4.dp).size(40.dp).semantics {
+    val m = Modifier.padding(horizontal = 4.dp).size(tap(40.dp)).semantics {
         contentDescription = label
         if (state != null) stateDescription = state
     }
@@ -145,29 +145,29 @@ private fun FormatButton(f: MarkdownFormat, s: FormatState, onFormat: (MarkdownF
     val enabled = (f != MarkdownFormat.Indent && f != MarkdownFormat.Outdent) || s.list != null
     BarButton(formatLabel(f), checked = lit, enabled = enabled, onClick = { onFormat(f) }, state = state) {
         val g = glyph(f, s)
-        if (g != null) Icon(g, contentDescription = null, modifier = Modifier.size(22.dp))
+        if (g != null) Icon(g, contentDescription = null, modifier = Modifier.size(tap(22.dp).coerceAtLeast(16.dp)))
         else Text(if (s.heading > 0) "H${s.heading}" else "H", style = TextStyle(fontFamily = Type.sans, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
     }
 }
 
 /** The bar for one Markdown block. `onMore` opens the Divider / Table sheet (held by the screen, which outlives focus). */
 @Composable
-fun FormatBar(block: MarkdownBlockState, onMore: () -> Unit) {
+fun FormatBar(block: MarkdownBlockState, modifier: Modifier = Modifier.topLine(t.line), onMore: () -> Unit) {
     val c = editorColors()
     val s = block.formats
     Row(
-        Modifier.fillMaxWidth().background(c.bar).topLine(t.line).heightIn(min = 56.dp).semantics { contentDescription = "Format" }.testTag("format-bar"),
+        Modifier.fillMaxWidth().background(c.bar).then(modifier).heightIn(min = tap(56.dp)).semantics { contentDescription = "Format" }.testTag("format-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton("Undo", checked = null, enabled = block.canUndo, onClick = block::undo) { Icon(Glyphs.undo, null, Modifier.size(22.dp)) }
-            BarButton("Redo", checked = null, enabled = block.canRedo, onClick = block::redo) { Icon(Glyphs.redo, null, Modifier.size(22.dp)) }
+            BarButton("Undo", checked = null, enabled = block.canUndo, onClick = block::undo) { Icon(Glyphs.undo, null, Modifier.size(tap(22.dp).coerceAtLeast(16.dp))) }
+            BarButton("Redo", checked = null, enabled = block.canRedo, onClick = block::redo) { Icon(Glyphs.redo, null, Modifier.size(tap(22.dp).coerceAtLeast(16.dp))) }
             FIXED.forEach { FormatButton(it, s, block::apply) }
         }
-        Box(Modifier.width(1.dp).height(28.dp).background(c.disabled))
+        Box(Modifier.width(1.dp).height(tap(28.dp)).background(c.disabled))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SCROLLING.forEach { FormatButton(it, s, block::apply) }
-            BarButton("More formats", checked = null, enabled = true, onClick = onMore) { Icon(Glyphs.more, null, Modifier.size(22.dp)) }
+            BarButton("More formats", checked = null, enabled = true, onClick = onMore) { Icon(Glyphs.more, null, Modifier.size(tap(22.dp).coerceAtLeast(16.dp))) }
         }
     }
 }

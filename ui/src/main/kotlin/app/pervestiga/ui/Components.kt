@@ -154,12 +154,13 @@ fun TextBtn(
     val pressed by source.collectIsPressedAsState()
     val lit = charged(pressed)
     val pill = t.tint
+    val tall = tap(36.dp)
     Box(
-        modifier.heightIn(min = 48.dp)
+        modifier.heightIn(min = tap())
             .drawBehind {
                 if (lit > 0f) {
                     val pad = 8.dp.toPx()
-                    val h = minOf(size.height, 36.dp.toPx())
+                    val h = minOf(size.height, tall.toPx())
                     val outline = CutMd.createOutline(Size(size.width + 2 * pad, h), layoutDirection, this)
                     drawContext.canvas.save()
                     drawContext.canvas.translate(-pad, (size.height - h) / 2)
@@ -199,7 +200,7 @@ fun FilledBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     val active = enabled && !loading
     // small: an action at the end of a settings row (still a 44dp touch target).
     val base = modifier
-        .height(if (small) 44.dp else 48.dp)
+        .height(tap(if (small) 44.dp else 48.dp))
         .alpha(if (!enabled) 0.45f else if (loading) 0.85f else 1f)
     val styled = when (variant) {
         ButtonVariant.Primary -> base.background(lerp(t.fg, t.muted, 0.35f * lit), shape)
@@ -211,7 +212,7 @@ fun FilledBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
         styled.clickable(interactionSource = source, indication = null, enabled = active, role = Role.Button, onClick = onClick)
             .discharges(source, ink)
             .semantics { if (loading) stateDescription = "Working" }
-            .padding(horizontal = padding ?: if (small) 16.dp else 20.dp),
+            .padding(horizontal = padding ?: tap(if (small) 16.dp else 20.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,7 +257,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onChange: (T) -> Uni
             val on = v == value
             Box(
                 Modifier
-                    .heightIn(min = 34.dp)
+                    .heightIn(min = tap(34.dp))
                     .background(if (on) t.line else Color.Transparent, pillShape)
                     .plainClick { if (!on) onChange(v) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -324,7 +325,7 @@ fun UnderlineField(
         keyboardActions = actions,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         interactionSource = source,
-        modifier = modifier.fillMaxWidth().height(48.dp).bottomLine(if (focused) t.faint else t.line).semantics { contentDescription = placeholder },
+        modifier = modifier.fillMaxWidth().height(tap()).bottomLine(if (focused) t.faint else t.line).semantics { contentDescription = placeholder },
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(placeholder, style = style, color = t.faint)

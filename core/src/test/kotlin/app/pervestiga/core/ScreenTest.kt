@@ -3,6 +3,7 @@ package app.pervestiga.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,5 +64,39 @@ class ScreenTest {
         assertEquals("\u25b6\u25b6 auto \u25cf ok \u2514", signs("\u23f5\u23f5 auto \u23fa ok \u23bf"))
         assertEquals(listOf("3a444a", "e6e6e7", "686868", "808080", "ffffff"), listOf(0x3a444a to 0xbcbcbc, 0x0b0d0f to 0x1757b0, 0xd0d0d0 to 0xe3e9ec, 0x808080 to 0x808080, 0xffffff to 0x005f87).map { (ink, ground) -> legible(ink, ground).toString(16) })
         assertEquals(listOf(true, true, false), listOf("─ █ ", "⠋", "a─").map(::drawn))
+    }
+
+    @Test fun rowsAreSeenAndReadByTheirCells() {
+        val s = Screen(10, 3)
+        s.feed("one\r\n0123456789abc\r\n日本 x\r\n\u001b[1mend")
+        assertEquals(5, s.height)
+        assertEquals(4, s.caretRow)
+        val rows = s.rows(0, 99)
+        assertEquals(listOf("one", "0123456789", "abc", "日本 x", "end"), rows.map { it.ch.joinToString("").trimEnd() })
+        assertEquals(listOf(false, true, false, false, false), rows.map { it.on })
+        assertEquals(listOf("日", "", "本", ""), rows[3].ch.take(4))
+        assertTrue(rows[4].look[0].bold)
+        // A line broken only for lack of width is copied as one.
+        assertEquals("23456789abc\n日", s.text(1, 2, 3, 2))
+        assertEquals("one\n0123456789abc\n日本 x\nend", s.text(0, 0, 99, 0))
+        // What goes for good is counted, so a row's number stays its own.
+        s.feed((1..3_100).joinToString("") { "\r\n$it" })
+        assertEquals(3_003, s.height)
+        assertEquals(5L + 3_100 - 3_003, s.lost)
+        s.feed("\u001b[?1049h")
+        assertEquals(3, s.height)
+    }
+
+    @Test fun anAddressIsFoundUnderAnyOfItsCells() {
+        val s = Screen(20, 6)
+        s.feed("go to https://example.com/a/long/way/to/it now\r\nand \u001b]8;;https://b.example/\u0007here\u001b]8;;\u0007.")
+        assertNull(s.linkAt(0, 3))
+        assertEquals("https://example.com/a/long/way/to/it", s.linkAt(0, 8))
+        assertEquals("https://example.com/a/long/way/to/it", s.linkAt(1, 5))
+        assertEquals("https://example.com/a/long/way/to/it", s.linkAt(2, 1))
+        assertNull(s.linkAt(2, 4))
+        assertEquals("https://b.example/", s.linkAt(3, 5))
+        assertNull(s.linkAt(3, 9))
+        assertNull(s.linkAt(9, 0))
     }
 }

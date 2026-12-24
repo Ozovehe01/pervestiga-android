@@ -800,7 +800,7 @@ fun StaticCode(code: String, language: String, label: String, showLineNumbers: B
             Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState())
-                .heightIn(min = 48.dp)
+                .heightIn(min = tap())
                 .padding(vertical = 8.dp)
                 .codeDecorations(code, indent, layout, focused = false, activeLine = -1, diagnostics = emptyList(), tones = tones),
             style = Type.code,

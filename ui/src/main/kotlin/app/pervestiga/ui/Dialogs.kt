@@ -1,6 +1,8 @@
 package app.pervestiga.ui
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
 /** The web's window.prompt: a one-field dialog in the app's own look. */
@@ -23,8 +26,9 @@ fun PromptDialog(title: String, initial: String, onDone: (String?) -> Unit) {
     AlertDialog(
         onDismissRequest = { onDone(null) },
         containerColor = t.bg,
+        shape = Cut2xl,
         title = { Text(title, style = Type.body, color = t.fg) },
-        text = { UnderlineField(value, { value = it }, title, Modifier.focusRequester(focus)) },
+        text = { UnderlineField(value, { value = it }, title, Modifier.focusRequester(focus), KeyboardOptions(imeAction = ImeAction.Done), KeyboardActions { onDone(value) }) },
         confirmButton = { TextBtn("OK", { onDone(value) }, strong = true) },
         dismissButton = { TextBtn("Cancel", { onDone(null) }) },
     )
@@ -36,6 +40,7 @@ fun ConfirmDialog(message: String, title: String? = null, confirmLabel: String =
     AlertDialog(
         onDismissRequest = { onDone(false) },
         containerColor = t.bg,
+        shape = Cut2xl,
         title = title?.let { { Text(it, style = Type.xl, color = t.fg) } },
         text = { Text(message, style = if (title != null) Type.sm else Type.body, color = if (title != null) t.muted else t.fg) },
         confirmButton = { TextBtn(confirmLabel, { onDone(true) }, strong = true) },

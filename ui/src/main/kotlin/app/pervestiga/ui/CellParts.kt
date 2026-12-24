@@ -64,8 +64,8 @@ internal val headerMono = TextStyle(fontFamily = Type.mono, fontSize = 12.sp)
  */
 @Composable
 fun CellHeader(/** Its place in the note, from 1: what the Assistant and the messages call it. */ number: Int, filename: String, language: @Composable () -> Unit, actions: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = tap()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.weight(1f).heightIn(min = tap()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Cell $number", style = headerMono, color = t.faint, maxLines = 1)
             if (filename.isNotEmpty()) Text(filename, Modifier.weight(1f, fill = false), style = headerMono, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             language()
@@ -125,7 +125,7 @@ fun RunOutput(
             if (!running && onClear != null) {
                 Box {
                     Box(
-                        Modifier.heightIn(min = 40.dp).width(36.dp).plainClick { menuOpen = true }
+                        Modifier.heightIn(min = tap(40.dp)).width(tap(36.dp)).plainClick { menuOpen = true }
                             .semantics { contentDescription = "Output options" },
                         contentAlignment = Alignment.Center,
                     ) { BjIcon(Icons.More, tint = t.muted, size = 16.dp) }

@@ -39,7 +39,7 @@ fun CellNote(state: MarkdownBlockState, side: CellNoteSide, filename: String, in
     var focused by remember { mutableStateOf(false) }
     if (!showsEditor(open, state.text)) {
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).plainClick { open = true; focusOnOpen = true }.semantics { contentDescription = name },
+            Modifier.fillMaxWidth().heightIn(min = tap()).plainClick { open = true; focusOnOpen = true }.semantics { contentDescription = name },
             contentAlignment = Alignment.CenterStart,
         ) { Text(side.addLabel, style = Type.sm, color = t.muted) }
         return
@@ -47,7 +47,7 @@ fun CellNote(state: MarkdownBlockState, side: CellNoteSide, filename: String, in
     androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Text(side.label, style = Type.xs, color = t.faint)
         MarkdownBlockEditor(
-            state, name, placeholder = side.label, minHeight = 48.dp,
+            state, name, placeholder = side.label, minHeight = tap(),
             modifier = Modifier.padding(top = 2.dp, bottom = 8.dp).onFocusChanged { f -> open = openAfterFocus(open, focused, f.isFocused, state.text); focused = f.isFocused },
         )
     }
