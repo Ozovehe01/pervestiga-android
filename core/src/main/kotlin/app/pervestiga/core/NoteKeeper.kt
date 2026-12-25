@@ -6,7 +6,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 // The notes where uninstalling the app leaves them. Android erases an app's own files with the app, so
@@ -256,7 +255,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val part = File(to.parentFile, "${to.name}.part")
         try {
             from.inputStream().use { i -> part.outputStream().use { i.copyTo(it, 1 shl 16) } }
-            Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            putInPlace(part, to)
         } finally { part.delete() }
     }
 
@@ -264,7 +263,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         f.parentFile.mkdirs()
         val part = File(f.parentFile, "${f.name}.part")
         part.writeText(text)
-        Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        putInPlace(part, f)
     }
 
     private fun save(id: String, p: Put) { puts[id] = p; put(File(state, "$id.json"), keptJson.encodeToString(Put.serializer(), p)) }
