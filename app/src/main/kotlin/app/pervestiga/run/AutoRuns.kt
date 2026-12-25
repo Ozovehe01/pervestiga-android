@@ -53,7 +53,7 @@ object AutoRuns {
     /** Does something with what is known of the note, and keeps what came of it. */
     private suspend fun <T> with(noteId: String, then: (AutoRun) -> T): T? = withContext(Dispatchers.IO) {
         if (noteId !in Offline.data.value.notes) return@withContext null
-        val a = all.getOrPut(noteId) { AutoRun(NoteBooks.folder(app, noteId), runCatching { json.decodeFromString(RanOn.serializer(), file(noteId).readText()) }.getOrNull()) }
+        val a = all.getOrPut(noteId) { AutoRun(NoteBooks.folder(app, noteId), runCatching { json.decodeFromString(RanOn.serializer(), file(noteId).readText()) }.getOrNull()) { path -> NoteBooks.at(noteId, path) } }
         synchronized(a) {
             val was = a.kept
             then(a).also { if (a.kept != was) runCatching { file(noteId).run { parentFile?.mkdirs(); writeText(json.encodeToString(RanOn.serializer(), a.kept!!)) } } }

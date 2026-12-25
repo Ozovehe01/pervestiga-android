@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
 
 // Export note (as the web's More → Export note): the whole note as a Jupyter notebook, one web page,
 // or Markdown with its files, with every cell's saved output, figures and tables (core NoteExport,
-// checked against the web's own exports). Saved to Downloads/Pervestiga; older phones get the share sheet.
+// checked against the web's own exports). Saved to Downloads; older phones get the share sheet.
 
 /** The note as saved now (the screen flushed its edits first), with each saved run's files downloaded (a missing one is left out). */
 private suspend fun exportNote(opened: Note, openedCells: List<Cell>): ExportNote {
@@ -72,7 +72,7 @@ fun ExportDialog(note: Note, cells: List<Cell>, onDismiss: () -> Unit) {
                     }
                 }
                 val name = "${exportBaseName(made.title)}.${format.ext}"
-                message = if (saveToDownloads(context, name, format.mime, bytes) != null) "Saved to Downloads/Pervestiga/$name"
+                message = if (saveToDownloads(context, name, format.mime, bytes) != null) "Saved to Downloads/$name"
                 else { share(context, name, format.mime, bytes); null }
             } catch (e: Exception) {
                 message = Accounts.message(e, "download")

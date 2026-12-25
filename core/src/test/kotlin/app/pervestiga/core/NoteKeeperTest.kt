@@ -234,4 +234,58 @@ class NoteKeeperTest {
     }
 
     private companion object { val OUTCOME = Outcome.entries.first().value }
+
+    // ------------------------------------------------------------------ sub-notes
+
+    private val s = "eeeeeeee-0000-4000-8000-000000000005"
+    private val u = "ffffffff-0000-4000-8000-000000000006"
+    private val nested = data.copy(notes = data.notes + (s to note(s, "Longer").copy(parentId = a)) + (u to note(u, "Longest").copy(parentId = s)), phone = data.phone + s + u)
+    private val at = "Vision - CNNs/Warmup sweep"
+    private fun subFiles() { files(); for (id in listOf(s, u)) { write("${folder(id)}/note.md", "# $id"); write("${folder(id)}/data/x.csv", id) } }
+    /** As the app does it: what changed, and then what isn't where it belongs. */
+    private fun NoteKeeper.settle(d: LocalData, vararg ids: String) { ids.forEach { keep(d, it, null) }; val done = HashSet<String>(); while (true) keep(d, misplaced(d).firstOrNull(done::add) ?: break, null); assertEquals(emptyList<String>(), misplaced(d)) }
+    private fun there() = tree(root).filterKeys { !it.startsWith(".") && it.endsWith(".csv") }
+
+    @Test fun aSubNoteIsInItsNotesFolder() {
+        subFiles()
+        // As earlier versions had them: beside each other.
+        val flat = nested.copy(notes = nested.notes.mapValues { it.value.copy(parentId = null) })
+        val k = keeper(); k.all(flat)
+        assertTrue(File(root, "Notes/Longer/data/x.csv").isFile)
+        k.settle(nested, u, s)
+        assertEquals(sortedMapOf("$at/data/x.csv" to "1,2", "$at/Longer/data/x.csv" to s, "$at/Longer/Longest/data/x.csv" to u), there())
+        assertEquals(setOf("Loose"), File(root, "Notes").list()!!.toSet())
+        // Installed again: each note has its own files, and only those.
+        val before = tree(own).filterKeys { !it.startsWith("kept") }
+        assertEquals(nested, again())
+        assertEquals(before, tree(own).filterKeys { !it.startsWith("kept") })
+        keeper().let { it.all(nested); it.settle(nested) }
+        assertEquals(3, there().size)
+    }
+
+    @Test fun theyGoWhereTheirNoteGoes() {
+        subFiles()
+        val k = keeper(); k.all(nested); k.settle(nested)
+        val named = nested.copy(notes = nested.notes + (a to nested.notes.getValue(a).copy(title = "Renamed", projectId = null)))
+        k.settle(named, a)
+        assertEquals(sortedMapOf("Notes/Renamed/data/x.csv" to "1,2", "Notes/Renamed/Longer/data/x.csv" to s, "Notes/Renamed/Longer/Longest/data/x.csv" to u), there())
+        assertFalse(File(root, "Vision - CNNs").exists())
+        assertEquals(named.notes, again().notes)
+    }
+
+    @Test fun theyStayWhenTheirNoteIsDeleted() {
+        subFiles()
+        val k = keeper(); k.all(nested); k.settle(nested)
+        val trash = nested.copy(notes = nested.notes + (a to nested.notes.getValue(a).copy(deletedAt = t0)))
+        k.settle(trash, a)
+        assertEquals(sortedMapOf("Notes/Longer/data/x.csv" to s, "Notes/Longer/Longest/data/x.csv" to u), there())
+        assertFalse(File(root, "Vision - CNNs").exists())
+        // Restored, they are in it again.
+        k.settle(nested, a)
+        assertEquals(setOf("$at/data/x.csv", "$at/Longer/data/x.csv", "$at/Longer/Longest/data/x.csv"), there().keys)
+        // And deleted for good.
+        val gone = nested.apply(Op.DeleteNote(s), t0)
+        k.forget(s); k.settle(gone, u)
+        assertEquals(sortedMapOf("$at/data/x.csv" to "1,2", "Notes/Longest/data/x.csv" to u), there())
+    }
 }

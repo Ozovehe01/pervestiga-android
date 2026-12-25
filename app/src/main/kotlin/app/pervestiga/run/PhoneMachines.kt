@@ -47,7 +47,7 @@ object PhoneMachines {
         val app = context.applicationContext
         machines[noteId]?.let { return it }
         val box = box(app).takeIf { it.available } ?: return null
-        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed, asking -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed, asking); asked = android.os.SystemClock.elapsedRealtime() }) { NoteBooks.inStep(noteId) }.also { machines[noteId] = it }
+        return PhoneMachine(box, File(notes(app), noteId), Backend.scope, PhoneStore::homes, { NoteBooks.subNotes(noteId) }, Awake(app, noteId)::hold, PhoneActions(app), PhoneFilesHere(android.os.Environment.getExternalStorageDirectory(), { PhoneActions.allFiles(app) }) { needed, asking -> watch(app, box); asked = android.os.SystemClock.elapsedRealtime(); PhoneActions.askFiles(app, needed, asking); asked = android.os.SystemClock.elapsedRealtime() }) { still -> NoteBooks.allInStep(noteId, still) }.also { machines[noteId] = it }
     }
 
     /** A program that is already running looks for the phone's files: that asks the user for them too. */
@@ -76,6 +76,9 @@ object PhoneMachines {
         val cm = app.getSystemService(ConnectivityManager::class.java)
         cm.getLinkProperties(cm.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress?.takeIf { a -> '%' !in a } }
     }.getOrDefault(emptyList())
+
+    /** Whether something runs in the note now. */
+    fun busy(noteId: String) = synchronized(this) { machines[noteId] }?.busy == true
 
     /** The commands running in the note are stopped. */
     fun stop(noteId: String) { synchronized(this) { machines[noteId] }?.stopAll() }

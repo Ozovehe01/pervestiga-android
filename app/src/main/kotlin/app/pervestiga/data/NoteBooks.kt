@@ -10,8 +10,11 @@ import app.pervestiga.core.NOTE_FILE
 import app.pervestiga.core.NoteBook
 import app.pervestiga.core.Op
 import app.pervestiga.core.RESULTS_DIR
+import app.pervestiga.core.SubFolders
 import app.pervestiga.core.cellsOf
+import app.pervestiga.core.mainOf
 import app.pervestiga.core.resultFiles
+import app.pervestiga.core.subNotesBelow
 import app.pervestiga.run.AutoRuns
 import app.pervestiga.run.PhoneMachines
 import app.pervestiga.ui.AgentSessions
@@ -47,6 +50,40 @@ object NoteBooks {
     val said = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     private val told = ConcurrentHashMap<String, MutableSet<String>>()
     fun dismiss(noteId: String) = said.update { it - noteId }
+
+    private val tree by lazy { SubFolders(File(app.filesDir, "machines")) }
+
+    /** The folders of the notes below this one, by where they are in its own. */
+    fun subNotes(noteId: String): Map<String, File> = Offline.data.value.subNotesBelow(noteId).filterKeys { File(folder(app, noteId), it.substringBefore('/')).isDirectory }.mapValues { folder(app, it.value) }
+
+    /** Where a path in the note's folder really is: in a sub-note's, perhaps. */
+    fun at(noteId: String, path: String): File = tree.at(Offline.data.value, noteId, path)
+
+    /**
+     * Brings the note and those below it in step, with a place in its folder for each sub-note. [still]: no command
+     * runs in it now, so what one did with the folders themselves can be told.
+     */
+    suspend fun allInStep(noteId: String, still: Boolean) {
+        if (still) try {
+            gathering.withLock {
+                val ops = withContext(Dispatchers.IO) { tree.gather(Offline.read(), noteId, java.time.Instant.now().toString(), Backend.owner(), { UUID.randomUUID().toString() }, PhoneStore.connected.value.mapTo(HashSet()) { it.name }, held = noteId in lent) }
+                for (op in ops) { Offline.change(op, notify = false); if (op is Op.CreateNote) seen.remove(op.note.id) }
+                if (ops.isNotEmpty()) Backend.changed()
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("Pervestiga", "the sub-notes' folders weren't looked at", e) }
+        inStep(noteId)
+        for (id in Offline.read().subNotesBelow(noteId).values) inStep(id)
+        withContext(Dispatchers.IO) { runCatching { tree.show(Offline.read(), noteId) } }
+    }
+    private val gathering = Mutex()
+
+    /** The files of sub-notes that [code] names are given to a run of the built-in Python, which sees only the note's own folder. */
+    suspend fun lend(noteId: String, code: String): SubFolders.Lent? = withContext(Dispatchers.IO) {
+        lent += noteId
+        try { tree.lend(Offline.read(), noteId, code).also { if (it == null) lent -= noteId } } catch (e: Exception) { lent -= noteId; throw e }
+    }
+    suspend fun takeBack(l: SubFolders.Lent, whole: Boolean) = withContext(Dispatchers.IO) { try { tree.takeBack(Offline.read(), l, whole) } finally { lent -= l.id } }
+    private val lent = ConcurrentHashMap.newKeySet<String>()
 
     /** The note's folder: the machine's /work. */
     fun folder(context: Context, noteId: String) = File(context.filesDir, "machines/$noteId/work/files")
@@ -127,6 +164,8 @@ object NoteBooks {
         val note = d.notes[noteId]?.takeIf { it.deletedAt == null } ?: return false
         val cells = d.cellsOf(noteId)
         val dir = folder(app, noteId)
+        // A command in a note above it took its folder away, perhaps to another place: [allInStep] tells once it is done.
+        if (tree.lost(noteId) && generateSequence(d.mainOf(noteId)) { d.mainOf(it.id) }.any { PhoneMachines.busy(it.id) }) return false
         val now = files(dir)
         seen[noteId]?.let { if (it.note === note && same(it.cells, cells) && it.files == now) return false }
         val step = NoteBook(dir, record(noteId)).look(note, cells, java.time.Instant.now().toString(), { UUID.randomUUID().toString() })

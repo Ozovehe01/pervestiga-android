@@ -98,6 +98,7 @@ object PythonRunner {
             fun elapsed() = if (started == 0L) 0L else System.currentTimeMillis() - started
             val turn = Any()
             var placed: app.pervestiga.data.PhoneStore.Placed? = null // files from the phone's folders this run was given
+            var lent: app.pervestiga.core.SubFolders.Lent? = null // and of the note's sub-notes
             var whole = false // the code came to its end (or its own error), so what it wrote is whole
             try {
                 // Runs take turns for the phone's memory (RunTurn); the time limit starts with the code.
@@ -106,7 +107,7 @@ object PythonRunner {
                 }
                 if (!mine) return@async RunResult(RunOutcome.Stopped, null, 0)
                 // The note's folder says what the note says now: a cell can import another.
-                noteId?.let { app.pervestiga.data.NoteBooks.inStep(it) }
+                noteId?.let { app.pervestiga.data.NoteBooks.allInStep(it, still = !PhoneMachines.busy(it)) }
                 // The Data library files the code names, into Python's working folder first.
                 runCatching { app.pervestiga.data.DataLibrary.place(context, code, work) { events.onStatus(it) } }
                 // The phone's own files it names, from the folders the user connected.
@@ -114,6 +115,12 @@ object PythonRunner {
                     placed = app.pervestiga.data.PhoneStore.place(code, work) { events.onStatus(it) }
                 } catch (e: FriendlyException) {
                     events.onOutput(Stream.Stderr, "Couldn't get the phone's files for this run: ${e.message}\n")
+                }
+                try {
+                    lent = noteId?.let { app.pervestiga.data.NoteBooks.lend(it, code) }
+                    lent?.left?.takeIf { it > 0 }?.let { events.onOutput(Stream.Stderr, "Not every file of the sub-notes was given to this run. Name the files it needs one by one.\n") }
+                } catch (e: java.io.IOException) {
+                    events.onOutput(Stream.Stderr, "Couldn't get the sub-notes' files for this run: ${e.message}\n")
                 }
                 // A process that dies before this run's code starts ran none of it (one a Stop or the time limit
                 // just killed can still be on its way out when the next run binds): run it once more, fresh.
@@ -174,9 +181,10 @@ object PythonRunner {
                             .getOrDefault(emptyList()).forEach { (line, problem) -> events.onOutput(if (problem) Stream.Stderr else Stream.Stdout, line + "\n") }
                     }
                 }
+                lent?.let { l -> withContext(kotlinx.coroutines.NonCancellable) { runCatching { app.pervestiga.data.NoteBooks.takeBack(l, whole) } } }
                 RunTurn.give(turn)
                 // Code it wrote in the note's folder is in the note.
-                noteId?.let { app.pervestiga.data.Backend.scope.launch { app.pervestiga.data.NoteBooks.inStep(it) } }
+                noteId?.let { app.pervestiga.data.Backend.scope.launch { app.pervestiga.data.NoteBooks.allInStep(it, still = !PhoneMachines.busy(it)) } }
             }
         }
         return RunHandle(done) { inbox.trySend(stop) }

@@ -1,5 +1,7 @@
 package app.pervestiga.engine
 
+import app.pervestiga.core.apply
+import app.pervestiga.core.subNotesBelow
 import app.pervestiga.core.AgentCall
 import app.pervestiga.core.AgentUndo
 import app.pervestiga.core.FriendlyException
@@ -390,5 +392,35 @@ class PhoneMachineTest {
         val o = sh("i=0; while [ \$i -lt 9000 ]; do echo \"é日本 \$i\"; i=\$((i+1)); done")
         assertEquals(9000, o.text.trimEnd().lines().size)
         assertFalse('\uFFFD' in o.text)
+    }
+
+    @Test fun aSubNoteIsAFolderOfItsNotes() {
+        val at = "2026-12-25T10:00:00Z"
+        fun note(id: String, title: String, up: String?) = app.pervestiga.core.Note(id, "u", null, up, title, "", null, at, at)
+        var d = app.pervestiga.core.LocalData(notes = listOf(note("main", "Main", null), note("sub", "Second try", "main"), note("deep", "Deep", "sub"), note("photos", "Photos", "main")).associateBy { it.id })
+        val tree = app.pervestiga.core.SubFolders(File(tmp, "notes"))
+        fun step() { for (n in d.notes.values) if (n.deletedAt == null && !tree.lost(n.id)) { File(tree.folder(n.id), "data").mkdirs(); File(tree.folder(n.id), "note.md").let { if (!it.exists()) it.writeText("# ${n.title}\n") }; File(tmp, "notes/${n.id}/note.json").writeText("{}") } }
+        val p = PhoneMachine(box, File(tmp, "notes/main"), scope, { on -> listOf(PhoneHome("Photos", true, copies.getValue("Photos"), Disk(photos, "Photos", on)) { true }) },
+            { d.subNotesBelow("main").mapValues { tree.folder(it.value) } }, note = { still ->
+                if (still) for (op in tree.gather(d, "main", at, "u", { "new" })) d = d.apply(op, at)
+                step(); tree.show(d, "main")
+            })
+        File(photos, "p.txt").writeText("photo\n")
+        assertEquals("Photos\nSecond try\ndata\nnote.md\n", sh("cd /work; ls", p).text)
+        // What is made in it is the sub-note's, and found from the main note; the user's own folder keeps its name.
+        assertEquals("./Second try/Deep/data/y\n./Second try/data/x\nphoto\n", sh("cd /work; echo 1 > 'Second try/data/x'; echo 2 > 'Second try/Deep/data/y'; find . -name x -o -name y | sort; cat Photos/p.txt", p).text)
+        assertEquals("1\n", File(tree.folder("sub"), "data/x").readText())
+        assertEquals("2\n", File(tree.folder("deep"), "data/y").readText())
+        assertEquals("1", runBlocking { p.read("/work/Second try/data/x", null) }.text.trim().substringAfter("\t"))
+        // Named again, moved, made and deleted, as folders are.
+        sh("cd /work; mv 'Second try' Third; mkdir Made; printf '# Made\\n' > Made/note.md", p)
+        assertEquals("Third" to null, d.notes.getValue("sub").let { it.title to it.deletedAt })
+        assertEquals("main", d.notes.getValue("new").parentId)
+        assertEquals("1\n2\n", sh("cd /work; cat Third/data/x Third/Deep/data/y", p).text)
+        sh("cd /work; mv Third/Deep Made/", p)
+        assertEquals("new" to "Deep", d.notes.getValue("deep").let { it.parentId to it.title })
+        sh("cd /work; rm -r Third", p)
+        assertEquals(at, d.notes.getValue("sub").deletedAt)
+        assertEquals("Made\nPhotos\ndata\nnote.md\n2\n", sh("cd /work; ls; cat Made/Deep/data/y", p).text)
     }
 }

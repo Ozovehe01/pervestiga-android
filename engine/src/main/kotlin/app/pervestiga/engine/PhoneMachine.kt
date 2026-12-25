@@ -91,14 +91,16 @@ class PhoneMachine(
     private val scope: CoroutineScope,
     /** The connected folders now; every change made in one is given to [onChange]. */
     private val folders: suspend (onChange: (PhoneChange) -> Unit) -> List<PhoneHome>,
+    /** The folders of the note's sub-notes, by where they are in its own; each has an empty folder there. */
+    private val subNotes: () -> Map<String, File> = { emptyMap() },
     /** Held while a command runs, so the phone doesn't stop the app under it. */
     private val awake: (Boolean) -> Unit = {},
     /** Opens a page or a file on the phone ([PhoneBridge]); null when nothing does. */
     private val phone: PhoneOpens? = null,
     /** The phone's own files, seen in /sdcard once the user has opened them; null where there are none. */
     private val phoneFiles: PhoneFilesHere? = null,
-    /** Brings the note and its folder (/work) in step: before a command, every little while as it runs, and after it. */
-    private val note: suspend () -> Unit = {},
+    /** Brings the note and its folder (/work) in step: before a command, every little while as it runs, and after it. [still]: nothing else is running. */
+    private val note: suspend (still: Boolean) -> Unit = {},
 ) : PhoneShell {
     @Serializable
     private data class Shell(val cwd: String = LinuxBox.WORK, val env: String = "", /** The user has been in it. */ val used: Boolean = false)
@@ -129,8 +131,12 @@ class PhoneMachine(
     }
     private fun more(): Map<String, File> = phoneFiles?.let { mapOf(LinuxBox.PHONE to it.at) }.orEmpty()
     private val work = Workspace(File(dir, "work"))
-    private suspend fun inStep() { try { note() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+    private suspend fun inStep(still: Boolean = false) { try { note(still) } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
     private val own = File(dir, "home")
+    /** Nothing runs but [task] (null: a cell). */
+    private fun alone(task: Task?) = tasks.values.none { it !== task && it.end == null } && cells.size <= (if (task == null) 1 else 0)
+    /** What is seen in /work and isn't in its folder: sub-notes, and the user's folders over them. */
+    private fun within(homes: List<PhoneHome>): Map<String, File> = subNotes().filterKeys { p -> ':' !in p && homes.none { it.name == p.substringBefore('/') } }.mapKeys { "${LinuxBox.WORK}/${it.key}" } + homes.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files }
     private val jobsDir = File(dir, "jobs").apply { deleteRecursively(); mkdirs() } // their programs ended with the app
     private val pastFile = File(dir, "terminal.json")
     @Volatile private var past = runCatching { json.decodeFromString(Past.serializer(), pastFile.readText()).jobs }.getOrDefault(emptyList())
@@ -162,7 +168,7 @@ class PhoneMachine(
         if (own) shells[tab] = start(shell(tab), homes)
     }
     private fun start(s: Shell, homes: List<PhoneHome>): Shell {
-        val bare = work.files.list().orEmpty().all { n -> homes.any { it.name == n } }
+        val bare = work.files.list().orEmpty().all { n -> homes.any { it.name == n } || n in subNotes() }
         return if (!s.used && s.cwd == LinuxBox.WORK && bare && phoneFiles?.open() == true) s.copy(cwd = PHONE_FILES) else s
     }
 
@@ -240,7 +246,7 @@ class PhoneMachine(
         try {
             if (!box.ready) { say("Setting up Linux (first use only)…\n"); box.prepare() }
             openFor(named(), task?.own == true, say)
-            inStep()
+            inStep(alone(task))
             ready()
             val here = sync.withLock { bringIn(named(), say) }
             val bridge = phone?.let { PhoneBridge(it) { p -> place(whole(p), here) } }
@@ -248,14 +254,14 @@ class PhoneMachine(
             val going = scope.launch(Dispatchers.IO) { while (true) { delay(NOTE_EVERY_MS); inStep() } }
             try {
                 block(
-                    here, here.associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(this.own)),
+                    here, within(here) + more() + ("/root" to box.homeAt(this.own)),
                     ENV + bridge?.let { mapOf("PV_PHONE" to it.address) }.orEmpty() + (if (own) mapOf("PV_OWN" to "1") else emptyMap()),
                 )
             } finally {
                 going.cancel()
                 bridge?.close()
                 // Also when it was stopped: what it had finished writing is the user's.
-                withContext(NonCancellable) { sync.withLock { saveOut(here, say, task) }; inStep() }
+                withContext(NonCancellable) { sync.withLock { saveOut(here, say, task) }; inStep(alone(task)) }
             }
         } finally {
             awake(false)
@@ -286,7 +292,7 @@ class PhoneMachine(
     /** What the command changed in the user's folders is saved there. */
     private fun saveOut(here: List<PhoneHome>, say: (String) -> Unit, t: Task?) {
         // A program still running may be in the middle of a file: that one goes with the next command, or when it ends.
-        val settled = if (tasks.values.any { it !== t && it.end == null } || cells.size > (if (t == null) 1 else 0)) System.currentTimeMillis() - 2_000 else null
+        val settled = if (!alone(t)) System.currentTimeMillis() - 2_000 else null
         for (h in here) if (h.name in opened) try {
             if (!h.canEdit) {
                 val made = h.workspace.changes()
@@ -434,7 +440,7 @@ class PhoneMachine(
         settle(tab)
         val at = start(shell(tab), homes())
         val said = StringBuilder()
-        val end = box.run(COMPLETE, work.files, at.cwd, 6_000, ENV + mapOf("PV_LINE" to line), at.env, homes().associate { "${LinuxBox.WORK}/${it.name}" to it.workspace.files } + more() + ("/root" to box.homeAt(own)), onOutput = { said.append(it) })
+        val end = box.run(COMPLETE, work.files, at.cwd, 6_000, ENV + mapOf("PV_LINE" to line), at.env, within(homes()) + more() + ("/root" to box.homeAt(own)), onOutput = { said.append(it) })
         if (end.timedOut) return@withContext Completion()
         said.split("\n").let { Completion(it[0], it.drop(1).filter(String::isNotEmpty)) }
     }
@@ -467,7 +473,7 @@ class PhoneMachine(
     /** Where a place in the machine is on the phone. A link leads where it would inside the machine, never out of it. */
     private fun place(path: String, homes: List<PhoneHome>): File {
         fun host(p: String): File {
-            homes.firstOrNull { p == "${LinuxBox.WORK}/${it.name}" || p.startsWith("${LinuxBox.WORK}/${it.name}/") }?.let { return File(it.workspace.files, p.removePrefix("${LinuxBox.WORK}/${it.name}")) }
+            within(homes).entries.filter { (at, _) -> p == at || p.startsWith("$at/") }.maxByOrNull { it.key.length }?.let { (at, f) -> return File(f, p.removePrefix(at)) }
             more().entries.firstOrNull { (at, _) -> p == at || p.startsWith("$at/") }?.let { (at, f) -> return File(f, p.removePrefix(at)) }
             if (p == "/root" || p.startsWith("/root/")) return File(own, p.removePrefix("/root"))
             return if (p == LinuxBox.WORK || p.startsWith("${LinuxBox.WORK}/")) File(work.files, p.removePrefix(LinuxBox.WORK)) else File(box.root, p)

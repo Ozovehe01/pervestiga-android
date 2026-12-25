@@ -14,6 +14,7 @@ import java.util.UUID
 //
 //   Pervestiga/<project>/<note>/     the note's folder (NoteBook.kt): note.md, cells/, data/, results/
 //   Pervestiga/Notes/<note>/         a note in no project
+//   Pervestiga/<project>/<note>/<sub-note>/   a sub-note, in the folder of its note
 //   Pervestiga/.pervestiga/notes/<id>/note.json   the app's record of it: the note, its cells, their runs
 //   Pervestiga/.pervestiga/notes/<id>/app/        what else the app has of it: figures, the Assistant's chat
 //   Pervestiga/.pervestiga/projects.json          the projects without a note
@@ -95,7 +96,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val plain = note.deletedAt == null && !isMemoryNote(note.title, note.parentId)
         // A folder the app has lost is no reason to lose the one that is there.
         val folder = if (!work.isDirectory) had.folder else if (plain) placeOf(d, note, had.folder) else "$RECORDS_DIR/notes/$id/folder"
-        val look = if (work.isDirectory) look(work) else Look(had.files.keys.associateWith { File(work, it) })
+        val look = if (work.isDirectory) look(work, d.subNotes(id).keys) else Look(had.files.keys.associateWith { File(work, it) })
         val names = named(look.files.keys)
         val kept = KeptNote(note, d.cellsOf(id), note.projectId?.let { p -> d.projects.firstOrNull { it.id == p } }, note.projectId == null || note.projectId in d.phone, folder,
             account.takeIf { !d.onPhone(id) || id in d.apart }, if (d.onPhone(id)) d.apart[id] else d.syncedAt, look.programs, look.links, names.entries.filter { it.key != it.value }.associate { it.value to it.key })
@@ -107,8 +108,11 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
             now = now.copy(record = hash).also { save(id, it) }
         }
         if (had.folder != folder) {
-            val moved = had.folder != null && folder != null && File(root, folder).let { to -> to.parentFile.mkdirs(); !to.exists() && File(root, had.folder).renameTo(to) }
-            if (had.folder != null) { if (!moved) drop(had.folder, had.files.keys); File(root, had.folder).parentFile.delete() } // the project's, once it is empty
+            // Its sub-notes go with it, but not when it is deleted: they stay notes.
+            val inside = had.folder?.let { at -> puts.filter { it.value.folder?.startsWith("$at/") == true } }.orEmpty()
+            val moved = had.folder != null && folder != null && (plain || inside.isEmpty()) && File(root, folder).let { to -> to.parentFile.mkdirs(); !to.exists() && File(root, had.folder).renameTo(to) }
+            if (moved) for ((other, p) in inside) save(other, p.copy(folder = folder + p.folder!!.removePrefix(had.folder!!), record = null))
+            if (had.folder != null) { if (!moved) drop(had.folder, had.files.keys); emptied(File(root, had.folder).parentFile, root) } // the project's, once it is empty
             now = now.copy(folder = folder, files = if (moved) now.files else emptyMap()).also { save(id, it) }
         }
         val files = if (folder == null || !work.isDirectory) Done(now.files, now.left) else mirror(look.files, names, File(root, folder), now.files)
@@ -118,6 +122,12 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         if (now != puts[id]) save(id, now)
         return true
     }
+
+    /** The notes whose folder isn't where it belongs any more, or whose record doesn't say where it is: [keep] puts that right. A note before its sub-notes. */
+    fun misplaced(d: LocalData): List<String> = puts.entries.filter { (id, p) ->
+        val note = d.notes[id]?.takeIf { it.deletedAt == null }
+        note != null && p.folder != null && work(id).isDirectory && (p.record == null || ((d.mainOf(id) != null || p.folder.count { it == '/' } > 1) && placeOf(d, note, p.folder) != p.folder))
+    }.map { it.key }.sortedBy { id -> generateSequence(d.mainOf(id)) { d.mainOf(it.id) }.count() }
 
     /** Whether a note that is in the app can't be kept up to date there, as [keep] says of one. */
     fun barred(): Boolean = puts.keys.any { barred(File(notes, "$it/$NOTE_RECORD")) }
@@ -137,7 +147,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         if (!isId(id)) return
         if (gone.add(id)) saveGone()
         val had = puts.remove(id)
-        had?.folder?.let { drop(it, had.files.keys); File(root, it).parentFile.delete() }
+        had?.folder?.let { drop(it, had.files.keys); emptied(File(root, it).parentFile, root) }
         if (!File(notes, id).exists() || File(notes, id).deleteRecursively()) { gone.remove(id); saveGone() }
         File(state, "$id.json").delete()
     }
@@ -173,10 +183,12 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
     private fun ownPaths(id: String, cells: List<Cell>) = listOf("machines/$id/note.json", "assistant-here/$id.json", "experiment-runs/$id.json") +
         cells.filter { isPlain(it.id) }.flatMap { listOf("run-outputs/$PHONE_OWNER/${it.id}", "run-code/${it.id}.json", "pending-outputs/${it.id}") }
 
-    /** The note's folder: its project's, and its title; told apart by its id when there is another of that name. */
+    /** The note's folder: in that of the note it is under, or its project's, and its title; told apart by its id when there is another of that name. */
     private fun placeOf(d: LocalData, note: Note, had: String?): String {
-        val dir = note.projectId?.let { p -> d.projects.firstOrNull { it.id == p } }?.let { safeName(it.name, "Project") } ?: "Notes"
-        val name = safeName(note.title, "Untitled")
+        val main = d.mainOf(note.id)
+        val up = main?.let { puts[it.id]?.folder }?.takeIf { !it.startsWith("$RECORDS_DIR/") }
+        val dir = up ?: note.projectId?.let { p -> d.projects.firstOrNull { it.id == p } }?.let { safeName(it.name, "Project") } ?: "Notes"
+        val name = if (up != null) d.subNotes(main.id).entries.first { it.value == note.id }.key else safeName(note.title, "Untitled")
         val names = listOf("$dir/$name", "$dir/$name ${note.id.take(6)}", "$dir/$name ${note.id}")
         if (had != null && had in names) return had
         val taken = puts.entries.filter { it.key != note.id }.mapNotNullTo(HashSet()) { it.value.folder?.lowercase() }
@@ -186,8 +198,8 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
 
     private class Look(val files: Map<String, File> = emptyMap(), val programs: List<String> = emptyList(), val links: Map<String, String> = emptyMap())
 
-    /** What is in a note's folder, but for what tools make again. */
-    private fun look(dir: File): Look {
+    /** What is in a note's folder, but for what tools make again, and the [others] in it. */
+    private fun look(dir: File, others: Set<String>): Look {
         val files = LinkedHashMap<String, File>()
         val programs = mutableListOf<String>()
         val links = LinkedHashMap<String, String>()
@@ -195,7 +207,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
             for (f in at.listFiles().orEmpty().sortedBy { it.name }) {
                 val rel = path + f.name
                 if (Files.isSymbolicLink(f.toPath())) { links[rel] = Files.readSymbolicLink(f.toPath()).toString(); continue }
-                if (f.isDirectory) { if (!madeAgain(f)) into(f, "$rel/") }
+                if (f.isDirectory) { if (!madeAgain(f) && (path.isNotEmpty() || f.name !in others)) into(f, "$rel/") }
                 else if (f.isFile) { files[rel] = f; if (f.canExecute()) programs += rel }
             }
         }
@@ -273,14 +285,17 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
 
     fun readProjects(): KeptProjects = read<KeptProjects>(File(records, PROJECTS)) ?: KeptProjects()
 
-    /** Puts a note's files back where the app works with them. What the app has already stays as it is. */
-    fun bring(k: KeptNote) {
+    /** Where the notes that are there have their folders. */
+    fun folders(): Set<String> = notes.list().orEmpty().filter(::isId).mapNotNullTo(HashSet()) { read<KeptNote>(File(notes, "$it/$NOTE_RECORD"))?.folder }
+
+    /** Puts a note's files back where the app works with them. What the app has already stays as it is. [folders]: those of all notes, for one's may be in another's. */
+    fun bring(k: KeptNote, folders: Set<String> = folders()) {
         val id = k.note.id
         val work = work(id)
         val folder = k.folder?.let { File(root, it) }?.takeIf { it.isDirectory && inRoot(it) }
         val brought = HashMap<String, String>()
         if (folder != null) {
-            for (f in folder.walkTopDown()) if (f.isFile && !Files.isSymbolicLink(f.toPath()) && !f.name.endsWith(".part")) {
+            for (f in folder.walkTopDown().onEnter { it == folder || it.relativeTo(root).invariantSeparatorsPath !in folders }) if (f.isFile && !Files.isSymbolicLink(f.toPath()) && !f.name.endsWith(".part")) {
                 val rel = f.relativeTo(folder).invariantSeparatorsPath
                 val path = k.names[rel] ?: rel
                 back(f, inside(work, path) ?: continue)

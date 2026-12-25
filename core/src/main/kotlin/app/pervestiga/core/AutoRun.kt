@@ -16,7 +16,7 @@ data class RanOn(val cells: Map<String, RanWith> = emptyMap())
 data class RanWith(val at: String? = null, val files: Map<String, String> = emptyMap(), val held: String? = null)
 
 /** Looks, again and again, for the cells of the note in [dir] whose results are no longer those of what they run on. */
-class AutoRun(var dir: File, kept: RanOn?) {
+class AutoRun(var dir: File, kept: RanOn?, /** Where a path in [dir] really is, when that is elsewhere. */ private val at: ((String) -> File)? = null) {
     /** Null until the user has run something here. */
     var kept: RanOn? = kept; private set
     private var before: Set<String> = emptySet()
@@ -118,12 +118,10 @@ class AutoRun(var dir: File, kept: RanOn?) {
             }
         }
         imports(code)
-        val names = QUOTED.findAll(code).map { it.groupValues[1] + it.groupValues[2] } +
-            code.lineSequence().map { it.trim() }.filter { it.startsWith("!") || it.startsWith("%") }.flatMap { it.split(' ', '\t', '=', '\'', '"') }
-        for (name in names) {
+        for (name in namesIn(code)) {
             val path = name.trim().removePrefix("/work/").removePrefix("./").trimEnd('/')
             if (path in out || out.size >= MOST || path.isEmpty() || path.startsWith("/") || path.any { it in ":*?<>|\\" } || path.split('/').any { it == ".." || it.startsWith(".") || it.isEmpty() }) continue
-            val f = File(dir, path)
+            val f = at?.invoke(path) ?: File(dir, path)
             if (f.isFile) out[path] = "${f.length()} ${f.lastModified()}"
             // A folder it reads: what came and went in it. Those the app writes in are no sign of anything.
             else if (path.substringBefore('/') !in setOf(CELLS_DIR, RESULTS_DIR) && f.isDirectory) out[path] = f.list().orEmpty().sorted().joinToString("/").let(::codeHash)
@@ -135,6 +133,5 @@ class AutoRun(var dir: File, kept: RanOn?) {
         const val TIMES = 3
         const val MOST = 60
         const val LONG = 1_048_576L
-        val QUOTED = Regex("""'([^'\n]{1,240})'|"([^"\n]{1,240})"""")
     }
 }

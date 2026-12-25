@@ -109,12 +109,18 @@ object NoteFolder {
     private suspend fun bringUpToDate() {
         val ids = synchronized(due) { due.toList().also { due.clear() } }
         if (!writes) return
+        suspend fun keep(id: String) {
+            quietly { locked { val d = Offline.read(); if (id in d.notes && !keeper.keep(d, id, if (d.onPhone(id)) joins(id) else account())) _barred.value = true } }
+        }
         for (id in ids) {
             val note = Offline.read().notes[id] ?: continue
             // Its folder says what the note says, whether it was opened or not.
             if (note.deletedAt == null && !isMemoryNote(note.title, note.parentId)) NoteBooks.inStep(id, tell = false)
-            quietly { locked { val d = Offline.read(); if (id in d.notes && !keeper.keep(d, id, if (d.onPhone(id)) joins(id) else account())) _barred.value = true } }
+            keep(id)
         }
+        // Sub-notes go in their note's folder, and come out of it; each once, for one may take others along.
+        val done = HashSet<String>()
+        while (true) keep(locked { keeper.misplaced(Offline.read()) }.firstOrNull { done.add(it) } ?: break)
         // Not over the projects of notes that are still to be found.
         locked { if (_waiting.value == 0) keeper.keepProjects(Offline.read(), account()); _left.value = keeper.left }
     }
@@ -133,7 +139,8 @@ object NoteFolder {
         val open = PhoneActions.allFiles(app)
         val kept = ids.mapNotNull(keeper::read)
         val there = keeper.readProjects()
-        for (k in kept) quietly { keeper.bring(k) }
+        val folders = keeper.folders()
+        for (k in kept) quietly { keeper.bring(k, folders) }
         if (open) ids.filter { id -> kept.none { it.note.id == id } }.forEach(keeper::unreadable)
         if (kept.isNotEmpty() || there.projects.isNotEmpty()) take(kept) { it.withKept(kept, there) }
         prefs.edit().apply {

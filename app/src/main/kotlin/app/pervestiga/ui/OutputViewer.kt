@@ -151,13 +151,13 @@ private fun encode(bmp: Bitmap, format: String): ByteArray {
     return out.toByteArray()
 }
 
-/** Saves into Downloads/Pervestiga (Android 10+); returns where, for the message. Older phones use the system "save as". */
+/** Saves into the phone's Downloads (Android 10+): the notes' folder is the only one called Pervestiga. Returns where, for the message. Older phones use the system "save as". */
 fun saveToDownloads(context: Context, name: String, mime: String, bytes: ByteArray): Uri? {
     if (Build.VERSION.SDK_INT < 29) return null
     val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, name)
         put(MediaStore.Downloads.MIME_TYPE, mime)
-        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Pervestiga")
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         put(MediaStore.Downloads.IS_PENDING, 1)
     }
     val resolver = context.contentResolver
@@ -309,7 +309,7 @@ fun OutputViewer(
                 FilledBtn(if (busy) "Preparing…" else "Download", {
                     export { b, name, mime ->
                         val uri = saveToDownloads(context, name, mime, b)
-                        if (uri != null) message = "Saved to Downloads/Pervestiga/$name" else { pendingSave = b to name; saveAs.launch(name) }
+                        if (uri != null) message = "Saved to Downloads/$name" else { pendingSave = b to name; saveAs.launch(name) }
                     }
                 }, enabled = !busy && chosen != null, modifier = Modifier.testTag("download"))
             }

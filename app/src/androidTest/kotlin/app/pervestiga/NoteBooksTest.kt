@@ -92,6 +92,28 @@ class NoteBooksTest {
         assertEquals("from-the-terminal\n\n", cell("print(open('data/said.txt').read())"))
     }
 
+    /** A sub-note is a folder in the note's: a cell uses its files there, and in Documents it is really in it. */
+    @Test fun aSubNoteIsAFolderInTheNotes() = runBlocking {
+        val sub = UUID.randomUUID().toString()
+        val its = NoteBooks.folder(context, sub)
+        Offline.update { d -> d.copy(notes = d.notes + (sub to Note(sub, "u", parentId = id, title = "Second try", createdAt = t0, updatedAt = t0))) }
+        try {
+            NoteBooks.inStep(sub)
+            File(its, "data/x.txt").writeText("ten")
+            assertEquals("ten\n", cell("print(open('Second try/data/x.txt').read())\nopen('Second try/data/y.txt', 'w').write('made')"))
+            assertEquals("made", File(its, "data/y.txt").readText())
+            assertEquals(emptyList<String>(), File(dir, "Second try").walkTopDown().filter { it.isFile }.map { it.path }.toList())
+            if (Build.VERSION.SDK_INT >= 30) {
+                @Suppress("DEPRECATION")
+                val notes = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "Pervestiga/Notes")
+                withTimeout(60_000) { while (notes.listFiles().orEmpty().none { File(it, "Second try/data/y.txt").isFile && File(it, "cells/train.py").isFile }) delay(300) }
+            }
+        } finally {
+            Offline.update { d -> d.copy(notes = d.notes - sub) }
+            NoteBooks.forget(sub)
+        }
+    }
+
     /** A program changes the note's folder: the cell that changed runs again, and so do those that import it or read a file that changed. */
     @Test fun whatChangesInTheFolderRunsByItself() = runBlocking {
         fun cells() = Offline.data.value.cellsOf(id)
