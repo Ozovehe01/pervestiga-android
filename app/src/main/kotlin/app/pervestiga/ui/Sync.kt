@@ -149,7 +149,7 @@ internal fun SyncAllRow() {
 
 /** A choice that is on or off. */
 @Composable
-private fun Tick(text: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
+fun Tick(text: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
     modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(on, enabled = enabled, interactionSource = null, indication = null, role = Role.Checkbox, onValueChange = onChange),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {

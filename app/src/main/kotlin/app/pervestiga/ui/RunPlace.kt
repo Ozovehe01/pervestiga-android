@@ -73,9 +73,9 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
     }
     val gpus = language == "python"
     val choices = buildList {
-        add(Triple(PlaceKind.Auto, "Automatic", if (onDevice) "On this phone when it can, which is free and starts at once. On the server when the code needs more." else "On the server, with a GPU when the code needs one."))
-        if (onDevice || gpus) add(Triple(PlaceKind.Server, "Server", "More memory, and it keeps going when you close the app. Free."))
-        if (gpus) add(Triple(PlaceKind.Gpu, "Server with a GPU", "For training neural networks and running large models."))
+        add(Triple(PlaceKind.Auto, "Automatic", if (onDevice) "On this phone when it can, which is free and starts at once. In the cloud when the code needs more." else "In the cloud, with a GPU when the code needs one."))
+        if (onDevice || gpus) add(Triple(PlaceKind.Server, "Cloud", "More memory, and it keeps going when you close the app. Free."))
+        if (gpus) add(Triple(PlaceKind.Gpu, "Cloud with a GPU", "For training neural networks and running large models."))
         if (gpus) add(Triple(PlaceKind.Own, "Your Hugging Face account", "You pay Hugging Face for the time it takes. You’re asked before it costs anything."))
     }
     AlertDialog(
@@ -111,14 +111,14 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
                     Chips((OWN_GPUS.map { it.id } + listOfNotNull(place.gpu)).distinct(), place.gpu ?: "none", { if (it == "none") "No GPU" else it }) { place = place.copy(gpu = it.takeIf { g -> g != "none" }) }
                     OWN_GPUS.firstOrNull { it.id == (place.gpu ?: "none") }?.let { Text("${it.label}. ${it.use}.", style = Type.xs, color = t.muted) }
                 }
-                Text("Longest it may run on the server", Modifier.padding(top = 4.dp), style = Type.xs, color = t.muted)
+                Text("Time limit in the cloud", Modifier.padding(top = 4.dp), style = Type.xs, color = t.muted)
                 val minutes = place.minutes ?: 60
                 Chips((PLACE_MINUTES + minutes).distinct().sorted(), minutes, { if (it % 60 != 0) "$it min" else "${it / 60} h" }) { place = place.copy(minutes = it) }
                 if (code.isNotBlank()) Column(Modifier.fillMaxWidth().background(t.tint, CutLg).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     val p = plan
                     if (p == null) Text(planError ?: "Checking what this run would use…", style = Type.xs, color = t.muted)
                     else {
-                        Text(if (place.kind == PlaceKind.Auto && onDevice) "If it goes to the server: ${p.machine}" else p.machine, style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.fg)
+                        Text(if (place.kind == PlaceKind.Auto && onDevice) "If it goes to the cloud: ${p.machine}" else p.machine, style = Type.xs.copy(fontWeight = FontWeight.Medium), color = t.fg)
                         if (p.why.isNotEmpty()) Text(p.why, style = Type.xs, color = t.muted)
                         Text(p.time, style = Type.xs, color = t.muted)
                         Text(p.cost, style = Type.xs, color = if (p.ok || p.offer != null) t.muted else t.fail)
@@ -142,7 +142,7 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Chips(options: List<T>, value: T, label: (T) -> String, onPick: (T) -> Unit) {
+fun <T> Chips(options: List<T>, value: T, label: (T) -> String, onPick: (T) -> Unit) {
     val shape = CutMd
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (o in options) {

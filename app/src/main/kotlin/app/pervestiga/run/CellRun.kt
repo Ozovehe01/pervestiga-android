@@ -192,8 +192,25 @@ class CellRun(private val context: Context, private val cellId: String, private 
 
     private fun newOutDir() = File(context.cacheDir, "py-out/${UUID.randomUUID()}")
 
-    /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). */
-    fun start(lang: String, src: String, asked: String): Job? {
+    /** The user chose a machine or a time limit for the run: the cell's code with it at the top. */
+    var onChosen: (String) -> Unit = {}
+
+    /** Whether [src], run by the user, goes to our cloud. One on their own account asks what it costs instead. */
+    fun inCloud(lang: String, src: String, asked: String = if (runsOnDevice(lang)) "browser" else "server"): Boolean =
+        src.isNotBlank() && runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Own && (lang != "python" || terminalCommand(src) == null) && whereFor(lang, src, asked) == "server"
+
+    /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). [ask]: a run that goes to the cloud is asked about first. */
+    fun start(lang: String, src: String, asked: String, ask: Boolean = false): Job? {
+        if (src.isBlank() && !runsOnDevice(lang)) return null
+        if (ask && inCloud(lang, src, asked)) {
+            if (!app.pervestiga.data.SignIn.has(app.pervestiga.data.SignIn.CLOUD)) return null
+            val needs = if (homeFor(lang, src, asked) == PythonHome.Server) serverOnlyImports(src) else emptyList()
+            return scope.launch {
+                val chosen = CloudQuestions.ask(lang, src, needs.takeIf { it.isNotEmpty() }?.let(CloudQuestions::lacks)) ?: return@launch
+                if (chosen != src) onChosen(chosen)
+                start(lang, chosen, "server")?.join()
+            }
+        }
         // A command meant for a terminal isn't run by a cell, as in Jupyter: it says so (core terminalCommand).
         if (lang == "python") terminalCommand(src)?.let { c ->
             scope.launch { RunCode.keep(cellId, src) }
@@ -216,9 +233,9 @@ class CellRun(private val context: Context, private val cellId: String, private 
         output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; running = true
         live = null; hideSaved = true; loggedNow = null
         val buffer = OutputBuffer { output += it }
-        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "Running on the server (requires ${serverLibs.take(3).joinToString(", ")}).\n")
+        if (serverLibs.isNotEmpty()) buffer.add(Stream.Stderr, "Running in the cloud (requires ${serverLibs.take(3).joinToString(", ")}).\n")
         fun awayFromFiles() = phonePathsIn(src, PhoneStore.connected.value).firstOrNull()?.let { p ->
-            buffer.add(Stream.Stderr, "This runs on the server, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
+            buffer.add(Stream.Stderr, "This runs in the cloud, which can't open files on the phone ($p). Add the file under Data and open it by its name.\n")
         }
         if (!onDevice) awayFromFiles()
         // pv_capture writes figures, tables and charts here (device runs) / server runs' are unpacked here.
@@ -254,14 +271,27 @@ class CellRun(private val context: Context, private val cellId: String, private 
                 buffer.add(Stream.Stderr, "Install $lacking in the Terminal to run this cell on the phone, or sign in to run it in the cloud.\n")
                 lacking = null
             }
+            var ran = src
+            if (lacking != null && byUser && CloudQuestions.on) {
+                status = ""
+                val chosen = CloudQuestions.ask(lang, src, CloudQuestions.lacks(listOf(lacking)))
+                if (chosen == null) {
+                    buffer.add(Stream.Stderr, "Install $lacking in the Terminal to run this cell on the phone, or run it in the cloud.\n")
+                    lacking = null
+                } else if (chosen != src) {
+                    ran = chosen
+                    onChosen(ran); ranHash = codeHash(ran)
+                    RunCode.keep(cellId, ran)
+                }
+            }
             if (lacking == null) return@launch finish(buffer, r, onDevice, src, outDir, serverOutputs).join()
-            buffer.add(Stream.Stderr, "Running on the server (requires $lacking).\n")
+            buffer.add(Stream.Stderr, "Running in the cloud (requires $lacking).\n")
             awayFromFiles()
-            val s = ServerRunner.run(scope, lang, src, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
+            val s = ServerRunner.run(scope, lang, ran, cellId, serverEvents(buffer, outDir) { serverOutputs = it })
             handle = s
             val sr = s.done.await()
             if (sr.declined) return@launch before()
-            finish(buffer, sr, false, src, outDir, serverOutputs).join()
+            finish(buffer, sr, false, ran, outDir, serverOutputs).join()
         })
     }
 

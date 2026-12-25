@@ -229,13 +229,14 @@ fun CellBlock(
     }
 
     /** Runs the cell where it was asked to. */
-    fun run(asked: String) {
+    fun run(asked: String, ask: Boolean = app.pervestiga.run.CloudQuestions.on) {
         fix = null; fixError = null
-        cellRun.start(language, code.text, asked)
+        cellRun.start(language, code.text, asked, ask)
     }
 
     // The agent's way in: the same edit and run the user's taps make, through the latest composition's functions.
     val editLatest = rememberUpdatedState<(String) -> Unit> { c -> code.replaceAll(c); edited() }
+    androidx.compose.runtime.SideEffect { cellRun.onChosen = { editLatest.value(it) } }
     DisposableEffect(cell.id) {
         onControls(cell.id, object : CellControls {
             override suspend fun setCode(code: String) {
@@ -246,6 +247,7 @@ fun CellBlock(
                 fix = null; fixError = null
                 return cellRun.runNow(language, code.text, where)
             }
+            override fun inCloud() = cellRun.inCloud(language, code.text)
             override fun stop() = cellRun.stop()
             override fun putBack(code: String) = editLatest.value(code)
         })
@@ -322,7 +324,7 @@ fun CellBlock(
                     }
                 }
             }
-            val place = if (serverable) app.pervestiga.core.placeLabel(app.pervestiga.core.readPlace(language, code.text)) else ""
+            val place = if (serverable) app.pervestiga.core.readPlace(language, code.text).let { if (it.kind == app.pervestiga.core.PlaceKind.Server) "Cloud" else app.pervestiga.core.placeLabel(it) } else ""
             if (place.isNotEmpty()) TextBtn(place, { placing = true }, style = beside)
         }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -330,7 +332,7 @@ fun CellBlock(
                     FilledBtn("Stop", { handle?.stop?.invoke() }, variant = ButtonVariant.Neutral, small = true, icon = Icons.Stop)
                 } else {
                     if (runnable) FilledBtn("Run", { run("browser") }, small = true, icon = Icons.Play)
-                    else if (serverable) FilledBtn("Run on server", { run("server") }, small = true, icon = Icons.Server)
+                    else if (serverable) FilledBtn("Run in cloud", { run("server") }, small = true, icon = Icons.Server)
                 }
                 Box {
                     Box(
@@ -339,8 +341,8 @@ fun CellBlock(
                         contentAlignment = Alignment.Center,
                     ) { BjIcon(Icons.More, tint = t.muted, size = 18.dp) }
                     DropdownMenu(expanded = cellMenu, onDismissRequest = { cellMenu = false }, containerColor = t.bg) {
-                        if (!running && serverable && runnable) {
-                            DropdownMenuItem(text = { Text("Run on server", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; run("server") })
+                        if (!running && serverable && code.text.isNotBlank()) {
+                            DropdownMenuItem(text = { Text("Run in cloud…", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; run("server", ask = true) })
                         }
                         if (!running && serverable) {
                             DropdownMenuItem(text = { Text("Where it runs…", style = Type.sm, color = t.fg) }, onClick = { cellMenu = false; placing = true })

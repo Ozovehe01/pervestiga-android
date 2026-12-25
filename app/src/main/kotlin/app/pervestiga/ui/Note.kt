@@ -282,6 +282,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     // Stop ends the whole queue; then it says where it stopped. Each cell can be jumped to.
     var runAll by remember(note.id) { mutableStateOf<Pair<Int, Int>?>(null) }
     var runAllFailed by remember(note.id) { mutableStateOf<Pair<String, Int>?>(null) }
+    /** How many of them would run in the cloud, while the user is asked about it. */
+    var runAllAway by remember(note.id) { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     var runAllJob by remember(note.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val jumpTo = remember(note.id) { HashMap<String, androidx.compose.foundation.relocation.BringIntoViewRequester>() }
     fun goToCell(id: String) { scope.launch { jumpTo[id]?.bringIntoView() } }
@@ -463,7 +465,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                         shown, runAll, runAllFailed,
                         onGo = ::goToCell,
                         onRunAll = {
-                            runAllJob = scope.launch {
+                            fun go() { runAllJob = scope.launch {
                                 runAllFailed = null
                                 val order = shown.withIndex().filter { (_, c) -> runsOnDevice(c.language) || runsOnServer(c.language) }
                                 try {
@@ -477,11 +479,17 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                                 } finally {
                                     runAll = null
                                 }
-                            }
+                            } }
+                            val away = shown.count { controls[it.id]?.inCloud() == true }
+                            if (away == 0) go()
+                            else app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.CLOUD) { if (app.pervestiga.run.CloudQuestions.on) runAllAway = away to ::go else go() }
                         },
                         onStop = { runAllJob?.cancel(); controls.values.forEach { it.stop() } },
                         onDismissFailed = { runAllFailed = null },
                     )
+                    runAllAway?.let { (n, go) ->
+                        ConfirmDialog(if (n == 1) "One of them runs in the cloud, and may count as a GPU run." else "$n of them run in the cloud, and may count as GPU runs.", "Run all cells?", "Run all") { runAllAway = null; if (it) go() }
+                    }
                     // Contents, as Jupyter's: the headings written in the note's text and in each cell's notes.
                     NoteContents(app.pervestiga.core.contents(body.text, shown.map { Triple(it.id, it.noteBefore, it.noteAfter) }, shown.map { it.filename })) { item ->
                         scope.launch {

@@ -219,6 +219,7 @@ private fun Main(signedIn: Boolean) {
     }
     // Hidden while typing (the keyboard is up), as phone apps do.
     val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    app.pervestiga.ui.CloudDialog()
     app.pervestiga.ui.SpendDialog()
     app.pervestiga.ui.UndoBar()
     if (tab != null && !typing) app.pervestiga.ui.TabBar(tab) { id -> nav.tab(id) }
