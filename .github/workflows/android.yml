@@ -238,8 +238,9 @@ jobs:
       - name: "Build APKs (phones: arm64-v8a and armeabi-v7a; armeabi-v7a debug; emulator x86_64 release, debug and instrumented tests)"
         run: |
           mkdir -p apks
-          ./gradlew --no-daemon -Pabi=arm64-v8a :app:assembleRelease
+          ./gradlew --no-daemon -Pabi=arm64-v8a :app:assembleRelease :app:assembleDebug
           cp app/build/outputs/apk/release/app-release.apk apks/app-release-arm64-v8a.apk
+          cp app/build/outputs/apk/debug/app-debug.apk apks/app-debug-arm64-v8a.apk
           ./gradlew --no-daemon -Pabi=armeabi-v7a :app:assembleRelease :app:assembleDebug
           cp app/build/outputs/apk/release/app-release.apk apks/app-release-armeabi-v7a.apk
           cp app/build/outputs/apk/debug/app-debug.apk apks/app-debug-armeabi-v7a.apk
