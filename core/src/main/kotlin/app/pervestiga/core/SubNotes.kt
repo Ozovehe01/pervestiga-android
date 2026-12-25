@@ -201,7 +201,7 @@ class SubFolders(private val machines: File) {
                 // Changed there too meanwhile: [gather] settles it, and neither is lost.
                 if (to.exists() && had != stamp(to)) continue
                 to.parentFile.mkdirs()
-                Files.move(f.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                putInPlace(f, to)
             }
             top.walkBottomUp().filter { it.isDirectory && it != top }.forEach { it.delete() }
         }

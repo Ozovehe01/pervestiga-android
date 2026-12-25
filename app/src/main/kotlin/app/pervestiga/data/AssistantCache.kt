@@ -26,7 +26,7 @@ object AssistantCache {
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, "${f.name}.tmp")
             tmp.writeText(Backend.json.encodeToString(SavedHistory.serializer(), history))
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            app.pervestiga.core.putInPlace(tmp, f)
         }.onFailure { android.util.Log.w("AssistantCache", "couldn't write the Assistant history copy", it) }
     }
 
@@ -46,7 +46,7 @@ object AssistantCache {
         f.parentFile?.mkdirs()
         val tmp = File(f.parentFile, "${f.name}.tmp")
         tmp.writeText(Backend.json.encodeToString(SavedHistory.serializer(), history.copy(turns = history.turns.takeLast(KEPT))))
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        app.pervestiga.core.putInPlace(tmp, f)
         NoteFolder.touched(noteId)
     }
 

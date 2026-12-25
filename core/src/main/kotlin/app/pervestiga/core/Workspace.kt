@@ -157,7 +157,7 @@ class Workspace(
                     now == got -> base[path] = Base(stamp, got)
                     now == was?.hash -> { // unchanged here (or not here, and never was)
                         val to = inside(path); to.parentFile!!.mkdirs()
-                        Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        putInPlace(part, to)
                         base[path] = Base(stamp, got); brought += path
                     }
                     was != null && got == was.hash -> base[path] = Base(stamp, got) // only its date changed there

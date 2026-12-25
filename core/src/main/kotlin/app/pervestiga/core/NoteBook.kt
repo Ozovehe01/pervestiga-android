@@ -182,7 +182,7 @@ class NoteBook(val dir: File, private val record: File) {
         val made = File.createTempFile("saving", null, record.parentFile.apply { mkdirs() })
         try {
             write(made)
-            Files.move(made.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            putInPlace(made, to)
         } finally { made.delete() }
     }
 

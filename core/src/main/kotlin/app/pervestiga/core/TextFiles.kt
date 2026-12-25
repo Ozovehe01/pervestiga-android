@@ -1,6 +1,8 @@
 package app.pervestiga.core
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -35,7 +37,7 @@ private fun save(f: File, text: String) {
     try {
         part.writeText(text)
         if (exec) part.setExecutable(true)
-        Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        putInPlace(part, f)
     } finally { part.delete() }
 }
 
@@ -105,3 +107,20 @@ fun isJunction(f: File): Boolean = runCatching {
     Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).let { it.isOther && it.isDirectory } &&
         f.toPath().toRealPath() != f.absoluteFile.parentFile.toPath().toRealPath().resolve(f.name)
 }.getOrDefault(false)
+
+/**
+ * [part] becomes [to], whatever file was there: whoever looks, and a phone that dies meanwhile, has the old one or the
+ * new one. (Java's own REPLACE_EXISTING alone takes the old one away first.)
+ */
+fun putInPlace(part: File, to: File) {
+    try {
+        Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    } catch (_: AtomicMoveNotSupportedException) { // on another storage: brought beside it first
+        val near = File(to.path + ".part")
+        try {
+            Files.copy(part.toPath(), near.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+            Files.move(near.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally { near.delete() }
+        part.delete()
+    } catch (_: IOException) { Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING) } // an empty folder is in its place
+}

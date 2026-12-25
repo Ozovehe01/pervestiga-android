@@ -1,5 +1,6 @@
 package app.pervestiga.engine
 
+import app.pervestiga.core.putInPlace
 import app.pervestiga.core.ChangeKind
 import app.pervestiga.core.Completion
 import app.pervestiga.core.FileChange
@@ -48,7 +49,6 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /** One of the user's connected folders, as the phone's machine works with it. */
 class PhoneHome(
@@ -562,7 +562,7 @@ private val CELL_ENV = mapOf("KMP_AFFINITY" to "disabled", "MPLCONFIGDIR" to "/v
             f.parentFile?.mkdirs()
             val part = File(f.path + ".part")
             part.writeText(text)
-            Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            putInPlace(part, f)
         }
 
         /** [max] bytes from [from]; never half a letter at its end unless it is [whole]. */
