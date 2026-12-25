@@ -6,7 +6,8 @@ cd "$(dirname "$0")/../.."; E=$1; T=$HOME/trial; mkdir -p "$T"/{tmp,shm,log}; T=
 bash scripts/fetch-linux.sh image; mkdir "$T/ready"; tar -xJf build/linux-host/linux.txz -C "$T/ready" --no-same-owner; chmod -R u+rwX "$T/ready"
 if [ "$E" = proot ]; then bash scripts/build-proot-android.sh host
 else
-  git clone -q https://github.com/spizganed/fastroot "$T/fr"; git -C "$T/fr" checkout -q d84cc8b2bfcce5742dd7fed2fd522019e1a120a5; make -s -C "$T/fr" CC=gcc || exit 1
+  git clone -q https://github.com/spizganed/fastroot "$T/fr"; git -C "$T/fr" checkout -q d84cc8b2bfcce5742dd7fed2fd522019e1a120a5; # It clears x0 and then jumps to an address the compiler may have put in x0: said to the compiler.
+  sed -i 's/: "r"(nsp), "r"(entry) : "memory");/: "r"(nsp), "r"(entry) : "x0", "memory");/' "$T/fr/launch.c"; git -C "$T/fr" diff --stat; make -s -C "$T/fr" CC=gcc || exit 1
 fi
 inside() { # system, command
   local r=$1 l=$1/usr/lib/aarch64-linux-gnu; mkdir -p "$r/.l2s"
@@ -14,7 +15,7 @@ inside() { # system, command
   if [ "$E" = proot ]; then
     env -i PROOT_TMP_DIR="$T/tmp" PROOT_L2S_DIR="$r/.l2s" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$r" -b /dev -b /proc -b /sys -w /root /usr/bin/env -i "${with[@]}" /bin/bash -c "$2"
   else
-    ${FIRST:-} env -i ${WITH:-} FR_ROOT="$r" FR_SHIM="$T/fr/libfastroot.so" FR_LAUNCH="$T/fr/fastroot-launch" FR_LIBPATH="$l:$r/usr/lib:$r/usr/local/lib" FR_EXE=/usr/bin/env FR_LOG="$T/log/fr" \
+    ${FIRST:-} /usr/bin/env -i ${WITH:-} FR_ROOT="$r" FR_SHIM="$T/fr/libfastroot.so" FR_LAUNCH="$T/fr/fastroot-launch" FR_LIBPATH="$l:$r/usr/lib:$r/usr/local/lib" FR_EXE=/usr/bin/env FR_LOG="$T/log/fr" \
       FR_BINDS="/dev/fd=/proc/self/fd;/dev/shm=$T/shm" "$T/fr/fastroot-launch" "$l/ld-linux-aarch64.so.1" --library-path "$l:$r/usr/lib:$r/usr/local/lib" --preload "$T/fr/libfastroot.so" \
       "$r/usr/bin/env" -i "${with[@]}" /bin/bash -c "umask 022; cd /root; $2"
   fi
@@ -28,13 +29,11 @@ if [ "$E" = fastroot ]; then
     [ -z "$pc" ] || objdump -d --start-address=$((0x$pc - 32)) --stop-address=$((0x$pc + 12)) "$T/fr/fastroot-launch" 2>/dev/null | tail -14
     grep -qx 42 <<<"$out"
   }
-  for cc in gcc clang; do
-    make -s -C "$T/fr" clean; make -s -C "$T/fr" CC=$cc 2>/dev/null || { echo "WAY $cc doesn't build it"; continue; }
-    for w in "plain||" "android|$T/likeandroid|" "old start||FR_KEXEC=0" "android, old start|$T/likeandroid|FR_KEXEC=0" "no vdso||FR_NOVDSO=1" "no rseq||GLIBC_TUNABLES=glibc.pthread.rseq=0"; do
-      IFS='|' read -r n f e <<<"$w"; way "$cc, $n" "$f" "$e" && { echo "WORKS: $cc, $n"; break 2; }
-    done
-    false
-  done || { echo "No way of starting it works here"; exit 1; }
+  works=
+  for w in "as on Android|$T/likeandroid|" "plain||" "as on Android, old start|$T/likeandroid|FR_KEXEC=0" "old start||FR_KEXEC=0"; do
+    IFS='|' read -r n f e <<<"$w"; way "$n" "$f" "$e" && { echo "WORKS: $n"; works=1; break; }
+  done
+  [ -n "$works" ] || { echo "No way of starting it works here"; exit 1; }
 fi
 rm -f "$T/ready/etc/resolv.conf"; printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >"$T/ready/etc/resolv.conf"
 printf 'APT::Sandbox::User "root";\nAPT::Install-Recommends "false";\nAcquire::Languages "none";\nDpkg::Use-Pty "0";\nAPT::Get::Assume-Yes "true";\n' >"$T/ready/etc/apt/apt.conf.d/99pervestiga"
