@@ -113,6 +113,16 @@ class NoteKeeperTest {
         assertEquals("1,2", File(own, "${folder(a)}/data/x.csv").readText())
     }
 
+    @Test fun aFolderTheAppLostStaysThere() {
+        files()
+        val k = keeper(); k.all(data)
+        File(own, folder(a)).deleteRecursively()
+        k.keep(data.copy(notes = data.notes + (a to data.notes[a]!!.copy(notes = "More"))), a, null)
+        assertEquals("1,2", File(root, "Vision - CNNs/Warmup sweep/data/x.csv").readText())
+        assertEquals("More", again().notes[a]!!.notes)
+        assertEquals("1,2", File(own, "${folder(a)}/data/x.csv").readText())
+    }
+
     @Test fun deletedForGoodStaysDeleted() {
         files()
         val k = keeper(); k.all(data)

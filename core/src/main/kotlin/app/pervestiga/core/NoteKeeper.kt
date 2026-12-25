@@ -88,8 +88,9 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val had = puts[id] ?: Put().also { save(id, it) }
         val work = work(id)
         val plain = note.deletedAt == null && !isMemoryNote(note.title, note.parentId)
-        val folder = if (!work.isDirectory) null else if (plain) placeOf(d, note, had.folder) else "$RECORDS_DIR/notes/$id/folder"
-        val look = if (folder == null) Look() else look(work)
+        // A folder the app has lost is no reason to lose the one that is there.
+        val folder = if (!work.isDirectory) had.folder else if (plain) placeOf(d, note, had.folder) else "$RECORDS_DIR/notes/$id/folder"
+        val look = if (work.isDirectory) look(work) else Look(had.files.keys.associateWith { File(work, it) })
         val names = named(look.files.keys)
         val kept = KeptNote(note, d.cellsOf(id), note.projectId?.let { p -> d.projects.firstOrNull { it.id == p } }, note.projectId == null || note.projectId in d.phone, folder,
             account.takeIf { !d.onPhone(id) }, d.syncedAt.takeIf { !d.onPhone(id) }, look.programs, look.links, names.entries.filter { it.key != it.value }.associate { it.value to it.key })
@@ -105,7 +106,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
             if (had.folder != null) { if (!moved) drop(had.folder, had.files.keys); File(root, had.folder).parentFile.delete() } // the project's, once it is empty
             now = now.copy(folder = folder, files = if (moved) now.files else emptyMap()).also { save(id, it) }
         }
-        val files = if (folder == null) Done() else mirror(look.files, names, File(root, folder), now.files)
+        val files = if (folder == null || !work.isDirectory) Done(now.files, now.left) else mirror(look.files, names, File(root, folder), now.files)
         val mine = ownFiles(id, kept.cells)
         val own = mirror(mine, mine.keys.associateWith { it }, File(record, OWN_DIR), now.own)
         now = now.copy(files = files.put, own = own.put, left = files.left + own.left)
