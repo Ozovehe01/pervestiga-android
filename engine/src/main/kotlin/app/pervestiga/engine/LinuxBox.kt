@@ -218,6 +218,34 @@ class LinuxBox(
     }
 
     /**
+     * The user lets Pervestiga into their GitHub repositories on GitHub's own page, asked for by GitHub's own program:
+     * [onCode] is given the code to type there, [onSaid] what is printed before it. Returns the key GitHub gives. It is
+     * never printed, and nothing of it stays in the system.
+     */
+    suspend fun askGitHub(onSaid: (String) -> Unit, onCode: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        val at = File(home, "github")
+        at.deleteRecursivelyNoFollow() // left by an app that was closed meanwhile
+        at.mkdirs()
+        try {
+            val printed = StringBuilder()
+            var code: String? = null
+            val end = run(
+                "gh --version >/dev/null && gh ${app.pervestiga.core.GITHUB_ASK.joinToString(" ")} </dev/null && gh auth token --hostname github.com > $WORK/key",
+                at, timeoutMs = 16 * 60_000L, env = mapOf("HOME" to WORK, "GH_CONFIG_DIR" to WORK, "GH_PROMPT_DISABLED" to "1", "GH_NO_UPDATE_NOTIFIER" to "1"),
+            ) { text ->
+                printed.append(text)
+                if (code == null) app.pervestiga.core.gitHubCode(printed.toString())?.let { code = it; onCode(it) } ?: onSaid(app.pervestiga.core.plainOutput(printed.toString()).trim().substringAfterLast('\n').trim())
+            }
+            val key = File(at, "key").takeIf { end.exit == 0 && it.isFile }?.readText()?.trim().orEmpty()
+            key.ifEmpty {
+                throw app.pervestiga.core.FriendlyException(
+                    if (code == null) "GitHub couldn’t be asked. Check your connection and try again." else if ("denied" in printed) "GitHub wasn’t connected: it was cancelled there." else "The code ran out before it was allowed. Try again.",
+                )
+            }
+        } finally { withContext(NonCancellable) { at.deleteRecursivelyNoFollow() } }
+    }
+
+    /**
      * Runs [command] in [workspace] (seen as /work), from [cwd]. Output, stdout and stderr together as
      * a terminal shows them, comes as it's written. Cancelling, or the time limit, stops the
      * command and everything it started. [kept]: what an earlier command left exported ([CommandEnd.kept]).

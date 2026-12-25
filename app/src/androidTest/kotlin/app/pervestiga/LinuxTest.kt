@@ -60,6 +60,16 @@ class LinuxTest {
         secret.delete()
     }
 
+    /** GitHub itself gives a code for the user to allow Pervestiga with; asking stops when they change their mind. */
+    @Test fun gitHubGivesACode() = runBlocking {
+        val code = kotlinx.coroutines.CompletableDeferred<String>()
+        val said = StringBuilder()
+        val asking = async { runCatching { box.askGitHub({ said.append(it).append('\n') }) { code.complete(it) } }.also { r -> r.exceptionOrNull()?.let { code.completeExceptionally(AssertionError("$it: $said")) } } }
+        assertTrue(Regex("[A-Z0-9]{4}-[A-Z0-9]{4}").matches(kotlinx.coroutines.withTimeout(300_000) { code.await() }))
+        asking.cancel(); runCatching { asking.await() }
+        assertTrue(!File(context.filesDir, "linux/github").exists())
+    }
+
     @Test fun stopsWhatItStarted() {
         val (_, end) = sh("(sleep 45) & sleep 46", timeoutMs = 2_000)
         assertTrue(end.timedOut && end.elapsedMs < 8_000)

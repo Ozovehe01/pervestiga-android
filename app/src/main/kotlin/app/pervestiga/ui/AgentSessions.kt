@@ -49,6 +49,7 @@ object AgentSessions {
     fun serverRan(noteId: String) { sessions[noteId]?.note?.machines?.cloud?.cellRan() }
 
     fun stop(noteId: String) {
+        if (noteId == "github") return app.pervestiga.data.GitHub.cancel()
         sessions[noteId]?.stop()
         if (noteId in commands) PhoneMachines.stop(noteId)
         CellRuns.stop(noteId)
@@ -82,7 +83,7 @@ object AgentSessions {
             val item = s.items.lastOrNull { it.state is AgentState.Working } ?: return@mapNotNull null
             AgentWork(s.noteId, item.request, (item.state as AgentState.Working).doing)
         }
-        val typed = commands.filter { id -> asked.none { it.noteId == id } }.map { AgentWork(it, "Terminal", "Running a command on this phone") }
+        val typed = commands.filter { id -> asked.none { it.noteId == id } }.map { if (it == "github") AgentWork(it, "GitHub", "Waiting for you to allow Pervestiga on GitHub") else AgentWork(it, "Terminal", "Running a command on this phone") }
         val ran = cells.values.distinct().filter { id -> (asked + typed).none { it.noteId == id } }.map { id ->
             AgentWork(id, Offline.data.value.notes[id]?.title?.let(::displayTitle) ?: "Pervestiga", "Running code on this phone")
         }
