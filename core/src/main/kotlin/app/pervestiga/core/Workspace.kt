@@ -42,7 +42,7 @@ data class Saved(val saved: List<String>, val deleted: List<String>, val clashes
 internal val MADE_BY_TOOLS = setOf(".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".gradle", ".next", ".cache", ".ipynb_checkpoints", "target")
 private val SYSTEM_FILES = setOf(".DS_Store", "Thumbs.db", ".nomedia")
 
-fun leftOut(path: String): Boolean = path.split('/').let { parts -> parts.any { it in MADE_BY_TOOLS } || parts.last() in SYSTEM_FILES || parts.last().startsWith("~$") }
+fun leftOut(path: String): Boolean = path.split('/').let { parts -> parts.any { it in MADE_BY_TOOLS } || parts.last() in SYSTEM_FILES || parts.last().startsWith(SHARED_FILE) || parts.last().startsWith("~$") }
 
 class Workspace(
     /** The app's own folder for it: files/ (the working copy, /work in Linux), kept/ (checkpoints), state.json. */
@@ -113,7 +113,7 @@ class Workspace(
                 val path = if (at.isEmpty()) f.name else "$at/${f.name}"
                 if (leaves(path)) continue
                 if (f.isDirectory && isJunction(f)) continue
-                val link = Files.isSymbolicLink(f.toPath())
+                val link = isLink(f)
                 if (link) { if (all) out[path] = f } else if (f.isDirectory) walk(f, path) else if (f.isFile) out[path] = f
             }
         }
@@ -228,7 +228,7 @@ class Workspace(
         var room = maxPoint
         val roomFor = if (room == Long.MAX_VALUE) null else all.entries.map { it.key to it.value.length() }.sortedBy { it.second }.takeWhile { (_, size) -> room -= size; room >= 0 }.mapTo(HashSet()) { it.first }
         val entries = all.mapValues { (path, f) ->
-            if (Files.isSymbolicLink(f.toPath())) Entry("", link = Files.readSymbolicLink(f.toPath()).toString())
+            if (isLink(f)) Entry("", link = Files.readSymbolicLink(f.toPath()).toString())
             else if (f.length() > maxKept || (roomFor != null && path !in roomFor)) Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified()))
             else {
                 val h = try { hash(f) } catch (e: IOException) { if (theirs) return@mapValues Entry("", f.canExecute(), large = Stamp(f.length(), f.lastModified())) else throw e }
@@ -263,7 +263,7 @@ class Workspace(
             if (only != null && path !in only) continue
             if (e.large != null) { File(files, path).let { if (!it.isFile || Stamp(it.length(), it.lastModified()) != e.large) stay += path }; continue }
             val to = File(files, path)
-            val isLink = Files.isSymbolicLink(to.toPath())
+            val isLink = isLink(to)
             if (e.link != null) {
                 if (isLink && Files.readSymbolicLink(to.toPath()).toString() == e.link) continue
             } else if (!isLink && to.isFile && hash(to) == e.hash) { if (to.canExecute() != e.exec) to.setExecutable(e.exec, true); continue }
@@ -291,7 +291,7 @@ class Workspace(
         return buildList {
             for ((path, f) in here) {
                 val e = p.files[path]
-                val link = Files.isSymbolicLink(f.toPath())
+                val link = isLink(f)
                 val same = when {
                     e == null -> { add(FileChange(path, ChangeKind.Added)); true }
                     link || e.link != null -> link && e.link == Files.readSymbolicLink(f.toPath()).toString()

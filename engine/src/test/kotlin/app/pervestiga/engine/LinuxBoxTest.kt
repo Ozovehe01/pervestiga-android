@@ -188,9 +188,15 @@ class LinuxBoxTest {
         app(packed(4)).run { assertTrue(ready); prepare() }
         assertTrue(installed.isFile)
         // Another system does come in place of it.
+        // The files with several names stay where the notes' own folders have them, also when it was stopped half way or all was reset.
+        File(home, "root/.l2s").mkdirs(); File(home, "root/.l2s/.l2s.a").writeText("a"); File(home, "shared").mkdirs(); File(home, "shared/.l2s.b").writeText("b")
         File(home, "made").writeText("system 1-2")
         app(packed(4)).run { assertFalse(ready); prepare(); assertTrue(ready) }
         assertFalse(installed.exists())
+        fun shared() = File(home, "root/.l2s").list().orEmpty().sorted()
+        assertEquals(listOf(".l2s.a", ".l2s.b"), shared())
+        app(packed(4)).run { reset(); assertFalse(root.exists()); prepare() }
+        assertEquals(listOf(".l2s.a", ".l2s.b"), shared())
     }
 
     @Test fun anArchiveCantWriteOutsideItsFolder() {

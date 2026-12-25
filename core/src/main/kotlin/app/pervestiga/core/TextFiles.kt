@@ -94,6 +94,12 @@ fun real(f: File, links: Int = 40): File {
     return if (there == whole) real else File(real, there.relativize(whole).toString())
 }
 
+/** How the names begin that PRoot gives a file with more than one name (LinuxBox): Android has no such files. */
+const val SHARED_FILE = ".l2s."
+
+/** Whether [f] is a link someone made. In the phone's Linux each name of a file with several is a link as well, to where PRoot keeps it: that is the file itself. */
+fun isLink(f: File): Boolean = f.toPath().let { p -> Files.isSymbolicLink(p) && !Files.readSymbolicLink(p).fileName?.toString().orEmpty().startsWith(SHARED_FILE) }
+
 /** A folder that leads somewhere else without being a link as such (a Windows junction). A folder kept online looks alike, and is where it says. */
 fun isJunction(f: File): Boolean = runCatching {
     Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).let { it.isOther && it.isDirectory } &&

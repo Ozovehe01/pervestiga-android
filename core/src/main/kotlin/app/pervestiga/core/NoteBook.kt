@@ -163,10 +163,10 @@ class NoteBook(val dir: File, private val record: File) {
     }
 
     /** Lines end one way here: a program on Windows (git, an editor) that ends them its own way has changed nothing. */
-    private fun read(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.let { lines(it.readText()) }
+    private fun read(path: String): String? = File(dir, path).takeIf { it.isFile && !isLink(it) }?.let { lines(it.readText()) }
     private fun hashOf(path: String): String? = read(path)?.let(::hash)
 
-    private fun bytesOf(path: String): String? = File(dir, path).takeIf { Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.let { f ->
+    private fun bytesOf(path: String): String? = File(dir, path).takeIf { it.isFile && !isLink(it) }?.let { f ->
         val sum = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { from -> val part = ByteArray(1 shl 16); while (true) { val n = from.read(part); if (n < 0) break; sum.update(part, 0, n) } }
         hex(sum)
@@ -250,7 +250,7 @@ class NoteBook(val dir: File, private val record: File) {
         // The files in cells/ the record doesn't know, and the cells whose file is gone.
         val known = was.cells.values.flatMap { listOfNotNull(it.code.path, it.notes?.path) }.toSet()
         val unknown = File(dir, CELLS_DIR).listFiles().orEmpty().map { "$CELLS_DIR/${it.name}" }
-            .filter { it !in known && isCode(it) && Files.isRegularFile(File(dir, it).toPath(), LinkOption.NOFOLLOW_LINKS) }.sorted().toMutableList()
+            .filter { it !in known && isCode(it) && File(dir, it).let { f -> f.isFile && !isLink(f) } }.sorted().toMutableList()
         val live = cells.associateBy { it.id }
         val gone = was.cells.filterKeys { it in live }.filterValues { !File(dir, it.code.path).exists() }
         // All of them at once is a folder that was lost or emptied, not cells someone deleted one by one: they are written again.

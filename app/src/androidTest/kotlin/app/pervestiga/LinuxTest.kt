@@ -43,6 +43,14 @@ class LinuxTest {
         ok("printf '#!/bin/sh\\necho made here\\n' > s.sh && chmod +x s.sh && ./s.sh && cp /bin/echo ./own && ./own copied")
     }
 
+    /** Android has no files with two names; made here they are one file still, whichever folder goes, and a file to the app too. */
+    @Test fun aFileWithTwoNamesOutlivesItsFirstFolder() {
+        assertEquals("one two\n2\n", ok("mkdir q p && printf one > q/a && ln q/a p/b && ln q/a /root/c && printf ' two\n' >> /root/c && rm -rf q && cat p/b && stat -c %h p/b"))
+        assertEquals("one two\n", File(work, "p/b").readText())
+        assertTrue(!app.pervestiga.core.isLink(File(work, "p/b")) && File(work, "p").list()!!.toList() == listOf("b"))
+        assertTrue(ok("rm /root/c && mv p p2 && cat p2/b && stat -c %h p2/b").endsWith("two\n1\n"))
+    }
+
     @Test fun theAppsOwnFilesAreNotThere() {
         val secret = File(context.filesDir, "secret.txt").apply { writeText("token") }
         for (c in listOf("cat ${secret.path}", "cat /proc/self/root${secret.path}", "cat /proc/${android.os.Process.myPid()}/root${secret.path}", "ln -s ${secret.path} l; cat l")) {
