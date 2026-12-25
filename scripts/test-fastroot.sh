@@ -34,6 +34,8 @@ echo token >"$T/secret"
 part "the app's own files" new "cat $T/secret; cat /proc/self/root$T/secret; ln -s $T/secret l; cat l; cat ../../../../../..$T/secret; python3 -c 'print(open(\"/proc/self/cwd/../secret\").read())' 2>&1 | tail -1; ls /proc/self/root | head -3"
 part "installs and stopped installs" new 'bash /tmp/get.sh /tmp/get'
 part "a terminal" new 'script -qefc "tty; stty size; echo typed" /dev/null; python3 -c "import multiprocessing as m; print(m.Pool(4).map(abs,[-1,-2]))"'
+part "claude again" new 'ls -la /root/.local/bin; readlink -f /root/.local/bin/claude; /root/.local/bin/claude --version'
+part "nested and back" new 'cd /work; mkdir -p n1/n2; cd n1/n2; ls ../../../etc/hostname ; cat ../../../etc/debian_version; ln -s /etc/debian_version dv; cat dv; ln -s ../../../etc deb; ls deb/debian_version; cd /; ls -d work root; cat work/n1/n2/dv; cd root/../work/n1; pwd -P; find /work/n1 -name dv; realpath /work/n1/n2/dv'
 part "phone files" new 'bash /tmp/phone-files.sh /sdcard/Documents/test' 60
 (new 'sleep 300 & sleep 301' & p=$!; sleep 2; pgrep -af 'sleep 30[01]' | cut -c1-120; ps -o pid,ppid,pgid,sid,comm -e | grep -i 'sleep\|bash' | tail -5; pkill -f 'sleep 30[01]'; wait $p)
 fusermount3 -uz "$T/phone"
