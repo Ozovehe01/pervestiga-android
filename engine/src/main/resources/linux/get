@@ -92,6 +92,14 @@ servers() {
   done
 }
 lists() { servers; "$(real apt-get)" update -qq "${fetch[@]}" -o APT::Update::Error-Mode=any && touch "$lists/.pv-all"; }
+# An install that was stopped half way (Stop, the phone running out of memory) is finished: Debian installs nothing before.
+# What was unpacked is set up; what that still needs is had, or taken out again. One going in another terminal is waited for.
+stopped() { [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ] || [ -n "$(PATH=$rest dpkg --audit 2>/dev/null)" ]; }
+wait=(-o DPkg::Lock::Timeout=900)
+mend() {
+  local -x PATH=$rest DEBIAN_FRONTEND=noninteractive
+  dpkg --configure -a </dev/null || apt-get install -y -qq --no-install-recommends --fix-broken "${wait[@]}" "${fetch[@]}" </dev/null
+}
 # A page a program wants opened: the terminal is told, and opens it where the person is.
 case "$name" in
   open|xdg-open|*-browser)
@@ -114,6 +122,7 @@ case "$name" in
     case " $* " in *" update "*|*" --version "*|*" --help "*|"  ") ;; *)
       if ! listed; then echo "Getting Debian's list of programs…" >&2; lists >&2 || { some && echo "Some of it couldn't be had just now." || echo "It couldn't be had: only what is installed is known."; } >&2; fi ;;
     esac
+    [ "$name" = apt-cache ] || ! stopped || { echo "Finishing an install that was stopped…" >&2; mend >/dev/null 2>&1; }
     exec "$to" "$@" ;;
 esac
 
@@ -130,10 +139,9 @@ apt() {
   for again in 1 ""; do
     listed || lists >"$log.lists" 2>&1
     some || { cp "$log.lists" "$log"; return 1; }
-    # One that was stopped half way is finished first: nothing can be installed before.
-    [ -z "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ] || PATH=$rest DEBIAN_FRONTEND=noninteractive dpkg --configure -a </dev/null >"$log" 2>&1
+    ! stopped || mend >"$log" 2>&1 9>&-
     # The first half is having the files, the second putting them in place.
-    { PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${fetch[@]}" -o Dpkg::Use-Pty=0 -o APT::Status-Fd=3 "$@" </dev/null 3>&1 >"$log" 2>&1 9>&-; } |
+    { PATH=$rest DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${wait[@]}" "${fetch[@]}" -o Dpkg::Use-Pty=0 -o APT::Status-Fd=3 "$@" </dev/null 3>&1 >"$log" 2>&1 9>&-; } |
       while IFS=: read -r what _ part _; do case $what in dlstatus) tell $((${part%.*} / 2)) ;; pmstatus) tell $((50 + ${part%.*} / 2)) ;; esac; done
     [ "${PIPESTATUS[0]}" != 0 ] || return 0
     listed && return 1
@@ -153,8 +161,8 @@ node() {
   if [ -n "$beside" ] && ! wait "$beside"; then [ "$had" != 0 ] || cat "$log.beside" >"$log"; had=1; fi
   rm -f "$log.beside" "$log.beside.lists"
   [ "$had" != 0 ] || PATH=$rest command node --version >/dev/null 2>"$log" || had=1
-  # Nothing half made is taken for it.
-  [ "$had" = 0 ] || rm -f /usr/local/bin/{node,npm,npx}
+  # Nothing half made is taken for it. Why is kept: Debian's comes instead.
+  [ "$had" = 0 ] || { rm -f /usr/local/bin/{node,npm,npx}; cp "$log" /tmp/.pv-node; }
   return "$had"
 }
 NODE='

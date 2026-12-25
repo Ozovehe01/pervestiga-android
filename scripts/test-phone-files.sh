@@ -15,11 +15,16 @@ tar -xJf build/linux-host/linux.txz -C "$T/root" --no-same-owner
 cc -O2 -o "$T/weakfs" proot/test/weakfs.c $(pkg-config --cflags --libs fuse3)
 "$T/weakfs" "$T/kept" "$T/phone" -o "fsname=weakfs"
 cp /etc/resolv.conf "$T/root/etc/resolv.conf"; cp engine/src/test/resources/phone-files.sh "$T/root/tmp/"; cp engine/src/test/resources/names.py "$T/root/tmp/"
+cp -a "$T/root" "$T/get"; cp engine/src/test/resources/get.sh engine/src/main/resources/linux/get "$T/get/tmp/"
 # Behind a proxy with a certificate of its own ($SSL_CERT_FILE), that is trusted in there too.
-[ -z "${SSL_CERT_FILE:-}" ] || cp "$SSL_CERT_FILE" "$T/root/tmp/ca.crt"
+[ -z "${SSL_CERT_FILE:-}" ] || for r in root get; do cp "$SSL_CERT_FILE" "$T/$r/tmp/ca.crt"; done
 ca=(); for n in SSL_CERT_FILE PIP_CERT NODE_EXTRA_CA_CERTS; do ca+=(${SSL_CERT_FILE:+$n=/tmp/ca.crt}); done
-inside() { env -i PROOT_TMP_DIR="$T/tmp" PROOT_PHONE_FILES="$T/phone" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$T/root" -b /dev -b /proc -b /sys -b "$T/phone:/sdcard" -w /root \
+in=$T/root
+inside() { env -i PROOT_TMP_DIR="$T/tmp" PROOT_PHONE_FILES="$T/phone" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$in" -b /dev -b /proc -b /sys -b "$T/phone:/sdcard" -w /root \
   /usr/bin/env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 ${HTTPS_PROXY:+https_proxy=$HTTPS_PROXY} ${HTTP_PROXY:+http_proxy=$HTTP_PROXY} "${ca[@]}" DEBIAN_FRONTEND=noninteractive /bin/bash -c "$1"; }
+# Programs that install themselves, in a system of their own, beside the rest.
+(in=$T/get; inside "bash /tmp/get.sh /tmp/get" >"$T/got" 2>&1) & got=$!
 inside "uname -m; (apt-get -o APT::Sandbox::User=root -qq update && apt-get -o APT::Sandbox::User=root -qq install -y --no-install-recommends git && pip install -q --root-user-action=ignore --disable-pip-version-check 'nodejs-wheel<23') >/tmp/setup 2>&1 || tail -20 /tmp/setup"
 inside "python3 /tmp/names.py /root 3000; bash /tmp/phone-files.sh /sdcard/Documents/test" | tee "$T/said"
 grep -qx "fine left: 0" "$T/said" && grep -qx "updated: new new 2" "$T/said" && grep -qx "ALL GOOD" "$T/said"
+wait $got || true; cat "$T/got"; grep -qx "ALL GOOD" "$T/got"
