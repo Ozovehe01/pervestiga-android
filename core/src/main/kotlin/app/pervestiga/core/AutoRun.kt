@@ -35,18 +35,27 @@ class AutoRun(var dir: File, kept: RanOn?) {
         cells.firstOrNull { it.id == id }?.let { begun[id] = imported(files(it.content)) }
     }
 
-    /** The cell's run has ended and is saved: what it ran on is noted at once, so that a change right after it is seen. */
-    fun ran(cells: List<Cell>, id: String) { val k = kept ?: return; cells.firstOrNull { it.id == id }?.let { kept = RanOn(k.cells + (id to known(it, k, files(it.content)))) } }
+    /** The cell's run has ended, and is about to be saved as the one of [at]: what it ran on is noted before anyone sees it, so that a change right after is seen. */
+    fun ended(cells: List<Cell>, id: String, at: String?) {
+        val k = kept ?: return
+        val c = cells.firstOrNull { it.id == id } ?: return
+        kept = RanOn(k.cells + (id to (k.cells[id] ?: RanWith()).copy(at = at, files = ranOn(id, files(c.content)))))
+    }
+
+    /** What a run that has ended ran on: the files as they are, but for what it imported before that changed. */
+    private fun ranOn(id: String, files: Map<String, String>): Map<String, String> {
+        val first = begun.remove(id).orEmpty()
+        return files.mapValues { (path, v) -> if (' ' in v) v else first[path] ?: v }
+    }
 
     private fun imported(files: Map<String, String>) = files.filter { (path, v) -> path.endsWith(".py") && ' ' !in v }
 
-    /** What the cell's last run ran on. A run from now on has [files], but for what it imported before that changed. */
+    /** What the cell's last run ran on: [files] as they are now, if it isn't known yet. */
     private fun known(c: Cell, k: RanOn, files: Map<String, String>): RanWith {
         val was = k.cells[c.id] ?: RanWith(files = files)
         val at = c.lastRun?.ranAt ?: return was
         if (at == was.at) return was
-        val first = begun.remove(c.id).orEmpty()
-        return was.copy(at = at, files = files.mapValues { (path, v) -> if (' ' in v) v else first[path] ?: v })
+        return was.copy(at = at, files = ranOn(c.id, files))
     }
 
     /** These cells are left as they are now: what changed them wasn't the user, or runs them itself. */
@@ -84,7 +93,7 @@ class AutoRun(var dir: File, kept: RanOn?) {
             if (c.content.isBlank() || last?.where == "server" || !here(c)) continue
             if (c.id in editing || (editing.isNotEmpty() && files.keys.any { it.startsWith("$CELLS_DIR/") })) continue
             val times = wave[c.id] ?: 0
-            if (times > 0 && !code && imported(files) == imported(was.files) || times >= TIMES) { now[c.id] = was.copy(files = files, held = hash); continue }
+            if (times >= TIMES) { now[c.id] = was.copy(files = files, held = hash); continue }
             due[c.id] = "$hash $files"
         }
         kept = RanOn(now)

@@ -64,8 +64,8 @@ object AutoRuns {
     fun asked(noteId: String, cellId: String) { asking[noteId] = Backend.scope.launch { with(noteId) { it.asked(Offline.data.value.cellsOf(noteId), cellId) } } }
     private val asking = ConcurrentHashMap<String, Job>()
 
-    /** A run of it has ended and is saved. */
-    suspend fun ran(noteId: String, cellId: String) { asking.remove(noteId)?.join(); with(noteId) { it.ran(Offline.data.value.cellsOf(noteId), cellId) } }
+    /** A run of it has ended, and is about to be saved. */
+    suspend fun ended(noteId: String, cellId: String, at: String?) { asking.remove(noteId)?.join(); with(noteId) { it.ended(Offline.data.value.cellsOf(noteId), cellId, at) } }
 
     /** Written on another device: it runs there, not here at every letter. */
     fun elsewhere(noteIds: Set<String>) { for (id in noteIds) Backend.scope.launch { if (known(id)) { NoteBooks.inStep(id); with(id) { it.hold(Offline.data.value.cellsOf(id)) } } } }

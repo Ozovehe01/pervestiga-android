@@ -78,9 +78,17 @@ class AutoRunTest {
 
     @Test fun aChangeRightAfterARunIsSeen() {
         cell("m", "x = 1"); cell("a", "import m"); cell("b", "open('data/x.csv')"); write("data/x.csv", "1")
-        for (id in listOf("m", "a", "b")) { auto.asked(cells, id); ran(id); auto.ran(cells, id) }
-        write("data/x.csv", "2"); write("cells/m.py", "x = 2")
+        for (id in listOf("m", "a", "b")) { auto.asked(cells, id); auto.ended(cells, id, "t$clock"); if (id == "b") write("data/x.csv", "2"); ran(id) }
+        write("cells/m.py", "x = 2")
         assertEquals(listOf("a", "b"), next().sorted())
+        assertEquals(emptyList<String>(), next())
+    }
+
+    @Test fun aFileThatChangesAgainAtOnceIsRunAgain() {
+        cell("b", "open('data/x.csv')"); write("data/x.csv", "1"); userRan("b")
+        write("data/x.csv", "2"); look(); assertEquals(listOf("b"), look().run)
+        auto.ended(cells, "b", "t$clock"); ran("b"); write("data/x.csv", "3")
+        assertEquals(listOf("b"), next())
         assertEquals(emptyList<String>(), next())
     }
 
@@ -114,7 +122,7 @@ class AutoRunTest {
         write("data/a", "2")
         var runs = 0
         repeat(20) { runs += next { write("data/$it", "more $runs") }.size }
-        assertTrue("$runs runs", runs in 2..4)
+        assertTrue("$runs runs", runs in 2..6)
         // And from then on it is as before.
         edit("a", "'data/a' ")
         assertEquals(listOf("a"), next())

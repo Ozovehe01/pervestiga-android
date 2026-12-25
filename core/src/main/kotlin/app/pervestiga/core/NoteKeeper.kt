@@ -233,11 +233,12 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
             if (was[path] == stamp && there.isFile) { put[path] = stamp; continue }
             try {
                 there.parentFile.mkdirs()
-                if (root.usableSpace < f.length() + reserve) { left++; continue }
+                if (root.usableSpace < f.length() + reserve) { left++; if (there.isFile) put[path] = OLD; continue }
                 copy(f, there)
                 put[path] = stamp
             } catch (e: IOException) {
                 if (f.isFile) left++ // else it went meanwhile
+                if (there.isFile) put[path] = OLD // what is there is still the note's, and goes with it
             }
         }
         return Done(put, left)
@@ -284,10 +285,13 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val id = k.note.id
         val work = work(id)
         val folder = k.folder?.let { File(root, it) }?.takeIf { it.isDirectory && inRoot(it) }
+        val brought = HashMap<String, String>()
         if (folder != null) {
             for (f in folder.walkTopDown()) if (f.isFile && !Files.isSymbolicLink(f.toPath()) && !f.name.endsWith(".part")) {
                 val rel = f.relativeTo(folder).invariantSeparatorsPath
-                back(f, inside(work, k.names[rel] ?: rel) ?: continue)
+                val path = k.names[rel] ?: rel
+                back(f, inside(work, path) ?: continue)
+                brought[path] = OLD
             }
             for (p in k.programs) inside(work, p)?.takeIf { it.isFile }?.setExecutable(true)
             for ((p, to) in k.links) inside(work, p)?.let { at ->
@@ -303,7 +307,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         // Android took them away meanwhile (see keep), so some may be missing here: the rest comes another time.
         if (barred(File(notes, "$id/$NOTE_RECORD"))) return
         // Its folder there goes on being its folder, and is written again: until then the files are nobody's to Android.
-        save(id, Put(k.folder.takeIf { folder != null }))
+        save(id, Put(k.folder.takeIf { folder != null }, files = brought))
     }
 
     private fun back(from: File, to: File) {
@@ -345,6 +349,8 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         const val NOTE_RECORD = "note.json"
         const val PROJECTS = "projects.json"
         const val OWN_DIR = "app"
+        /** In place of a file's stamp: one from before, still to be written. */
+        const val OLD = ""
         val ID = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
         fun isId(s: String) = ID.matches(s)
         /** Fit for a file's name: letters, digits and dashes. */

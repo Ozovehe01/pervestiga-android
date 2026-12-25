@@ -147,6 +147,19 @@ class NoteKeeperTest {
         assertEquals(setOf(b), again().notes.keys)
     }
 
+    @Test fun deletedAsSoonAsItIsBack() {
+        files(); keeper().all(data)
+        app++
+        val k = keeper(); k.found(emptySet()).mapNotNull(k::read).forEach(k::bring)
+        k.forget(a)
+        assertFalse(File(root, "Vision - CNNs").exists())
+        k.keep(data, b, null)
+        // Its files go while they are written there.
+        val c = keeper(); File(own, "${folder(b)}/note.md").run { delete(); mkdirs() }
+        c.keep(data, b, null); c.forget(b)
+        assertFalse(File(root, "Notes").exists())
+    }
+
     @Test fun onlyWhatChangedIsWritten() {
         files()
         val k = keeper(); k.all(data)
