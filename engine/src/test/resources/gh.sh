@@ -1,6 +1,6 @@
 # gh with the connection made in the app, inside the Linux: Debian's gh, installed on first use, by the app's own
-# program to a gate standing in for the app's. $1: the app's program. Ends with ALL GOOD, or says what failed.
-mkdir -p /tmp/ghtest/bin; cp "$1" /tmp/ghtest/bin/gh; chmod +x /tmp/ghtest/bin/gh
+# program to a gate standing in for the app's. $1: the app's gh, $2: the app's get. Ends with ALL GOOD, or says what failed.
+mkdir -p /tmp/ghtest; bash "$2" --setup /tmp/ghtest/bin; cp "$1" /tmp/ghtest/bin/.open/gh; chmod +x /tmp/ghtest/bin/.open/gh
 cat > /tmp/ghtest/gate.py <<'P'
 import http.server
 class H(http.server.BaseHTTPRequestHandler):
@@ -15,8 +15,9 @@ http.server.ThreadingHTTPServer(('127.0.0.1', 8766), H).serve_forever()
 P
 python3 /tmp/ghtest/gate.py & gate=$!; trap 'kill $gate' EXIT; sleep 1.5
 printf '# Kept by Pervestiga.\n[url "http://127.0.0.1:8766/K/"]\n\tinsteadOf = https://github.com/\n[user]\n\tname = ada\n' > /tmp/ghtest/gitconfig
-export GIT_CONFIG_SYSTEM=/tmp/ghtest/gitconfig PATH=/tmp/ghtest/bin:$PATH
+export GIT_CONFIG_SYSTEM=/tmp/ghtest/gitconfig PATH=/tmp/ghtest/bin/.open:$PATH:/tmp/ghtest/bin
 is() { local said; said=$(eval "$3" 2>&1); [[ "$said" == $2 ]] || { echo "$1: $said"; exit 1; }; }
+is "it installs itself" "*gh version 2.*" "gh --version"
 is "who" "ada" "gh api user --jq .login"
 is "signed in" "*Logged in to github.com*ada*" "gh auth status"
 is "the user's repositories" "ada/n*" "gh repo list"
