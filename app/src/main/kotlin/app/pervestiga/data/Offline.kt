@@ -168,7 +168,8 @@ object Offline {
 
     /** A change: made here now. In a note that syncs it is queued too, and sent as soon as there is a connection. */
     suspend fun change(op: Op, notify: Boolean = true) {
-        update { it.apply(op, now(), here = !it.all) }
+        // With no account nothing waits for one: not even a run's result for a cell deleted meanwhile.
+        update { d -> d.apply(op, now(), here = !d.all).let { if (owner == PHONE_OWNER && it.outbox.isNotEmpty()) it.copy(outbox = emptyList()) else it } }
         if (notify) Backend.changed()
         kick()
     }
