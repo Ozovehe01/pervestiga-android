@@ -172,7 +172,7 @@ jobs:
           node --experimental-strip-types scripts/web-engines.mjs /tmp/web
           git status --short
           git add -N core/src/test/resources/web
-          git diff --exit-code -- core/src/test/resources/web engine/src/test/resources/web engine/src/main/resources/engine app/src/main/python/pv_capture.py || { echo "::error::The web app changed. Run scripts/web-fixtures.mjs and scripts/web-engines.mjs, update the app to match, commit."; exit 1; }
+          git diff --exit-code -- core/src/test/resources/web engine/src/test/resources/web engine/src/main/resources/engine engine/src/main/resources/linux core/src/main/resources/python-stdlib.json app/src/main/python/pv_capture.py || { echo "::error::The web app changed. Run scripts/web-fixtures.mjs and scripts/web-engines.mjs, update the app to match, commit."; exit 1; }
 
       - name: Ruff (official binary for the host tests; the Android build from the ruff job)
         run: bash scripts/fetch-ruff.sh host
