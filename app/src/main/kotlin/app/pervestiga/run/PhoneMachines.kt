@@ -32,7 +32,7 @@ object PhoneMachines {
     @Synchronized
     private fun box(app: Context): LinuxBox = box ?: LinuxBox.android(
         File(app.applicationInfo.nativeLibraryDir), home(app), android.os.Process::sendSignal,
-        names = { nameservers(app) }, files = android.os.Environment.getExternalStorageDirectory(), git = { own -> runCatching { GitHub.settings(own) }.getOrNull() },
+        names = { nameservers(app) }, files = android.os.Environment.getExternalStorageDirectory(), git = { own -> runCatching { GitHub.settings(own) }.getOrNull() }, notes = notes(app),
     ).also { box = it }
 
     /** Whether this phone can have it. */

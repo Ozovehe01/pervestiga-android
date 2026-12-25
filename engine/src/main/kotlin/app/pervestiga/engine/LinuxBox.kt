@@ -46,6 +46,8 @@ class LinuxBox(
     private val names: () -> List<String> = { emptyList() },
     /** git's settings in it now ([GitGate]), or those for what the user runs themselves (true); null leaves them. */
     private val git: (own: Boolean) -> String? = { null },
+    /** The folders of the notes, whose homes and working copies it runs with. */
+    private val notes: File? = null,
 ) {
     val root = File(home, "root")
     private val made = File(home, "made")
@@ -53,6 +55,7 @@ class LinuxBox(
     private val shared = File(root, ".l2s")
     /** That place while there is no system. The notes' home folders and working copies outlive one, and so do their files in it. */
     private val sharedKept = File(home, "shared")
+    private val gathered = File(home, "gathered")
     /** The system in [image], by the size of what is in it: packed another way, it is the same one and what the user installed stays. */
     private val version by lazy { "system " + SeekableXZInputStream(SeekableFileInputStream(image)).use { it.length() } + "-$LAYOUT" }
 
@@ -63,7 +66,7 @@ class LinuxBox(
     /** Unpacks the machine the first time (a few seconds, nothing downloaded). Installed programs stay until [reset]. */
     @Synchronized
     fun prepare() {
-        if (ready) return tools(root)
+        if (ready) { gather(); return tools(root) }
         check(available) { "Linux isn't available on this phone" }
         val fresh = File(home, "root.new")
         fresh.deleteRecursivelyNoFollow()
@@ -83,7 +86,15 @@ class LinuxBox(
         root.deleteRecursivelyNoFollow()
         check(fresh.renameTo(root)) { "Couldn't set up Linux on this phone" }
         sharedKept.renameTo(shared)
+        gather()
         made.writeText(version)
+    }
+
+    /** Once, before anything runs in it: what versions before kept elsewhere. */
+    private fun gather() {
+        if (gathered.isFile) return
+        gatherShared(listOfNotNull(root, notes), shared)
+        gathered.writeText("")
     }
 
     /** The programs this machine gets by itself, and what opens a page or a file on the phone: written again when an update of the app changed them. */
@@ -353,7 +364,7 @@ class LinuxBox(
         private fun part(name: String) = LinuxBox::class.java.getResourceAsStream("/linux/$name")!!.use { it.reader().readText() }
 
         /** Android's: the programs in the app's native library folder. */
-        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, /** Where the phone's own files are. */ files: File? = null, git: (own: Boolean) -> String? = { null }) = LinuxBox(
+        fun android(libDir: File, home: File, signal: (Int, Int) -> Unit, names: () -> List<String> = { emptyList() }, /** Where the phone's own files are. */ files: File? = null, git: (own: Boolean) -> String? = { null }, notes: File? = null) = LinuxBox(
             proot = File(libDir, "libproot.so"),
             prootEnv = buildMap {
                 put("LD_LIBRARY_PATH", libDir.path)
@@ -364,7 +375,7 @@ class LinuxBox(
             },
             // Android doesn't let an app make hard links (git and dpkg do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),
-            image = File(libDir, "liblinux.so"), home = home, signal = signal, names = names, git = git,
+            image = File(libDir, "liblinux.so"), home = home, signal = signal, names = names, git = git, notes = notes,
         )
     }
 }
