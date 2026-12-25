@@ -23,11 +23,31 @@ class AutoRun(var dir: File, kept: RanOn?) {
     /** How often each cell ran since the last change from outside: cells that change each other's files don't go round for ever. */
     private val wave = HashMap<String, Int>()
     private val started = HashMap<String, String>()
+    /** The code from other files that a run began with: it may change before the run ends. */
+    private val begun = HashMap<String, Map<String, String>>()
 
     class Step(val run: List<String> = emptyList(), /** Runs of code that has changed since: they are of no use any more. */ val stop: List<String> = emptyList())
 
     /** The user runs a cell of the note: from now on it is kept up to date. What was there is left as it is. */
-    fun asked(cells: List<Cell>, id: String) { started -= id; if (kept == null) { kept = RanOn(); hold(cells) } }
+    fun asked(cells: List<Cell>, id: String) {
+        started -= id
+        if (kept == null) { kept = RanOn(); hold(cells) }
+        cells.firstOrNull { it.id == id }?.let { begun[id] = imported(files(it.content)) }
+    }
+
+    /** The cell's run has ended and is saved: what it ran on is noted at once, so that a change right after it is seen. */
+    fun ran(cells: List<Cell>, id: String) { val k = kept ?: return; cells.firstOrNull { it.id == id }?.let { kept = RanOn(k.cells + (id to known(it, k, files(it.content)))) } }
+
+    private fun imported(files: Map<String, String>) = files.filter { (path, v) -> path.endsWith(".py") && ' ' !in v }
+
+    /** What the cell's last run ran on. A run from now on has [files], but for what it imported before that changed. */
+    private fun known(c: Cell, k: RanOn, files: Map<String, String>): RanWith {
+        val was = k.cells[c.id] ?: RanWith(files = files)
+        val at = c.lastRun?.ranAt ?: return was
+        if (at == was.at) return was
+        val first = begun.remove(c.id).orEmpty()
+        return was.copy(at = at, files = files.mapValues { (path, v) -> if (' ' in v) v else first[path] ?: v })
+    }
 
     /** These cells are left as they are now: what changed them wasn't the user, or runs them itself. */
     fun hold(cells: List<Cell>, only: Set<String>? = null) {
@@ -46,6 +66,8 @@ class AutoRun(var dir: File, kept: RanOn?) {
             before = emptySet()
             val old = cells.filter { c -> c.id in going && c.id !in editing && started[c.id].let { it != null && it != codeHash(c.content) } }.map { it.id }
             started -= old.toSet()
+            for (c in cells) if (c.id in going && c.id !in begun) begun[c.id] = imported(files(c.content))
+            kept = RanOn(k.cells + cells.filter { it.id !in going && it.lastRun != null && it.lastRun.ranAt != k.cells[it.id]?.at }.associate { it.id to known(it, k, files(it.content)) })
             return Step(stop = old)
         }
         started.clear()
@@ -55,14 +77,14 @@ class AutoRun(var dir: File, kept: RanOn?) {
             val hash = codeHash(c.content)
             val files = files(c.content)
             val last = c.lastRun
-            val was = (k.cells[c.id] ?: RanWith(files = files)).let { if (last != null && last.ranAt != it.at) it.copy(at = last.ranAt, files = files) else it }
+            val was = known(c, k, files)
             now[c.id] = was
             val code = hash != was.held && if (last != null) hash != last.codeHash else c.id in written
             if (!code && (last == null || files == was.files)) continue
             if (c.content.isBlank() || last?.where == "server" || !here(c)) continue
             if (c.id in editing || (editing.isNotEmpty() && files.keys.any { it.startsWith("$CELLS_DIR/") })) continue
             val times = wave[c.id] ?: 0
-            if (times > 0 && !code || times >= TIMES) { now[c.id] = was.copy(files = files, held = hash); continue }
+            if (times > 0 && !code && imported(files) == imported(was.files) || times >= TIMES) { now[c.id] = was.copy(files = files, held = hash); continue }
             due[c.id] = "$hash $files"
         }
         kept = RanOn(now)
@@ -70,7 +92,7 @@ class AutoRun(var dir: File, kept: RanOn?) {
         val seen = due.entries.mapTo(HashSet()) { "${it.key} ${it.value}" }
         if (due.isEmpty() || seen != before) { before = seen; return Step() }
         before = emptySet()
-        for (c in cells) if (c.id in due) { wave.merge(c.id, 1, Int::plus); started[c.id] = codeHash(c.content) }
+        for (c in cells) if (c.id in due) { wave.merge(c.id, 1, Int::plus); started[c.id] = codeHash(c.content); begun[c.id] = imported(files(c.content)) }
         return Step(run = due.keys.toList())
     }
 

@@ -61,7 +61,11 @@ object AutoRuns {
     }
 
     /** Someone runs this cell. */
-    fun asked(noteId: String, cellId: String) { Backend.scope.launch { with(noteId) { it.asked(Offline.data.value.cellsOf(noteId), cellId) } } }
+    fun asked(noteId: String, cellId: String) { asking[noteId] = Backend.scope.launch { with(noteId) { it.asked(Offline.data.value.cellsOf(noteId), cellId) } } }
+    private val asking = ConcurrentHashMap<String, Job>()
+
+    /** A run of it has ended and is saved. */
+    suspend fun ran(noteId: String, cellId: String) { asking.remove(noteId)?.join(); with(noteId) { it.ran(Offline.data.value.cellsOf(noteId), cellId) } }
 
     /** Written on another device: it runs there, not here at every letter. */
     fun elsewhere(noteIds: Set<String>) { for (id in noteIds) Backend.scope.launch { if (known(id)) { NoteBooks.inStep(id); with(id) { it.hold(Offline.data.value.cellsOf(id)) } } } }
@@ -80,10 +84,9 @@ object AutoRuns {
             delay(LOOK)
             withContext(Dispatchers.IO) { if (NoteBooks.moved(noteId)) NoteBooks.inStep(noteId) }
             if (noteId in off.value || busy()) continue
-            val cells = Offline.data.value.cellsOf(noteId)
-            val going = cells.mapNotNullTo(HashSet()) { c -> c.id.takeIf { CellRuns.of(it) != null } }
+            val going = Offline.data.value.cellsOf(noteId).mapNotNullTo(HashSet()) { c -> c.id.takeIf { CellRuns.of(it) != null } }
             if (going.isEmpty() && runs?.isActive == true) continue // between one and the next
-            val step = with(noteId) { a -> a.look(cells, going, writing.toSet(), NoteBooks.written(noteId)) { CellRun.staysHere(app, noteId, it.language, it.content) } } ?: continue
+            val step = with(noteId) { a -> val cells = Offline.data.value.cellsOf(noteId); a.look(cells, going, writing.toSet(), NoteBooks.written(noteId)) { CellRun.staysHere(app, noteId, it.language, it.content) } } ?: continue
             step.stop.forEach(stop)
             if (step.run.isNotEmpty()) runs = launch {
                 for (id in step.run) try { run(id) } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("Pervestiga", "a cell didn't run again", e) }

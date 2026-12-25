@@ -76,6 +76,31 @@ class AutoRunTest {
         assertEquals(emptyList<String>(), next())
     }
 
+    @Test fun aChangeRightAfterARunIsSeen() {
+        cell("m", "x = 1"); cell("a", "import m"); cell("b", "open('data/x.csv')"); write("data/x.csv", "1")
+        for (id in listOf("m", "a", "b")) { auto.asked(cells, id); ran(id); auto.ran(cells, id) }
+        write("data/x.csv", "2"); write("cells/m.py", "x = 2")
+        assertEquals(listOf("a", "b"), next().sorted())
+        assertEquals(emptyList<String>(), next())
+    }
+
+    @Test fun aChangeWhileCellsRunIsSeen() {
+        cell("m", "x = 1"); cell("a", "import m"); cell("b", "open('data/x.csv')"); cell("long", "import m"); write("data/x.csv", "1"); userRan("m", "a", "b", "long")
+        // The user runs two; the first has ended when its file changes, and the second is still going when what it imports does.
+        auto.asked(cells, "b"); auto.asked(cells, "long"); ran("b"); look(going = setOf("long"))
+        write("data/x.csv", "2"); write("cells/m.py", "x = 2"); look(going = setOf("long"))
+        ran("long")
+        assertEquals(listOf("a", "b", "long"), next().sorted())
+        assertEquals(emptyList<String>(), next())
+    }
+
+    @Test fun whatAnAutomaticRunImportsChangesWhileItRuns() {
+        cell("m", "x = 1"); cell("a", "import m"); userRan("m", "a"); write("cells/m.py", "x = 2")
+        assertEquals(listOf("a"), next { look(going = setOf("a")); write("cells/m.py", "x = 3") })
+        assertEquals(listOf("a"), next())
+        assertEquals(emptyList<String>(), next())
+    }
+
     @Test fun whatACellMakesIsPassedOn() {
         cell("make", "open('data/x.csv', 'w')"); cell("use", "open(\"data/x.csv\")"); write("data/x.csv", "0"); userRan("make", "use")
         edit("make", "open('data/x.csv', 'w')  # 2")

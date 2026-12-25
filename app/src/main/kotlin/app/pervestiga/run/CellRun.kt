@@ -122,6 +122,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
             try {
                 val run = toLastRun(chunks, r, where, src, outputs = uploaded, logged = logged)
                 Backend.saveLastRun(cellId, run)
+                AutoRuns.ran(noteId, cellId)
                 if (local != null) NoteBooks.keepResults(noteId, cellId, run, local, here = where == "browser")
                 // Experiment tracking: a run that logged something joins the note's Runs table.
                 if (run.logged != null) Experiments.record(noteId, cellId, run)
