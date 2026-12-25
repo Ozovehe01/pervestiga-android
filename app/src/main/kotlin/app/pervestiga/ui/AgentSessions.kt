@@ -3,8 +3,11 @@ package app.pervestiga.ui
 import android.content.Context
 import app.pervestiga.core.AgentState
 import app.pervestiga.core.awayText
+import app.pervestiga.core.displayTitle
 import app.pervestiga.data.Backend
+import app.pervestiga.data.Offline
 import app.pervestiga.run.AgentService
+import app.pervestiga.run.CellRuns
 import app.pervestiga.run.LiveNote
 import app.pervestiga.run.OpenNote
 import app.pervestiga.run.PhoneMachines
@@ -48,6 +51,7 @@ object AgentSessions {
     fun stop(noteId: String) {
         sessions[noteId]?.stop()
         if (noteId in commands) PhoneMachines.stop(noteId)
+        CellRuns.stop(noteId)
     }
 
     /** The notes whose terminal is running something on this phone. */
@@ -61,12 +65,28 @@ object AgentSessions {
         if (running && !before) AgentService.start(context)
     }
 
+    /** The cells running on this phone, and their notes. */
+    private val cells = LinkedHashMap<String, String>()
+
+    /** A cell goes on on this phone, or doesn't any more: it keeps the app awake as a request does. */
+    fun cell(context: Context, noteId: String, cellId: String, running: Boolean) {
+        if (running == (cellId in cells)) return
+        val before = _working.value.any { it.noteId == noteId }
+        if (running) cells[cellId] = noteId else cells -= cellId
+        _working.value = all()
+        if (running && !before) AgentService.start(context)
+    }
+
     private fun all(): List<AgentWork> {
         val asked = sessions.values.mapNotNull { s ->
             val item = s.items.lastOrNull { it.state is AgentState.Working } ?: return@mapNotNull null
             AgentWork(s.noteId, item.request, (item.state as AgentState.Working).doing)
         }
-        return commands.filter { id -> asked.none { it.noteId == id } }.map { AgentWork(it, "Terminal", "Running a command on this phone") } + asked
+        val typed = commands.filter { id -> asked.none { it.noteId == id } }.map { AgentWork(it, "Terminal", "Running a command on this phone") }
+        val ran = cells.values.distinct().filter { id -> (asked + typed).none { it.noteId == id } }.map { id ->
+            AgentWork(id, Offline.data.value.notes[id]?.title?.let(::displayTitle) ?: "Pervestiga", "Running code on this phone")
+        }
+        return ran + typed + asked
     }
 
     /** Signing out: nothing goes on for the account that was here. */
@@ -75,7 +95,7 @@ object AgentSessions {
         sessions.clear()
         asking.clear()
         commands.clear()
-        _working.value = emptyList()
+        _working.value = all()
         all.forEach { it.leave() }
     }
 

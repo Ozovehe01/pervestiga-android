@@ -40,6 +40,8 @@ object PythonRunner {
     }
 
     private var conn: Conn? = null
+    /** The process that went away by itself last. */
+    private var gone = 0
     private val listeners = HashMap<Int, Channel<Message>>()
     private var nextId = 1
     private val replies = Messenger(Handler(Looper.getMainLooper()) { msg ->
@@ -67,6 +69,7 @@ object PythonRunner {
         val current = conn ?: return
         if (current.connection !== c) return
         conn = null
+        gone = current.pid
         // Unbind the dead connection too. Left bound, Android restarts the service for it and keeps it
         // alive past the next Stop / time limit (kill() unbinds only its own connection), so the run after
         // that was handed the killed process and failed with "Python stopped unexpectedly".
@@ -153,7 +156,7 @@ object PythonRunner {
                         when (msg.what) {
                             STOP -> { kill(context); return@async RunResult(RunOutcome.Stopped, null, elapsed()) }
                             GONE -> if (started == 0L && attempt == 1) break@receive
-                                else return@async RunResult(RunOutcome.Error, RunError(stoppedUnexpectedly(PyProtocol.crashReport(context)), null), elapsed())
+                                else return@async RunResult(RunOutcome.Error, RunError(if (forMemory(context, gone)) "The phone ran out of memory, so Android stopped Python." else stoppedUnexpectedly(PyProtocol.crashReport(context)), null), elapsed())
                             PyProtocol.STATUS -> events.onStatus(msg.data.getString(PyProtocol.TEXT).orEmpty())
                             PyProtocol.START -> { started = System.currentTimeMillis(); events.onStatus(""); events.onStart() }
                             PyProtocol.OUT -> events.onOutput(
@@ -233,6 +236,18 @@ object PythonRunner {
         } finally {
             withContext(Dispatchers.IO) { src.delete(); dest.delete() }
         }
+    }
+
+    /** Whether Android ended the process to have its memory. Android writes that down a moment later. */
+    private suspend fun forMemory(context: Context, pid: Int): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 30 || pid == 0) return false
+        val m = context.getSystemService(android.app.ActivityManager::class.java)
+        repeat(5) {
+            val why = runCatching { m.getHistoricalProcessExitReasons(null, pid, 1) }.getOrDefault(emptyList()).firstOrNull()
+            if (why != null) return why.reason == android.app.ApplicationExitInfo.REASON_LOW_MEMORY
+            kotlinx.coroutines.delay(200)
+        }
+        return false
     }
 
     /** The error of a run whose process died by itself, with what native code said before it went. */

@@ -43,11 +43,13 @@ import app.pervestiga.data.OutputStore
 import app.pervestiga.data.PendingOutputs
 import app.pervestiga.data.PhoneStore
 import app.pervestiga.data.RunCode
+import app.pervestiga.ui.AgentSessions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -61,7 +63,7 @@ import java.util.concurrent.ConcurrentHashMap
  * started goes on when the note is left and is found again, still going, when the note is opened.
  * Main thread only.
  */
-class CellRun(private val context: Context, private val cellId: String, private val noteId: String, last: LastRun?) {
+class CellRun(private val context: Context, private val cellId: String, internal val noteId: String, last: LastRun?) {
     constructor(context: Context, cell: Cell) : this(context, cell.id, cell.noteId, cell.lastRun)
 
     // Its own scope, not the screen's: [leave] ends a run of the user's own with the screen, as ever.
@@ -91,14 +93,23 @@ class CellRun(private val context: Context, private val cellId: String, private 
 
     fun stop() { handle?.stop?.invoke() }
 
-    /** The cell left the screen: the Assistant's run goes on; one of the user's own ends here (a server run is found again when the note is opened). */
-    fun leave() { if (!AgentRuns.running(cellId)) scope.coroutineContext.cancelChildren() }
+    /** The cell left the screen: its run goes on, and is found again when the note is opened. One that is still being asked about isn't started. */
+    fun leave() { if (going == null) scope.coroutineContext.cancelChildren() }
 
-    /** Kept where the next screen (or the Assistant) finds it, until it is saved. */
-    private fun track(job: Job): Job {
+    /** Kept where the next screen (or the Assistant) finds it, until it is saved. [here]: it runs on this phone, which is kept awake for it. */
+    private fun track(job: Job, here: Boolean = false): Job {
         going = job
         CellRuns.going[cellId] = this
-        job.invokeOnCompletion { CellRuns.going.remove(cellId, this) }
+        // Most runs are over at once, and need no notification.
+        val soon = if (here) scope.launch { delay(1_000); AgentSessions.cell(context, noteId, cellId, true) } else null
+        job.invokeOnCompletion {
+            CellRuns.going.remove(cellId, this)
+            Backend.scope.launch(Dispatchers.Main) {
+                if (going === job) going = null
+                soon?.cancel()
+                if (here && CellRuns.of(cellId) == null) AgentSessions.cell(context, noteId, cellId, false)
+            }
+        }
         return job
     }
 
@@ -299,7 +310,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
             val sr = s.done.await()
             if (sr.declined) return@launch before()
             finish(buffer, sr, false, ran, outDir, serverOutputs).join()
-        })
+        }, here = onDevice)
     }
 
     /** Follows a background run of this cell that was already going (or ended while nobody watched), and shows and saves it. */
@@ -361,6 +372,8 @@ class CellRun(private val context: Context, private val cellId: String, private 
 object CellRuns {
     internal val going = ConcurrentHashMap<String, CellRun>()
     fun of(cellId: String): CellRun? = going[cellId]
+    /** Stops what runs in a note. */
+    fun stop(noteId: String) = going.values.filter { it.noteId == noteId }.forEach { it.stop() }
 }
 
 /** Code as Format would leave it (Ruff for Python, indented JSON); as it is when it can't be formatted. */

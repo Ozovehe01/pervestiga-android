@@ -57,14 +57,25 @@ class AwayTest {
         assertNull("saved, so let go", CellRuns.of(cell))
     }
 
-    @Test fun aRunOfTheUsersOwnEndsWithItsScreen() = onMain {
-        val cell = id()
-        val run = CellRun(context, cell, id(), null)
-        val job = run.start("python", "import time\nprint('started')\ntime.sleep(30)", "browser")!!
+    /** Its note is left, and it goes on, keeping the app awake: the note opened again shows it, and its notification can stop it. */
+    @Test fun aRunOfTheUsersOwnGoesOnToo() = onMain {
+        val cell = id(); val note = id()
+        val run = CellRun(context, cell, note, null)
+        val job = run.start("python", "import time\nprint('started')\ntime.sleep(4)\nprint('finished')", "browser")!!
         while ("started" !in text(run)) delay(50)
         run.leave()
-        withTimeout(10_000) { job.join() }
-        assertNull(CellRuns.of(cell))
+        assertSame(run, CellRuns.of(cell))
+        withTimeout(3_000) { while (AgentSessions.working.value.none { it.noteId == note }) delay(20) }
+        job.join()
+        assertEquals("started\nfinished\n", text(run))
+        withTimeout(3_000) { while (CellRuns.of(cell) != null || AgentSessions.working.value.isNotEmpty()) delay(20) }
+        val again = run.start("python", "import time\nprint('started')\ntime.sleep(60)", "browser")!!
+        while ("started" !in text(run)) delay(50)
+        run.leave()
+        AgentSessions.stop(note)
+        withTimeout(10_000) { again.join() }
+        assertEquals(RunOutcome.Stopped, run.result?.outcome)
+        withTimeout(3_000) { while (AgentSessions.working.value.isNotEmpty()) delay(20) }
     }
 
     /** Started and ended at once, over and over: Android ends an app whose service doesn't show itself in time. */

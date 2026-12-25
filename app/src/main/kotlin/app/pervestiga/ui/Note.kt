@@ -571,6 +571,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                                     try {
                                         registry.flushAll()
                                         agent.stop()
+                                        app.pervestiga.run.CellRuns.stop(id)
                                         Backend.deleteNote(id)
                                         UndoOffers.offer("Note moved to Recently deleted.") {
                                             Backend.restoreNote(id)
