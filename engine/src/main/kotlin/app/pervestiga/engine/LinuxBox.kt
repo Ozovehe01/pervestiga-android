@@ -49,6 +49,10 @@ class LinuxBox(
 ) {
     val root = File(home, "root")
     private val made = File(home, "made")
+    /** Where PRoot keeps a file that has several names, each a link to it: in one place, or it goes with the folder of the first (uv, pnpm, git). */
+    private val shared = File(root, ".l2s")
+    /** That place while there is no system. The notes' home folders and working copies outlive one, and so do their files in it. */
+    private val sharedKept = File(home, "shared")
     /** The system in [image], by the size of what is in it: packed another way, it is the same one and what the user installed stays. */
     private val version by lazy { "system " + SeekableXZInputStream(SeekableFileInputStream(image)).use { it.length() } + "-$LAYOUT" }
 
@@ -75,8 +79,10 @@ class LinuxBox(
             to.deleteRecursivelyNoFollow()
             f.renameTo(to)
         }
+        keepShared()
         root.deleteRecursivelyNoFollow()
         check(fresh.renameTo(root)) { "Couldn't set up Linux on this phone" }
+        sharedKept.renameTo(shared)
         made.writeText(version)
     }
 
@@ -145,10 +151,16 @@ class LinuxBox(
         return at
     }
 
+    /** Out of the system before it goes; stopped half way, the rest is done the next time. */
+    private fun keepShared() {
+        if (shared.isDirectory && !shared.renameTo(sharedKept)) shared.listFiles().orEmpty().forEach { it.renameTo(File(sharedKept, it.name)) }
+    }
+
     /** A new machine: everything installed in it goes; workspaces aren't in it. */
     @Synchronized
     fun reset() {
         made.delete()
+        keepShared()
         root.deleteRecursivelyNoFollow()
     }
 
@@ -199,6 +211,8 @@ class LinuxBox(
         ).redirectErrorStream(onError == null).apply {
             environment().clear()
             environment()["PROOT_TMP_DIR"] = tmp.path
+            // By the path PRoot itself has for it: it compares them as they are written.
+            environment()["PROOT_L2S_DIR"] = shared.apply { mkdirs() }.canonicalPath
             environment().putAll(prootEnv)
         }.start()
         try {

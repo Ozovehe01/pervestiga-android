@@ -206,7 +206,8 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         fun into(at: File, path: String) {
             for (f in at.listFiles().orEmpty().sortedBy { it.name }) {
                 val rel = path + f.name
-                if (Files.isSymbolicLink(f.toPath())) { links[rel] = Files.readSymbolicLink(f.toPath()).toString(); continue }
+                if (f.name.startsWith(SHARED_FILE)) continue
+                if (isLink(f)) { links[rel] = Files.readSymbolicLink(f.toPath()).toString(); continue }
                 if (f.isDirectory) { if (!madeAgain(f) && (path.isNotEmpty() || f.name !in others)) into(f, "$rel/") }
                 else if (f.isFile) { files[rel] = f; if (f.canExecute()) programs += rel }
             }
@@ -295,7 +296,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val folder = k.folder?.let { File(root, it) }?.takeIf { it.isDirectory && inRoot(it) }
         val brought = HashMap<String, String>()
         if (folder != null) {
-            for (f in folder.walkTopDown().onEnter { it == folder || it.relativeTo(root).invariantSeparatorsPath !in folders }) if (f.isFile && !Files.isSymbolicLink(f.toPath()) && !f.name.endsWith(".part")) {
+            for (f in folder.walkTopDown().onEnter { it == folder || it.relativeTo(root).invariantSeparatorsPath !in folders }) if (f.isFile && !isLink(f) && !f.name.endsWith(".part")) {
                 val rel = f.relativeTo(folder).invariantSeparatorsPath
                 val path = k.names[rel] ?: rel
                 back(f, inside(work, path) ?: continue)
@@ -307,7 +308,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
             }
         }
         val own = File(notes, "$id/$OWN_DIR")
-        for (path in ownPaths(id, k.cells)) File(own, path).walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && !it.name.endsWith(".part") }.forEach { f ->
+        for (path in ownPaths(id, k.cells)) File(own, path).walkTopDown().filter { it.isFile && !isLink(it) && !it.name.endsWith(".part") }.forEach { f ->
             // Without its folder, the record of what was in it would have every cell's file deleted.
             if (path == "machines/$id/note.json" && !work.isDirectory) return@forEach
             back(f, File(app, f.relativeTo(own).invariantSeparatorsPath))

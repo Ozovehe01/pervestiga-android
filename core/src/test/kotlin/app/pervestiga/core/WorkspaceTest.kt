@@ -107,6 +107,23 @@ class WorkspaceTest {
         assertEquals("two", mine("a.txt").readText()); assertEquals("now a file", mine("d").readText()); assertEquals("new", mine("x/y/z.txt").readText())
     }
 
+    /** As PRoot has it: each name leads to a name that leads to the file, all kept elsewhere. */
+    @Test fun aFileWithTwoNamesIsAFile() {
+        home.put("a.txt", "one"); home.put("b.txt", "b"); ws.bring(home)
+        val kept = File(tmp, "kept").apply { mkdirs() }
+        fun twoNames(vararg paths: String) {
+            mine(paths[0]).renameTo(File(kept, ".l2s.x0001.0002"))
+            Files.createSymbolicLink(File(kept, ".l2s.x0001").toPath(), File(kept, ".l2s.x0001.0002").toPath())
+            for (p in paths) Files.createSymbolicLink(mine(p).toPath(), File(kept, ".l2s.x0001").toPath())
+        }
+        twoNames("a.txt", "also.txt"); edit(".l2s.y0001.0002", "an earlier version's")
+        assertEquals(listOf("Added also.txt"), kinds(ws.changes(home)))
+        ws.saveTo(home); assertEquals("one" to "one", home.text("a.txt") to home.text("also.txt"))
+        val p = ws.checkpoint("before"); mine("a.txt").writeText("two")
+        assertEquals(listOf("Changed a.txt", "Changed also.txt"), kinds(ws.changedSince(p.id)).sorted())
+        ws.putBack(p.id); assertEquals("one" to "one", mine("a.txt").readText() to mine("also.txt").readText())
+    }
+
     @Test fun oldCheckpointsMakeRoom() {
         repeat(40) { edit("a.txt", "v$it"); ws.checkpoint("$it") }
         assertEquals(30, ws.checkpoints().size); assertEquals("10", ws.checkpoints().first().label)

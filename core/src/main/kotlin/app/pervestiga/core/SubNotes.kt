@@ -127,7 +127,7 @@ class SubFolders(private val machines: File) {
 
     /** Files written where a sub-note is only shown go to its folder. Where both have one, the later stays, and the other is kept. */
     private fun merge(from: File, to: File, now: String) {
-        for (f in from.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }.toList()) {
+        for (f in from.walkTopDown().filter { it.isFile && !isLink(it) }.toList()) {
             val there = File(to, f.relativeTo(from).path)
             when {
                 !there.exists() -> put(f, there)
@@ -178,7 +178,7 @@ class SubFolders(private val machines: File) {
             File(folder(id), path).mkdirs()
             for (f in at(d, id, path).listFiles().orEmpty().sortedBy { it.name }) {
                 val rel = "$path/${f.name}"
-                if (f.name.startsWith(".") || leftOut(f.name) || Files.isSymbolicLink(f.toPath())) continue
+                if (f.name.startsWith(".") || leftOut(f.name) || isLink(f)) continue
                 if (f.isDirectory) all(rel) else if (f.isFile) give(rel, f)
             }
         }
