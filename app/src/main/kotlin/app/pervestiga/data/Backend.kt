@@ -218,7 +218,7 @@ object Backend {
             val c = changesSince(since)
             if (c != null && c.complete) {
                 val projects = allProjects()
-                Offline.update { it.withServerChanges(c, projects) }
+                Offline.fromAccount { it.withServerChanges(c, projects) }
                 val after = Offline.read()
                 return after.notes !== before.notes || after.cells !== before.cells || after.projects != before.projects
             }
@@ -231,7 +231,7 @@ object Backend {
         val notes = allRows { from, to -> client.from("notes").select { order("updated_at", Order.DESCENDING); order("id", Order.ASCENDING); range(from, to) }.decodeList<Note>() }
         val cells = allRows { from, to -> client.from("cells").select { order("note_id", Order.ASCENDING); order("position", Order.ASCENDING); order("id", Order.ASCENDING); range(from, to) }.decodeList<Cell>() }
         val projects = allProjects()
-        Offline.update { it.withServerAccount(notes, cells, projects, at) }
+        Offline.fromAccount { it.withServerAccount(notes, cells, projects, at) }
         return true
     }
     @Volatile private var lastFull = 0L

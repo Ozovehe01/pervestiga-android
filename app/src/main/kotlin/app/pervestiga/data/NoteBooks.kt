@@ -8,9 +8,11 @@ import app.pervestiga.core.LocalData
 import app.pervestiga.core.Note
 import app.pervestiga.core.NOTE_FILE
 import app.pervestiga.core.NoteBook
+import app.pervestiga.core.Op
 import app.pervestiga.core.RESULTS_DIR
 import app.pervestiga.core.cellsOf
 import app.pervestiga.core.resultFiles
+import app.pervestiga.run.AutoRuns
 import app.pervestiga.run.PhoneMachines
 import app.pervestiga.ui.AgentSessions
 import kotlinx.coroutines.CancellationException
@@ -71,6 +73,14 @@ object NoteBooks {
         (listOf(File(dir, NOTE_FILE)) + listOf(CELLS_DIR, RESULTS_DIR).flatMap { File(dir, it).listFiles().orEmpty().toList() })
             .associate { it.path to (it.lastModified() to it.length()) }
 
+    /** Whether the note's files are other than when this was last asked: a program still going may have changed them. */
+    fun moved(noteId: String): Boolean { val now = files(folder(app, noteId)); val was = stood.put(noteId, now); return was != null && was != now }
+    private val stood = ConcurrentHashMap<String, Map<String, Pair<Long, Long>>>()
+
+    /** The cells whose code a program wrote, in the note's folder, since the app was opened. */
+    fun written(noteId: String): Set<String> = written[noteId].orEmpty()
+    private val written = ConcurrentHashMap<String, Set<String>>()
+
     /** Notes to look at again in a moment. */
     private val soon = ConcurrentHashMap.newKeySet<String>()
 
@@ -121,9 +131,11 @@ object NoteBooks {
         seen[noteId]?.let { if (it.note === note && same(it.cells, cells) && it.files == now) return false }
         val step = NoteBook(dir, record(noteId)).look(note, cells, java.time.Instant.now().toString(), { UUID.randomUUID().toString() })
         for (op in step.changes) Offline.change(op, notify = false)
+        val new = step.changes.flatMap { op -> when (op) { is Op.CreateCells -> op.rows.map { it.id }; is Op.PatchCell -> listOfNotNull(op.id.takeIf { "content" in op.fields }); else -> emptyList() } }
+        if (new.isNotEmpty()) written.merge(noteId, new.toSet()) { a, b -> a + b }
         step.finish()
-        val new = step.said.filter { told.getOrPut(noteId) { ConcurrentHashMap.newKeySet() }.add(it) }
-        if (new.isNotEmpty()) said.update { it + (noteId to it[noteId].orEmpty() + new) }
+        val lines = step.said.filter { told.getOrPut(noteId) { ConcurrentHashMap.newKeySet() }.add(it) }
+        if (lines.isNotEmpty()) said.update { it + (noteId to it[noteId].orEmpty() + lines) }
         if (step.changes.isNotEmpty()) Backend.changed()
         if (step.quiet && !step.again) seen[noteId] = Seen(note, cells, now) else seen.remove(noteId)
         return step.again
@@ -134,6 +146,9 @@ object NoteBooks {
         seen.remove(noteId)
         locks.remove(noteId)
         told.remove(noteId)
+        written.remove(noteId)
+        stood.remove(noteId)
+        AutoRuns.forget(noteId)
         dismiss(noteId)
         PhoneMachines.drop(app, noteId)
     }

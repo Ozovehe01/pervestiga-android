@@ -154,7 +154,11 @@ object Offline {
     suspend fun read(): LocalData { ensure(); return _data.value }
 
     /** Replaces the copy with [f] of it (what the server sent back, say). */
-    suspend fun update(f: (LocalData) -> LocalData) {
+    suspend fun update(f: (LocalData) -> LocalData) = replace(false, f)
+    /** The same, with what was written on other devices. */
+    suspend fun fromAccount(f: (LocalData) -> LocalData) = replace(true, f)
+
+    private suspend fun replace(fromAccount: Boolean, f: (LocalData) -> LocalData) {
         ensure()
         lock.withLock {
             val before = _data.value
@@ -163,6 +167,7 @@ object Offline {
             _data.value = next
             _waiting.value = next.outbox.size
             save(before, next)
+            if (fromAccount) app.pervestiga.run.AutoRuns.elsewhere(next.cells.values.filter { it.content != before.cells[it.id]?.content }.mapTo(HashSet()) { it.noteId })
         }
     }
 

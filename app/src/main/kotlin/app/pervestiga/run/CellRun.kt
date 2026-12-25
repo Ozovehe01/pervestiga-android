@@ -199,8 +199,8 @@ class CellRun(private val context: Context, private val cellId: String, private 
     fun inCloud(lang: String, src: String, asked: String = if (runsOnDevice(lang)) "browser" else "server"): Boolean =
         src.isNotBlank() && runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Own && (lang != "python" || terminalCommand(src) == null) && whereFor(lang, src, asked) == "server"
 
-    /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). [ask]: a run that goes to the cloud is asked about first. */
-    fun start(lang: String, src: String, asked: String, ask: Boolean = false): Job? {
+    /** Runs [src]; the returned job ends once the run is saved (null when it can't run there). [ask]: a run that goes to the cloud is asked about first. [auto]: nobody asked for it (AutoRuns.kt), and it stays on the phone. */
+    fun start(lang: String, src: String, asked: String, ask: Boolean = false, auto: Boolean = false): Job? {
         if (src.isBlank() && !runsOnDevice(lang)) return null
         if (ask && inCloud(lang, src, asked)) {
             if (!app.pervestiga.data.SignIn.has(app.pervestiga.data.SignIn.CLOUD)) return null
@@ -211,6 +211,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
                 start(lang, chosen, "server")?.join()
             }
         }
+        if (!auto) AutoRuns.asked(noteId, cellId)
         // A command meant for a terminal isn't run by a cell, as in Jupyter: it says so (core terminalCommand).
         if (lang == "python") terminalCommand(src)?.let { c ->
             scope.launch { RunCode.keep(cellId, src) }
@@ -226,6 +227,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         val serverLibs = if (home == PythonHome.Server) serverOnlyImports(src) else emptyList()
         val where = whereFor(lang, src, asked)
         val onDevice = where == "browser" && runsOnDevice(lang)
+        if (auto && !onDevice) return null
         if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
         if (!onDevice && !app.pervestiga.data.SignIn.has(app.pervestiga.data.SignIn.CLOUD)) return null
         scope.launch { RunCode.keep(cellId, src) }
@@ -271,6 +273,10 @@ class CellRun(private val context: Context, private val cellId: String, private 
                 buffer.add(Stream.Stderr, "Install $lacking in the Terminal to run this cell on the phone, or sign in to run it in the cloud.\n")
                 lacking = null
             }
+            if (lacking != null && auto) {
+                buffer.add(Stream.Stderr, "Install $lacking in the Terminal to run this cell on the phone, or run it in the cloud.\n")
+                lacking = null
+            }
             var ran = src
             if (lacking != null && byUser && CloudQuestions.on) {
                 status = ""
@@ -312,7 +318,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
      * code already on its way (found again after the app was closed) is waited for, never started twice.
      * Throws when it can't run.
      */
-    suspend fun runNow(lang: String, src: String, where: String?): RunOutcome {
+    suspend fun runNow(lang: String, src: String, where: String?, auto: Boolean = false): RunOutcome {
         check(runsOnDevice(lang) || runsOnServer(lang)) { if (lang == "text") "plain text doesn't run" else "this language doesn't run" }
         val asked = if ((where == "server" && runsOnServer(lang)) || !runsOnDevice(lang)) "server" else "browser"
         val hash = codeHash(src)
@@ -326,18 +332,27 @@ class CellRun(private val context: Context, private val cellId: String, private 
         if (handle != null) {
             check(ranHash == hash) { "it is already running" }
             going?.join()
-        } else start(lang, src, asked)?.join()
+        } else start(lang, src, asked, auto = auto)?.join()
         return result?.outcome ?: RunOutcome.Stopped
     }
 
     /** What runs a Python cell asked for on the phone; null for anything else, and when the cell says where itself (Where it runs…). */
-    private fun homeFor(lang: String, src: String, asked: String): PythonHome? =
-        if (lang != "python" || asked != "browser" || !runsOnServer(lang) || readPlace(lang, src).kind != PlaceKind.Auto) null else LinuxRunner.homeOf(context, noteId, src)
+    private fun homeFor(lang: String, src: String, asked: String): PythonHome? = homeFor(context, noteId, lang, src, asked)
 
     /** Where a run asked for on [asked] really goes: the server for its libraries, or because the cell says so. */
-    private fun whereFor(lang: String, src: String, asked: String): String {
-        val chosen = runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Auto
-        return if (chosen || homeFor(lang, src, asked) == PythonHome.Server) "server" else asked
+    private fun whereFor(lang: String, src: String, asked: String): String = whereFor(context, noteId, lang, src, asked)
+
+    companion object {
+        private fun homeFor(context: Context, noteId: String, lang: String, src: String, asked: String): PythonHome? =
+            if (lang != "python" || asked != "browser" || !runsOnServer(lang) || readPlace(lang, src).kind != PlaceKind.Auto) null else LinuxRunner.homeOf(context, noteId, src)
+
+        private fun whereFor(context: Context, noteId: String, lang: String, src: String, asked: String): String {
+            val chosen = runsOnServer(lang) && readPlace(lang, src).kind != PlaceKind.Auto
+            return if (chosen || homeFor(context, noteId, lang, src, asked) == PythonHome.Server) "server" else asked
+        }
+
+        /** Whether [src] runs on the phone, as far as can be said before it does. */
+        fun staysHere(context: Context, noteId: String, lang: String, src: String) = runsOnDevice(lang) && whereFor(context, noteId, lang, src, "browser") == "browser"
     }
 }
 

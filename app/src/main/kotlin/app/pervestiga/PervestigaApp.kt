@@ -17,6 +17,7 @@ class PervestigaApp : Application() {
         app.pervestiga.data.OutputStore.init(this)
         app.pervestiga.data.Offline.init(this)
         app.pervestiga.data.PendingOutputs.init(this)
+        app.pervestiga.run.AutoRuns.init(this)
         app.pervestiga.data.NoteBooks.init(this)
         app.pervestiga.data.PhoneStore.init(this)
         app.pervestiga.data.NoteFolder.init(this)

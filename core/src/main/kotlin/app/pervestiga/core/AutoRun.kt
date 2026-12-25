@@ -90,7 +90,7 @@ class AutoRun(var dir: File, kept: RanOn?) {
         val names = QUOTED.findAll(code).map { it.groupValues[1] + it.groupValues[2] } +
             code.lineSequence().map { it.trim() }.filter { it.startsWith("!") || it.startsWith("%") }.flatMap { it.split(' ', '\t', '=', '\'', '"') }
         for (name in names) {
-            val path = name.trim().removePrefix("./").trimEnd('/')
+            val path = name.trim().removePrefix("/work/").removePrefix("./").trimEnd('/')
             if (path in out || out.size >= MOST || path.isEmpty() || path.startsWith("/") || path.any { it in ":*?<>|\\" } || path.split('/').any { it == ".." || it.startsWith(".") || it.isEmpty() }) continue
             val f = File(dir, path)
             if (f.isFile) out[path] = "${f.length()} ${f.lastModified()}"

@@ -1,5 +1,8 @@
 package app.pervestiga.ui
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,6 +81,7 @@ private data class Fix(val before: String, val code: String, val summary: String
 /** Runs a command a cell was given by mistake in the note's terminal; null where there is none. */
 val LocalRunInTerminal = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun CellBlock(
     cell: Cell,
@@ -134,6 +138,17 @@ fun CellBlock(
     val fixable = remember(diagnostics) { fixableCount(diagnostics) }
     val ruff = remember { DeviceRunner.ruff(context) }
 
+    // The user is in the middle of the code until they go elsewhere, or put the keyboard away: until then it doesn't run by itself.
+    var inside by remember(cell.id) { mutableStateOf(false) }
+    var writing by remember(cell.id) { mutableStateOf(false) }
+    val keyboard = WindowInsets.isImeVisible
+    var typed by remember(cell.id) { mutableStateOf(false) }
+    LaunchedEffect(inside, keyboard, writing) {
+        if (!writing) typed = false else if (keyboard) typed = true
+        if (writing && (!inside || (typed && !keyboard))) { delay(400); writing = false; app.pervestiga.run.AutoRuns.writing -= cell.id }
+    }
+    DisposableEffect(cell.id) { onDispose { app.pervestiga.run.AutoRuns.writing -= cell.id } }
+
     // What this editor last sent to be saved: that coming back is no change made elsewhere.
     val sent = remember(cell.id) { arrayOfNulls<String>(1) }
     val saver = remember(cell.id) {
@@ -170,6 +185,7 @@ fun CellBlock(
 
     fun edited() {
         touched = true
+        if (inside) { writing = true; app.pervestiga.run.AutoRuns.writing += cell.id }
         if (!chosen) language = detectLanguage(code.text) ?: initial
         saver.update(CodeValue(language, code.text))
     }
@@ -246,6 +262,10 @@ fun CellBlock(
             override suspend fun run(where: String?): RunOutcome {
                 fix = null; fixError = null
                 return cellRun.runNow(language, code.text, where)
+            }
+            override suspend fun runAgain() {
+                fix = null; fixError = null
+                cellRun.runNow(language, code.text, null, auto = true)
             }
             override fun inCloud() = cellRun.inCloud(language, code.text)
             override fun stop() = cellRun.stop()
@@ -375,7 +395,7 @@ fun CellBlock(
             }
         }
 
-        FoldedCode(code.text) {
+        Box(Modifier.onFocusChanged { inside = it.hasFocus }) { FoldedCode(code.text) {
             CodeEditor(
                 state = code,
                 language = language,
@@ -390,7 +410,7 @@ fun CellBlock(
                 onRunShortcut = { if (!running) { if (runnable) run("browser") else if (serverable) run("server") } },
                 onFormatShortcut = if (canFormat) ::formatCode else null,
             )
-        }
+        } }
 
         if (hasOutput) RunOutput(output, status, running, result, stale, saveError, onClear = ::clearOutput, onDownload = ::downloadRunZip)
         if (running) liveRun?.let { LiveTraining(it) }

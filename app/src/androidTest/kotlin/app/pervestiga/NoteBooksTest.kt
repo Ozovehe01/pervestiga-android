@@ -10,12 +10,15 @@ import app.pervestiga.core.cellsOf
 import app.pervestiga.data.LocalOutputs
 import app.pervestiga.data.NoteBooks
 import app.pervestiga.data.Offline
+import app.pervestiga.run.AutoRuns
 import app.pervestiga.run.CellRun
+import app.pervestiga.run.CellRuns
 import app.pervestiga.run.DeviceRunner
 import app.pervestiga.run.LinuxRun
 import app.pervestiga.run.PhoneMachines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -87,6 +90,38 @@ class NoteBooksTest {
         assertEquals("0.25\n", cell("import train\nopen('data/loss.txt', 'w').write(str(train.loss()))\nprint(train.loss())"))
         assertTrue(shell("pwd; cat data/loss.txt; echo from-the-terminal > data/said.txt").contains("/work\n0.25"))
         assertEquals("from-the-terminal\n\n", cell("print(open('data/said.txt').read())"))
+    }
+
+    /** A program changes the note's folder: the cell that changed runs again, and so do those that import it or read a file that changed. */
+    @Test fun whatChangesInTheFolderRunsByItself() = runBlocking {
+        fun cells() = Offline.data.value.cellsOf(id)
+        fun said(cell: String) = cells().firstOrNull { it.id == cell }?.lastRun?.stdout.orEmpty().trim()
+        suspend fun press(cell: String, auto: Boolean) = withContext(Dispatchers.Main) { cells().first { it.id == cell }.let { CellRun(context, it).runNow(it.language, it.content, null, auto) } }
+        suspend fun until(what: String, sees: () -> Boolean) = try { withTimeout(60_000) { while (!sees()) delay(200) } }
+            catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("$what: ${cells().map { it.content to it.lastRun }}") }
+        File(dir, "data").mkdirs()
+        val data = File(dir, "data/x.txt").apply { writeText("ten") }
+        Offline.update { d -> d.copy(cells = d.cells + listOf("import train; print('loss', train.loss())", "print(open('data/x.txt').read())", "print('alone')").mapIndexed { i, c -> "$id-$i" to Cell("$id-$i", "u", id, "", "python", c, i + 1, createdAt = t0, updatedAt = t0) }) }
+        NoteBooks.inStep(id)
+        val open = launch(Dispatchers.Main) { AutoRuns.follow(id, { false }, { press(it, true) }, { CellRuns.of(it)?.stop() }) }
+        try {
+            delay(3_000)
+            assertEquals("nothing runs before the user has run something", emptyList<String>(), cells().filter { it.lastRun != null }.map { it.id })
+            for (i in 0..2) assertEquals(RunOutcome.Ok, press("$id-$i", false))
+            assertEquals(listOf("loss 0.25", "ten", "alone"), (0..2).map { said("$id-$it") })
+            val alone = cells().first { it.id == "$id-2" }.lastRun!!.ranAt
+            File(dir, "cells/train.py").writeText("def loss(): return 0.5\n")
+            until("what imports a changed cell") { said("$id-0") == "loss 0.5" }
+            data.writeText("eleven")
+            until("what reads a changed file") { said("$id-1") == "eleven" }
+            AutoRuns.set(id, false)
+            data.writeText("twelve")
+            delay(5_000)
+            assertEquals("eleven", said("$id-1"))
+            AutoRuns.set(id, true)
+            until("turned on again") { said("$id-1") == "twelve" }
+            assertEquals(alone, cells().first { it.id == "$id-2" }.lastRun!!.ranAt)
+        } finally { open.cancel() }
     }
 
     /** The cell run as Run does it: where it runs is the app's to find. What it showed, and how it ended. */

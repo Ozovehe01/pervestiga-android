@@ -5,6 +5,9 @@ package app.pervestiga.ui
 import app.pervestiga.core.runsOnServer
 import app.pervestiga.core.runsOnDevice
 import app.pervestiga.core.endPosition
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.toggleableState
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -329,6 +332,12 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
         kotlinx.coroutines.delay(600)
         agent.resumeIfKept()
     }
+    // Results keep up with the note while it is on the screen (run/AutoRuns.kt).
+    LaunchedEffect(note.id, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            app.pervestiga.run.AutoRuns.follow(note.id, busy = { runAll != null || agent.working }, run = { controls[it]?.runAgain() }, stop = { controls[it]?.stop() })
+        }
+    }
     val upload = rememberFilePicker(onError = { uploadError = it }) { files ->
         scope.launch { try { Backend.createCells(note.id, count, files) } catch (e: Exception) { uploadError = Accounts.message(e, "upload") } }
     }
@@ -462,7 +471,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                         jumpTo[openAt]?.bringIntoView()
                     }
                     if (shown.isNotEmpty()) CellsBar(
-                        shown, runAll, runAllFailed,
+                        shown, note.id, runAll, runAllFailed,
                         onGo = ::goToCell,
                         onRunAll = {
                             fun go() { runAllJob = scope.launch {
@@ -748,6 +757,7 @@ private fun ParentPicker(noteId: String, notes: List<NoteIndexItem>, current: St
 @Composable
 private fun CellsBar(
     cells: List<app.pervestiga.core.Cell>,
+    noteId: String,
     running: Pair<Int, Int>?,
     failed: Pair<String, Int>?,
     onGo: (String) -> Unit,
@@ -765,6 +775,10 @@ private fun CellsBar(
                 Text("${cells.size} code ${if (cells.size == 1) "cell" else "cells"}", style = Type.xs, color = t.muted)
             }
             Spacer(Modifier.weight(1f))
+            if (cells.any { runsOnDevice(it.language) }) {
+                val manual by app.pervestiga.run.AutoRuns.manual.collectAsState()
+                AutoRunTick(noteId !in manual) { app.pervestiga.run.AutoRuns.set(noteId, it) }
+            }
             if (runnable) {
                 if (running != null) FilledBtn("Stop", onStop, variant = ButtonVariant.Neutral, small = true, icon = Icons.Stop)
                 else FilledBtn("Run all", onRunAll, variant = ButtonVariant.Soft, small = true, icon = Icons.Play)
@@ -780,6 +794,17 @@ private fun CellsBar(
 }
 
 
+
+/** Whether the note's cells run again when their code or files change. */
+@Composable
+private fun AutoRunTick(on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.heightIn(min = 44.dp).padding(end = 4.dp).plainClick(role = androidx.compose.ui.semantics.Role.Checkbox) { onChange(!on) }
+        .semantics { contentDescription = "Auto run: cells run again when their code or files change"; toggleableState = androidx.compose.ui.state.ToggleableState(on) },
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Box(Modifier.size(14.dp).background(if (on) t.fg else t.bg, CutSm).border(1.dp, if (on) t.fg else t.faint, CutSm), contentAlignment = Alignment.Center) { if (on) BjIcon(Icons.Check, tint = t.bg, size = 10.dp) }
+    Text("Auto run", style = Type.xs, color = t.muted, maxLines = 1)
+}
 
 /** The note's Contents: its headings (as Jupyter's) and every code cell under the heading above it; folded until tapped. */
 @Composable

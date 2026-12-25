@@ -52,6 +52,8 @@ interface CellControls {
     suspend fun setCode(code: String)
     /** Runs it on the phone (moving to the server by itself when it must), or on the server when [where] is "server"; returns how it ended once the run is saved. Throws when it can't run. */
     suspend fun run(where: String? = null): RunOutcome
+    /** Runs it on the phone because what it runs on has changed; returns once the run is saved. */
+    suspend fun runAgain()
     /** Whether the user's Run would send it to our cloud. */
     fun inCloud(): Boolean
     fun stop()

@@ -81,6 +81,8 @@ tap "Experiment note"; type_text "Kept here"; back
 tap "Add code"; waitfor "Code 1" 20
 tap "Code 1"; type_text "print(6*7)"; back
 waitfor "Python" 10; to_bottom; seek_up "Run"; tap "Run" last; waitfor "^42" 120; alive; shot 1b-ran
+# Changed code runs again by itself once the keyboard is put away.
+tap "Code 1"; adb shell input keyevent KEYCODE_MOVE_HOME; type_text "print(6*8);"; back; waitfor "^48" 60; alive; shot 1b-ran-again; echo "changed code ran again by itself: ok"
 to_top; waitfor "Sync this note" 10; shot 1c-note
 # Each thing that needs an account says so, and Not now goes back to the same note.
 tap "Sync this note"; waitfor "Sign in to sync notes with your account." 10; shot 1d-sync-asks; tap "Not now"
@@ -88,7 +90,7 @@ waitfor "Sync this note" 10; tap "Share"; waitfor "Sign in to share a note." 10;
 waitfor "Sync this note" 10; tap "Assistant"; waitfor "Sign in to use the Assistant." 10; shot 1e-assistant-asks; back
 sleep 3; adb shell am force-stop app.pervestiga; sleep 1
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.pervestiga/.MainActivity; sleep 5
-seek "Phone only" 30; alive; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^42"; echo "note, code and output are still there: ok"
+seek "Phone only" 30; alive; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^48"; echo "note, code and output are still there: ok"
 # Uninstalled and installed again: the note is found by itself, and opened once Android has the user's yes.
 adb shell find /sdcard/Documents/Pervestiga -type f | sort | tee smoke/notes-folder.txt
 adb logcat -c; adb uninstall app.pervestiga
@@ -100,7 +102,7 @@ waitfor "Open my note" 40; alive; shot 1g-installed-again
 tap "Open my note"; sleep 2; shot 1h-androids-question; waitfor "^Allow access to manage" 15; tap "^Allow access to manage"
 # The app comes back by itself, with the note.
 waitfor "Phone only" 30; alive; [ -z "$(find "Open my note")" ] || { echo "::error::it still asks"; exit 1; }
-shot 1i-notes-back; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^42"; echo "installed again, note, code and output are back: ok"
+shot 1i-notes-back; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^48"; echo "installed again, note, code and output are back: ok"
 to_top; back; to_top; waitfor "Settings and usage" 20; tap "Settings and usage"; waitfor "Sync all notes on this phone" 20; shot 1f-settings
 tap "Sign in"; waitfor "Continue with Google" 20; alive; shot 2-sign-in
 if dump | grep -qF "Run the experiment."; then echo "::error::the web's landing is shown in the app"; exit 1; fi
