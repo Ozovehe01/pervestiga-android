@@ -26,5 +26,7 @@ tasks.test {
     // The workspace's Linux, with this machine's PRoot, when scripts/fetch-linux.sh has put its files here.
     systemProperty("linux.image", rootProject.file("app/src/main/jniLibs/${if (System.getProperty("os.arch") == "aarch64") "arm64-v8a" else "x86_64"}/liblinux.so").absolutePath)
     systemProperty("linux.proot", rootProject.file("build/linux-host/proot").absolutePath)
+    // The phones' faster engine instead, on an ARM computer (scripts/build-pvroot.sh): -Plinux.fast.
+    if (providers.gradleProperty("linux.fast").isPresent) systemProperty("linux.fast", rootProject.file("app/src/main/jniLibs/arm64-v8a").absolutePath)
     testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

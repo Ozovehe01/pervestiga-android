@@ -33,10 +33,7 @@ class PhoneMachineTest {
         private val dir = Files.createTempDirectory("machine").toFile()
         private lateinit var box: LinuxBox
         @BeforeClass @JvmStatic fun setUp() {
-            val image = File(System.getProperty("linux.image"))
-            val proot = File(System.getProperty("linux.proot"))
-            assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
-            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { own -> "[user]\n\tname = ${if (own) "Ada" else "gate"}\n" })
+            box = testBox(File(dir, "linux"), git = { own -> "[user]\n\tname = ${if (own) "Ada" else "gate"}\n" })
             box.prepare()
         }
         /** A command that was just stopped may still be putting its last words away. */
@@ -333,11 +330,11 @@ class PhoneMachineTest {
         val o = sh("sh -c 'kill -9 $$'")
         assertEquals(137, o.done?.exit)
         assertTrue(o.text, "Process killed, most likely by Android's" in o.text)
-        // PRoot itself: nothing it ran is left behind, and the next command works.
+        // What the app itself started: nothing it ran is left behind, and the next command works.
         val a = m.run("echo on; sleep 61", 2.0)
         fun of(what: String) = ProcessBuilder("pgrep", "-f", what).start().inputStream.bufferedReader().readLines().map(String::toInt)
-        val proot = of("^${System.getProperty("linux.proot")}.*${tmp.path}").first()
-        ProcessBuilder("kill", "-9", "$proot").start().waitFor()
+        val started = ProcessHandle.current().children().toList().filter { one -> listOf("cmdline", "environ").any { tmp.path in File("/proc/${one.pid()}/$it").readText() } }.single()
+        ProcessBuilder("kill", "-9", "${started.pid()}").start().waitFor()
         var r = m.poll(a.job, a.at, 10.0)
         while (r.done == null) r = m.poll(a.job, r.at, 5.0)
         assertEquals(137, r.done?.exit)

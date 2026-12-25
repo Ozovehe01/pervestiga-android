@@ -41,6 +41,14 @@ object PhoneMachines {
     /** Whether it has been used, so something may be installed in it. */
     fun used(context: Context) = box(context.applicationContext).ready
 
+    /** Asks GitHub for the user's leave, with the app kept awake while they are on GitHub's page (LinuxBox.askGitHub). */
+    suspend fun askGitHub(context: Context, onSaid: (String) -> Unit, onCode: (String) -> Unit): String {
+        val app = context.applicationContext
+        val awake = Awake(app, "github")
+        awake.hold(true)
+        try { return box(app).askGitHub(onSaid, onCode) } finally { awake.hold(false) }
+    }
+
     /** The note's; null when this phone can't have one. */
     @Synchronized
     fun of(context: Context, noteId: String): PhoneMachine? {

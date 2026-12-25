@@ -23,4 +23,5 @@ is "a database" "1" "python3 -c \"import sqlite3;c=sqlite3.connect('x.db');c.exe
 T=300 is "git" "*one two 0" "git init -q g && cd g && git config user.name T && git config user.email t@example.com && echo 1 > a && ln -s a b && git add . && git commit -qm one && git clone -q . ../g2 && cd ../g2 && git config user.name T && git config user.email t@example.com && test -L b && echo 2 > b && git commit -qam two && echo \$(git log --reverse --format=%s) \$(git status -s | wc -l)"
 T=200 is "a Python environment with a compiled package" "3 $(pwd -P)/env" "python3 -m venv env && . env/bin/activate && pip install -q --disable-pip-version-check numpy && python -c 'import numpy,sys; print(numpy.arange(3).sum(), sys.prefix)'"
 T=300 is "npm, with programs that came with packages" "*let a = 1;*moo*" "mkdir n && cd n && npm init -y >/dev/null && npm install --silent --no-audit --no-fund esbuild cowsay && echo 'let a: number = 1' | npx esbuild --loader=ts && npx cowsay moo"
+ln -s f l3
 [ $failed = 0 ] && echo "ALL GOOD"

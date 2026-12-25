@@ -39,6 +39,9 @@ object Connections {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
 
+    /** A connection made apart from the web's (data/GitHub.kt) changed; [said] is for Settings to show. */
+    fun changed(said: String) { _message.value = said; _version.value++ }
+
     private fun newNonce(): String {
         val b = ByteArray(24).also(random::nextBytes)
         return android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)

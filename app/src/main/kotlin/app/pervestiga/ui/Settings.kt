@@ -83,7 +83,7 @@ fun SettingsScreen(onHome: () -> Unit) {
             }
         }
         if (signedIn) Section("Pervestiga cloud") { CloudRow() }
-        if (signedIn) GitHubRow { status, action, details ->
+        GitHubRow { status, action, details ->
             Section("GitHub") {
                 SettingRow(status) { action() }
                 details()

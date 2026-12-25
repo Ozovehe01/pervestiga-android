@@ -21,7 +21,7 @@ data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, va
 /**
  * A Linux machine inside the app, without root: Debian with Python and pip, the same system the cloud
  * machine starts from, in a folder of the app's own, run by PRoot, which answers every path a program
- * asks for from that folder. The workspace is /work in it; the rest of the phone, and of the app, isn't there.
+ * asks for from that folder; on phones by a faster one ([Fast]). The workspace is /work in it; the rest of the phone, and of the app, isn't there.
  * Debian's other everyday tools are installed the first time they are asked for (resources/linux/get).
  *
  * Android lets an app run programs only from its native library folder. PRoot and its loader are there
@@ -48,7 +48,17 @@ class LinuxBox(
     private val git: (own: Boolean) -> String? = { null },
     /** The folders of the notes, whose homes and working copies it runs with. */
     private val notes: File? = null,
+    /** The engine of the phones. PRoot is for computers: the emulator and the tests. */
+    private val fast: Fast? = null,
+    /** Where the phone's own files are, on a disk that is no Linux one. */
+    private val files: File? = null,
 ) {
+    /**
+     * pvroot/: it answers a program's calls inside the program, where PRoot stops the program for each one, so
+     * work with many files or many programs takes a fraction of the time. For 64-bit ARM phones.
+     */
+    class Fast(/** Starts the system's programs. */ val launcher: File, /** What it puts in them. */ val library: File)
+
     val root = File(home, "root")
     private val made = File(home, "made")
     /** Where PRoot keeps a file that has several names, each a link to it: in one place, or it goes with the folder of the first (uv, pnpm, git). */
@@ -60,8 +70,40 @@ class LinuxBox(
     private val version by lazy { "system " + SeekableXZInputStream(SeekableFileInputStream(image)).use { it.length() } + "-$LAYOUT" }
 
     /** Whether this phone can have it (the programs were shipped for its chip). */
-    val available: Boolean get() = proot.canExecute() && image.isFile
-    val ready: Boolean get() = made.isFile && made.readText().let { it == version || it.matches(EARLIER) }
+    val available: Boolean get() = (fast?.launcher ?: proot).canExecute() && image.isFile
+    val ready: Boolean get() = available && made.isFile && made.readText().let { it == version || it.matches(EARLIER) }
+
+    /** [program] of the system, not started yet, with [binds] seen at their places in it. */
+    private fun program(binds: List<Pair<String, File>>, program: List<String>): ProcessBuilder {
+        fast?.let { return fastProgram(it, binds, program) }
+        return ProcessBuilder(listOf(proot.path) + prootArgs + listOf("-0", "-r", root.path, "-b", "/dev", "-b", "/proc", "-b", "/sys") + binds.flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-w", "/") + program).apply {
+            environment().clear()
+            environment()["PROOT_TMP_DIR"] = File(home, "tmp").apply { mkdirs() }.path
+            // By the path PRoot itself has for it: it compares them as they are written.
+            environment()["PROOT_L2S_DIR"] = shared.apply { mkdirs() }.canonicalPath
+            environment().putAll(prootEnv)
+        }
+    }
+
+    /** In the one line the engine is told its folders in: its own signs in their names are only names. */
+    private fun quoted(name: String) = name.replace(Regex("[\\\\;=!]")) { "\\" + it.value }
+
+    private fun fastProgram(one: Fast, binds: List<Pair<String, File>>, program: List<String>): ProcessBuilder {
+        val system = root.canonicalPath // it compares paths with what Android's kernel says
+        val loader = "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"
+        val libraries = listOf("usr/lib/aarch64-linux-gnu", "usr/lib", "usr/local/lib").joinToString(":") { "$system/$it" }
+        val phone = files?.canonicalPath
+        // "!": a folder on the phone's own storage, where it makes up for what Android refuses, as PRoot does (proot/phone_files.c).
+        val seen = binds.map { (at, f) -> f.canonicalPath.let { real -> "${quoted(at)}=${quoted(real)}" + if (phone != null && (real == phone || real.startsWith("$phone/"))) "!" else "" } }
+        // An app's new files are its own alone; those of a Linux computer can be read by others.
+        return ProcessBuilder(listOf(one.launcher.path, "$system/$loader", "--library-path", libraries, "--preload", one.library.path, "$system/usr/bin/env", "/bin/sh", "-c", "umask 022; exec \"$0\" \"$@\"") + program).directory(File(system)).apply {
+            environment().clear()
+            environment().putAll(mapOf(
+                "FR_ROOT" to system, "FR_SHIM" to one.library.path, "FR_LAUNCH" to one.launcher.path, "FR_LIBPATH" to libraries, "FR_EXE" to "/usr/bin/env", "PATH" to "/usr/bin:/bin",
+                "FR_BINDS" to (listOf("/dev/fd=/proc/self/fd", "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2") + seen).joinToString(";"),
+            ))
+        }
+    }
 
     /** Unpacks the machine the first time (a few seconds, nothing downloaded). Installed programs stay until [reset]. */
     @Synchronized
@@ -176,6 +218,34 @@ class LinuxBox(
     }
 
     /**
+     * The user lets Pervestiga into their GitHub repositories on GitHub's own page, asked for by GitHub's own program:
+     * [onCode] is given the code to type there, [onSaid] what is printed before it. Returns the key GitHub gives. It is
+     * never printed, and nothing of it stays in the system.
+     */
+    suspend fun askGitHub(onSaid: (String) -> Unit, onCode: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        val at = File(home, "github")
+        at.deleteRecursivelyNoFollow() // left by an app that was closed meanwhile
+        at.mkdirs()
+        try {
+            val printed = StringBuilder()
+            var code: String? = null
+            val end = run(
+                "gh --version >/dev/null && gh ${app.pervestiga.core.GITHUB_ASK.joinToString(" ")} </dev/null && gh auth token --hostname github.com > $WORK/key",
+                at, timeoutMs = 16 * 60_000L, env = mapOf("HOME" to WORK, "GH_CONFIG_DIR" to WORK, "GH_PROMPT_DISABLED" to "1", "GH_NO_UPDATE_NOTIFIER" to "1"),
+            ) { text ->
+                printed.append(text)
+                if (code == null) app.pervestiga.core.gitHubCode(printed.toString())?.let { code = it; onCode(it) } ?: onSaid(app.pervestiga.core.plainOutput(printed.toString()).trim().substringAfterLast('\n').trim())
+            }
+            val key = File(at, "key").takeIf { end.exit == 0 && it.isFile }?.readText()?.trim().orEmpty()
+            key.ifEmpty {
+                throw app.pervestiga.core.FriendlyException(
+                    if (code == null) "GitHub couldn’t be asked. Check your connection and try again." else if ("denied" in printed) "GitHub wasn’t connected: it was cancelled there." else "The code ran out before it was allowed. Try again.",
+                )
+            }
+        } finally { withContext(NonCancellable) { at.deleteRecursivelyNoFollow() } }
+    }
+
+    /**
      * Runs [command] in [workspace] (seen as /work), from [cwd]. Output, stdout and stderr together as
      * a terminal shows them, comes as it's written. Cancelling, or the time limit, stops the
      * command and everything it started. [kept]: what an earlier command left exported ([CommandEnd.kept]).
@@ -209,45 +279,38 @@ class LinuxBox(
         if ("PV_OWN" in env) File(after, "own").writeText(git(true).orEmpty())
         if (tty != null) File(after, "size").writeText("cols ${tty.columns} rows ${tty.lines}")
         for (at in listOf(AFTER, CELL_JOB, CELL_OUT)) File(root, at).mkdirs() // PRoot would make it itself, as a folder nobody can open
-        if (kept.isNotEmpty()) File(after, "env").writeText(kept)
+        // The faster engine's own settings are in each program's environment: those of this run, never an earlier one's.
+        if (kept.isNotEmpty()) File(after, "env").writeText(kept.lineSequence().filterNot { it.startsWith("declare -x FR_") }.joinToString("\n"))
         val started = System.nanoTime()
         val stopping = java.util.concurrent.atomic.AtomicBoolean() // PRoot's own words about being stopped aren't the command's
         fun elapsed() = (System.nanoTime() - started) / 1_000_000
-        val p = ProcessBuilder(
-            listOf(proot.path) + prootArgs + listOf(
-                "-0", "-r", root.path,
-                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "${workspace.path}:$WORK") + (folders + standIns()).flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-b", "${after.path}:$AFTER", "-w", "/",
-                "/usr/bin/env", "-i",
-            ) + (BASE_ENV + mapOf("PV_HOME" to AFTER, "PV_RUN" to AFTER, "PV_WORKDIR" to WORK) + env).map { (k, v) -> "$k=$v" } + if (tty != null) listOf("/usr/bin/script", "-qefc", "exec /bin/bash $AFTER/shell", "/dev/null") else listOf("/bin/bash", "$AFTER/shell"),
-        ).redirectErrorStream(onError == null).apply {
-            environment().clear()
-            environment()["PROOT_TMP_DIR"] = tmp.path
-            // By the path PRoot itself has for it: it compares them as they are written.
-            environment()["PROOT_L2S_DIR"] = shared.apply { mkdirs() }.canonicalPath
-            environment().putAll(prootEnv)
-        }.start()
+        val p = program(
+            listOf(WORK to workspace) + (folders + standIns()).toList() + (AFTER to after),
+            listOf("/usr/bin/env", "-i") + (BASE_ENV + mapOf("PV_HOME" to AFTER, "PV_RUN" to AFTER, "PV_WORKDIR" to WORK) + env).map { (k, v) -> "$k=$v" } + if (tty != null) listOf("/usr/bin/script", "-qefc", "exec /bin/bash $AFTER/shell", "/dev/null") else listOf("/bin/bash", "$AFTER/shell"),
+        ).redirectErrorStream(onError == null).start()
         try {
             coroutineScope {
                 val ended = CompletableDeferred<Unit>()
                 val errors = onError?.let { said -> async { p.errorStream.use { read(it) { text -> if (!stopping.get()) said(text) } } } }
                 val reader = async { p.inputStream.use { read(it) { text -> if (!stopping.get()) onOutput(text) } }; errors?.await(); ended.complete(Unit) }
-                // Android ended PRoot itself: what it was running is left with nobody to answer for its files, and would hold the output open.
+                // The command is over, and so is what it left running, which would hold the output open. PRoot ends that itself, unless Android ended PRoot.
                 val watcher = async {
-                    while (p.isAlive) delay(250)
+                    while (p.isAlive) delay(if (fast != null) 50 else 250)
+                    end(after)
                     if (p.exitValue() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
                 }
                 val writer = async {
-                    runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) SIZE.matchEntire(line)?.let { m -> fit(after, tmp, m.groupValues[2], m.groupValues[1]) } ?: run { w.write(line); w.flush() } } }
+                    runCatching { p.outputStream.bufferedWriter().use { w -> if (input != null) for (line in input) SIZE.matchEntire(line)?.let { m -> fit(after, m.groupValues[2], m.groupValues[1]) } ?: run { w.write(line); w.flush() } } }
                 }
                 val inTime = try {
                     if (timeoutMs == null) { ended.await(); true } else withTimeoutOrNull(timeoutMs) { ended.await() } != null
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // Stopped here, while its output is still being read: that read ends only when the command does.
                     stopping.set(true)
-                    withContext(NonCancellable) { stop(p) }
+                    withContext(NonCancellable) { stop(p, after) }
                     throw e
                 }
-                if (!inTime) { stopping.set(true); stop(p) }
+                if (!inTime) { stopping.set(true); stop(p, after) }
                 writer.cancel()
                 reader.await()
                 watcher.cancel()
@@ -258,18 +321,17 @@ class LinuxBox(
             }
         } finally {
             stopping.set(true)
-            withContext(NonCancellable) { stop(p) }
+            withContext(NonCancellable) { stop(p, after) }
             if (runCatching { p.exitValue() }.getOrNull() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
             after.deleteRecursivelyNoFollow()
         }
     }
 
     /** The terminal's new size, told to the program in it by another of this Linux's own. */
-    private fun fit(run: File, tmp: File, columns: String, lines: String) {
+    private fun fit(run: File, columns: String, lines: String) {
         File(run, "size").writeText("cols $columns rows $lines")
         val at = File(run, "tty").takeIf { it.exists() } ?: return // it is only starting: the shell reads the size itself
-        ProcessBuilder(listOf(proot.path) + prootArgs + listOf("-0", "-r", root.path, "-b", "/dev", "-b", "/proc", "-w", "/", "/usr/bin/stty", "-F", at.readText().trim(), "cols", columns, "rows", lines))
-            .redirectErrorStream(true).apply { environment().clear(); environment()["PROOT_TMP_DIR"] = tmp.path; environment().putAll(prootEnv) }
+        program(emptyList(), listOf("/usr/bin/stty", "-F", at.readText().trim(), "cols", columns, "rows", lines)).redirectErrorStream(true)
             .start().run { outputStream.close(); if (!waitFor(5, TimeUnit.SECONDS)) destroyForcibly() }
     }
 
@@ -294,7 +356,8 @@ class LinuxBox(
      * Android block it in every program they start; SIGTERM it ignores). Killing PRoot outright would
      * leave its programs running, so any still there afterwards are ended one by one.
      */
-    private suspend fun stop(p: Process) {
+    private suspend fun stop(p: Process, run: File) {
+        end(run)
         if (!p.isAlive) return
         val pid = Regex("""pid=(\d+)""").find(p.toString())?.groupValues?.get(1)?.toIntOrNull()
         val started = pid?.let(::tracedBy).orEmpty()
@@ -306,6 +369,21 @@ class LinuxBox(
         for (one in started + late) if (inBox(one)) runCatching { signal(one, SIGKILL) }
         runCatching { p.inputStream.close() }
         runCatching { p.errorStream.close() }
+    }
+
+    /** Ends all that was started in a run of the faster engine. Nothing stands over its programs, but each is told where the run's own folder is. */
+    private suspend fun end(run: File) {
+        for (n in 1..50) {
+            val left = if (fast != null) startedIn(run) else emptySet()
+            if (left.isEmpty()) return
+            for (one in left) runCatching { signal(one, SIGKILL) }
+            delay(20)
+        }
+    }
+
+    private fun startedIn(run: File): Set<Int> {
+        val mark = "$AFTER=${run.canonicalPath}"
+        return File("/proc").list().orEmpty().mapNotNull(String::toIntOrNull).filterTo(HashSet()) { one -> runCatching { mark in File("/proc/$one/environ").readBytes().toString(Charsets.ISO_8859_1) }.getOrDefault(false) }
     }
 
     /** This machine's programs that no PRoot runs any more. */
@@ -376,6 +454,7 @@ class LinuxBox(
             // Android doesn't let an app make hard links (git and dpkg do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),
             image = File(libDir, "liblinux.so"), home = home, signal = signal, names = names, git = git, notes = notes,
+            fast = Fast(File(libDir, "libpvroot-launch.so"), File(libDir, "libpvroot.so")).takeIf { it.library.isFile }, files = files,
         )
     }
 }

@@ -11,6 +11,7 @@ captures/
 app/src/main/jniLibs/*/libruff.so
 # The workspace's Linux: fetched by scripts/fetch-linux.sh (pinned in scripts/linux.lock)
 app/src/main/jniLibs/*/libproot*.so
+app/src/main/jniLibs/*/libpvroot*.so
 app/src/main/jniLibs/*/libtalloc.so
 app/src/main/jniLibs/*/libandroid-shmem.so
 app/src/main/jniLibs/*/liblinux.so

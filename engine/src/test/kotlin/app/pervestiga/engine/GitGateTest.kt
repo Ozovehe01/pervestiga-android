@@ -48,7 +48,8 @@ class GitGateTest {
         start()
     }
     private var key: GitKey? = GitKey(TOKEN, setOf("ada/notes"))
-    private val gate = GitGate({ key }) { URL(it.replace("https://github.com", "http://127.0.0.1:${hub.address.port}")).openConnection() as HttpURLConnection }
+    private val needed = mutableListOf<String>()
+    private val gate = GitGate({ key }, { repo, writes, own -> needed += "$repo ${if (writes) "save" else "open"} ${if (own) "user" else "assistant"}" }) { URL(it.replace("https://github.com", "http://127.0.0.1:${hub.address.port}")).openConnection() as HttpURLConnection }
 
     @After fun end() { gate.close(); hub.stop(0); dir.deleteRecursivelyNoFollow() }
 
@@ -93,7 +94,8 @@ class GitGateTest {
         key = GitKey(TOKEN, setOf("ada/other"))
         save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "hasn't said yet that Pervestiga may save to ada/notes" in out) }
         key = null
-        save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "GitHub isn't connected" in out) }
+        save().let { (out, code) -> assertEquals(1, code); assertTrue(out, "GitHub isn't connected yet" in out && "Then run the command again." in out) }
+        assertEquals(listOf("ada/notes save assistant"), needed)
         assertEquals(null, there("a.txt"))
         key = GitKey(TOKEN, setOf("ada/notes"))
         assertEquals(0, save().second)
@@ -111,8 +113,21 @@ class GitGateTest {
         assertEquals(1, save().second)
         assertEquals(0, save(gate.ownBase).second)
         assertEquals("one\n", there("a.txt"))
+        assertTrue(needed.isEmpty())
         key = null
         assertEquals(1, save(gate.ownBase).second)
+        assertEquals(listOf("ada/notes save user"), needed)
+    }
+
+    /** One that isn't for everyone: GitHub answers 401 to who has no key. */
+    @Test fun aPrivateOneSaysToConnect() {
+        val closed = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply { createContext("/") { x -> x.sendResponseHeaders(401, -1); x.close() }; start() }
+        val gate = GitGate({ null }, { repo, writes, _ -> needed += "$repo $writes" }) { URL(it.replace("https://github.com", "http://127.0.0.1:${closed.address.port}")).openConnection() as HttpURLConnection }
+        try {
+            val (out, code) = git(openCommand("ada/secret"), gate.ownBase)
+            assertTrue(out, code != 0 && "ada/secret is private or doesn't exist, and GitHub isn't connected yet" in out)
+            assertEquals(listOf("ada/secret false"), needed)
+        } finally { gate.close(); closed.stop(0) }
     }
 
     @Test fun nobodyElseGetsThrough() {
@@ -127,10 +142,8 @@ class GitGateTest {
 
     /** The same in the phone's own Linux, where git installs itself the first time. Needs the network, for git itself. */
     @Test fun worksInThePhonesLinux() {
-        val image = File(System.getProperty("linux.image")); val proot = File(System.getProperty("linux.proot"))
-        assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
         hub()
-        val box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { gitConfig(gate.base, GitUser("Ada", 7)) })
+        val box = testBox(File(dir, "linux"), git = { gitConfig(gate.base, GitUser("Ada", 7)) })
         fun sh(command: String): Pair<String, CommandEnd> = runBlocking { val o = StringBuilder(); val e = box.run(command, work, timeoutMs = 120_000, env = mapOf("PV_WORKDIR" to "/work", "no_proxy" to "*") + listOf("http_proxy", "https_proxy").mapNotNull { k -> System.getenv(k.uppercase())?.let { k to it } }) { o.append(it) }; o.toString() to e }
         box.prepare()
         // A build machine behind a proxy: what it trusts, the box trusts.

@@ -83,7 +83,7 @@ object Accounts {
     suspend fun signOut() {
         app.pervestiga.ui.AgentSessions.forget()
         val drawn = Backend.beforeSigningOut()
-        GitHub.forget()
+        GitHub.signedOut()
         // Without a connection the login ends here; the server's own copy of it runs out by itself.
         runCatching { client.auth.signOut() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         if (client.auth.currentSessionOrNull() != null) client.auth.clearSession()

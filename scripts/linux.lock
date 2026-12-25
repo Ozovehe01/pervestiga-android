@@ -3,6 +3,8 @@
 # libandroid-shmem (BSD-3-Clause, github.com/termux/libandroid-shmem), as Termux builds them for Android; run as programs of their
 # own, never linked into the app. 
 # image.*: python:3.12-slim-trixie (Debian 13, Python 3.12.16) as published 2026-12-19; its layers, in order.
+# pvroot (Apache-2.0, based on github.com/spizganed/fastroot at this commit): scripts/build-pvroot.sh.
+pvroot.source=https://github.com/spizganed/fastroot d84cc8b2bfcce5742dd7fed2fd522019e1a120a5
 proot.source=https://github.com/termux/proot/archive/v5.1.107.105.zip d41ccba799f2998b19f13b89cf1bcc756cdd1f264f8d74f41fbf6bcf77990971
 talloc.aarch64=pool/main/libt/libtalloc/libtalloc_2.6.0_aarch64.deb 9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d
 talloc.arm=pool/main/libt/libtalloc/libtalloc_2.6.0_arm.deb 4d158f3035a909f68ee3fe52533101b9437d3ee780382c54f5e4128ee66e96dc

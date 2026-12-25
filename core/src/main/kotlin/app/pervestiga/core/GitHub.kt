@@ -37,6 +37,15 @@ fun gitAsk(method: String, path: String, service: String?): GitAsk? {
 /** Said by git to whoever pushed where the user hasn't said yes. */
 fun notAllowed(repo: String) = "Nothing was sent: the user hasn't said yet that Pervestiga may save to $repo. Tap GitHub in the Assistant and save there once; then git push works. (The Assistant asks with save_to_github.)"
 
+/** Where the user types the code and allows Pervestiga into their repositories. */
+const val GITHUB_DEVICE = "https://github.com/login/device"
+
+/** The code GitHub's own program (gh) asks the user to type there, from what it has printed so far; null: not yet. */
+fun gitHubCode(printed: String): String? = Regex("one-time code\\W+([A-Z0-9]{4}-[A-Z0-9]{4})\\b").find(plainOutput(printed))?.groupValues?.get(1)
+
+/** gh's arguments that ask GitHub for the user's leave to read and write their repositories, workflows too. */
+val GITHUB_ASK = listOf("auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--insecure-storage", "--scopes", "repo,workflow")
+
 data class GitUser(val login: String, val id: Long? = null)
 
 /** git's settings on this phone's machine: github.com by way of the gate at [base], and the user's own name on commits once it is known. */

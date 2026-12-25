@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                     val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
-                Box(Modifier.fillMaxSize().background(t.bg).safeDrawingPadding().imePadding()) { AppRoot() }
+                Box(Modifier.fillMaxSize().background(t.bg).safeDrawingPadding().imePadding()) { AppRoot(); app.pervestiga.ui.GitHubNeeded() }
             }
         }
     }

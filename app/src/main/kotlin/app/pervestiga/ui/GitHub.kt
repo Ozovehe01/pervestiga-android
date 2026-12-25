@@ -52,35 +52,59 @@ import kotlinx.coroutines.launch
 /** The note's machines, for a save the Assistant asked for in its answer. */
 val LocalMachines = staticCompositionLocalOf<() -> Machines?> { { null } }
 
-/** Connecting: one tap where it is set up, or a token pasted. */
+/** Connecting: GitHub's own page asks the user to let Pervestiga read and write their repositories, and they type the code shown here. */
 @Composable
-internal fun ConnectGitHub(status: GitHubStatus, onChange: (GitHubStatus) -> Unit) {
-    val context = LocalContext.current
+internal fun ConnectGitHub() {
     val uri = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
-    var token by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var pasting by remember { mutableStateOf(!status.signIn) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    val asking by GitHub.asking.collectAsState()
+    val message by Connections.message.collectAsState()
     var problem by remember { mutableStateOf<String?>(null) }
-    fun act(work: suspend () -> Unit) {
-        busy = true; problem = null
-        scope.launch { try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load") } finally { busy = false } }
-    }
+    LaunchedEffect(message) { message?.let { if (it != "GitHub connected.") { problem = it; Connections.consumeMessage() } } }
+    fun go(code: String) { clip.setText(androidx.compose.ui.text.AnnotatedString(code)); uri.openUri(app.pervestiga.core.GITHUB_DEVICE) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (status.signIn) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            FilledBtn("Connect GitHub", { act { Connections.start(context, Connections.Provider.GitHub) } }, enabled = !busy, small = true)
-            if (!pasting) TextBtn("Use a token instead", { pasting = true })
-        }
-        if (pasting) {
-            Muted("Make a token on GitHub with “repo” ticked, and paste it here. It is kept encrypted and never shown again.")
-            TextBtn("Make a token on GitHub", { uri.openUri("https://github.com/settings/tokens/new?scopes=repo&description=Pervestiga") }, underline = true)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UnderlineField(token, { token = it }, "ghp_…", Modifier.weight(1f), password = true)
-                FilledBtn("Connect", { act { onChange(GitHub.token(token)); token = "" } }, enabled = !busy && token.isNotBlank(), variant = ButtonVariant.Neutral, small = true)
+        val now = asking
+        val code = now?.code
+        if (now == null) {
+            if (GitHub.canAsk) FilledBtn("Connect GitHub", { problem = null; GitHub.connect() }, small = true)
+            else Muted("Connecting GitHub needs a 64-bit phone.")
+        } else if (code == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Busy()
+            Text(now.said.ifEmpty { "Asking GitHub…" }, Modifier.weight(1f), style = Type.sm, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextBtn("Cancel", { GitHub.cancel() })
+        } else {
+            Muted("Enter this code on GitHub, then tap Authorize. GitHub’s page names its own program, GitHub CLI.")
+            Text(code, style = Type.code.copy(fontSize = androidx.compose.ui.unit.TextUnit(24f, androidx.compose.ui.unit.TextUnitType.Sp)), color = t.fg)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                FilledBtn("Copy and open GitHub", { go(code) }, small = true)
+                TextBtn("Cancel", { GitHub.cancel() })
             }
         }
         problem?.let { Notice(it, onDismiss = { problem = null }) }
     }
+}
+
+/** Something needed GitHub and it isn't connected: said wherever the user is in the app, with the way to connect it. */
+@Composable
+fun GitHubNeeded() {
+    val need = GitHub.needed.collectAsState().value ?: return
+    val connected = rememberGitHub().status?.connected == true
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { GitHub.answered(connected) }, containerColor = t.bg, shape = Cut2xl,
+        title = { Text(if (connected) "GitHub is connected" else "Connect GitHub to continue", style = Type.xl, color = t.fg) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(
+                    if (connected) "Run the command again to finish."
+                    else if (need.writes) "GitHub isn’t connected yet. Connect it to save to ${need.repo}."
+                    else "${need.repo} is private or doesn’t exist, and GitHub isn’t connected yet. Connect it to open your repositories.",
+                    style = Type.sm, color = t.muted,
+                )
+                if (!connected) ConnectGitHub()
+            }
+        },
+        confirmButton = { TextBtn(if (connected) "Done" else "Not now", { GitHub.answered(connected) }, strong = connected) },
+    )
 }
 
 /** Runs a command to its end: whether it worked, and the last thing it printed. */
@@ -131,7 +155,7 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status == null) { if (problem == null) Busy() }
-        else if (!status.connected) ConnectGitHub(status) { hub.status = it }
+        else if (!status.connected) { Muted("GitHub isn’t connected yet. Connect it to save here."); ConnectGitHub() }
         else {
             val name = repoName(repo) ?: repoName("${status.login}/${repoSlug(repo)}")
             val known = name != null && name.lowercase() in status.repos
@@ -183,7 +207,7 @@ private fun OpenRepository(machine: Machine, phone: Boolean, choose: String?, on
     var problem by remember { mutableStateOf<String?>(null) }
     // Read again on coming back from picking them on GitHub.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        val read = scope.launch { repos = try { GitHub.repos() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load"); repos.orEmpty() } }
+        val read = scope.launch { repos = try { GitHub.recent() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = Accounts.message(e, "load"); repos.orEmpty() } }
         onPauseOrDispose { read.cancel() }
     }
     fun open(repo: String) {
@@ -251,21 +275,17 @@ internal fun AskedToSave(folder: String, repo: String, message: String, where: S
     else SaveToGitHub(rememberGitHub(), machine, place == Machines.PHONE, folder, repo, message)
 }
 
-/** Settings → Connections, once GitHub is connected: the repositories Pervestiga may save to, and disconnecting. It is connected where it is used (GitHubPart). */
+/** Settings: GitHub for the whole app, connected or not, and the repositories the Assistant may save to. */
 @Composable
 internal fun GitHubRow(row: @Composable (status: String, action: @Composable () -> Unit, details: @Composable () -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
     var said by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val message by Connections.message.collectAsState()
-    LaunchedEffect(message) { message?.let { said = it; Connections.consumeMessage() } }
     val hub = rememberGitHub()
+    LaunchedEffect(message, hub.status?.connected) { message?.takeIf { hub.status?.connected != false }?.let { said = it; Connections.consumeMessage() } }
     val status = hub.status
     LaunchedEffect(hub.problem) { hub.problem?.let { said = it; hub.problem = null } }
-    // Stays for as long as the page is open, so disconnecting doesn't take away the answer to it.
-    var shown by remember { mutableStateOf(GitHub.wasConnected) }
-    LaunchedEffect(status?.connected) { if (status?.connected == true) shown = true }
-    if (!shown) return
     fun act(done: String, work: suspend () -> GitHubStatus) {
         busy = true
         scope.launch { try { hub.status = work(); said = done } catch (e: CancellationException) { throw e } catch (e: Exception) { said = Accounts.message(e, "load") } finally { busy = false } }
@@ -274,11 +294,12 @@ internal fun GitHubRow(row: @Composable (status: String, action: @Composable () 
         if (status == null) (if (said == null) "…" else "Not reachable") else if (status.connected) "@${status.login}" else "Not connected",
         { if (status?.connected == true) TextBtn("Disconnect", { act("GitHub disconnected. What you saved there stays.") { GitHub.disconnect() } }, enabled = !busy) },
         {
+            if (status?.connected == false) ConnectGitHub()
             if (status?.connected == true) ChooseRepositories(status.choose)
             status?.repos?.forEach { r ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(r, Modifier.weight(1f), style = Type.code, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextBtn("Stop saving here", { act("Pervestiga can’t save to $r any more.") { GitHub.disallow(r) } }, enabled = !busy)
+                    TextBtn("Stop saving here", { act("The Assistant can’t save to $r any more.") { GitHub.disallow(r) } }, enabled = !busy)
                 }
             }
         },
