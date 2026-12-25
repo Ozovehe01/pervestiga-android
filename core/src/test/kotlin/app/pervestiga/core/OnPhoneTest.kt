@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Notes made without an account: the phone's own. Nothing about them is sent, and signing in or out never takes them. */
+/** Notes that aren't synced: the phone's own, with an account or without. Nothing about them is sent, and signing in or out never takes them. */
 class OnPhoneTest {
     private val t0 = "2026-12-24T10:00:00Z"
     private val t1 = "2026-12-24T11:00:00Z"
@@ -115,6 +115,84 @@ class OnPhoneTest {
         // The one under it says nothing of a parent it doesn't have there until that one joins.
         assertNull((account.withPhone(alone).toAccount("sub").outbox.single() as Op.CreateNote).note.parentId)
         assertEquals("n", account.withPhone(alone).toAccount("sub").notes["sub"]!!.parentId)
+    }
+
+    @Test fun aNoteMadeWithAnAccountIsThePhonesUnlessAllSync() {
+        assertTrue(account.apply(Op.CreateNote(note("x", owner = "u")), t1, here = !account.all).onPhone("x"))
+        val all = account.withPhone(alone).allToAccount()
+        assertEquals(emptySet<String>(), all.phone)
+        assertEquals(setOf("n", "sub"), all.outbox.mapNotNull { (it as? Op.CreateNote)?.note?.id }.toSet())
+        assertEquals(1, all.outbox.count { it is Op.CreateProject })
+        // Whichever went first, the one under the other is under it in the account too.
+        val under = all.outbox.any { it is Op.CreateNote && it.note.id == "sub" && it.note.parentId == "n" } || all.outbox.any { it == Op.PatchNote("sub", fields("parent_id" to "n")) }
+        assertTrue(under)
+        assertFalse(all.apply(Op.CreateNote(note("x", owner = "u")), t1, here = !all.all).onPhone("x"))
+    }
+
+    @Test fun theAssistantsMemoryIsWhereItsNoteIs() {
+        val made = account.withPhone(alone)
+            .apply(Op.CreateNote(note("ma", MEMORY_TITLE, parent = "a")), t1, here = true)
+            .apply(Op.CreateNote(note("mn", MEMORY_TITLE, parent = "n")), t1, here = true)
+        assertFalse(made.onPhone("ma"))
+        assertTrue(made.onPhone("mn"))
+        assertFalse(made.toAccount("n").onPhone("mn"))
+        assertTrue(made.toPhone("a", false, t1).onPhone("ma"))
+    }
+
+    @Test fun aNoteThatNoLongerSyncsStaysAndItsCopyIsLeftAlone() {
+        val d = account.withPhone(alone).apply(Op.PatchNote("a", fields("title" to "Unsent")), t1).toPhone("a", false, t1)
+        assertTrue(d.onPhone("a"))
+        assertEquals("Unsent", d.notes["a"]!!.title)
+        assertEquals(emptyList<Op>(), d.outbox) // from here on nothing of it goes
+        assertEquals(mapOf("a" to t0), d.apart)
+        // What happens to the copy is nothing to this phone.
+        val later = listOf(note("a", "Elsewhere", owner = "u", at = "2026-12-24T12:00:00Z"))
+        assertEquals("Unsent", d.withServerAccount(later, listOf(cell("other", "a")), emptyList(), t1).notes["a"]!!.title)
+        assertEquals(setOf("ac"), d.withServerChanges(Changes(t1, notes = later, cells = listOf(cell("other", "a")), deleted = listOf(Changes.Deleted("cell", "ac"))), emptyList()).cellsOf("a").map { it.id }.toSet())
+        assertEquals("Unsent", d.withServerChanges(Changes(t1, deleted = listOf(Changes.Deleted("note", "a"))), emptyList()).notes["a"]!!.title)
+        // Nor does it come back when the note is deleted here, or after signing out and in again.
+        val gone = d.apply(Op.DeleteNote("a"), t1)
+        assertEquals(emptyList<Op>(), gone.outbox)
+        assertFalse("a" in gone.withServerAccount(later, emptyList(), emptyList(), t1).notes)
+        val again = LocalData().withServerAccount(later, emptyList(), emptyList(), t1)
+        assertEquals("Unsent", again.withPhone(d.phoneOnly()).notes["a"]!!.title)
+        assertFalse("a" in again.withPhone(gone.phoneOnly()).notes)
+        // Until it is wanted here again.
+        assertEquals("Elsewhere", gone.wanted("a").withServerAccount(later, emptyList(), emptyList(), t1).notes["a"]!!.title)
+    }
+
+    @Test fun itsCopyIsDeletedOnlyWhenAsked() {
+        val d = account.toPhone("a", true, t1)
+        assertEquals(listOf(Op.PatchNote("a", fields("deleted_at" to t1))), d.outbox)
+        assertNull(d.notes["a"]!!.deletedAt)
+        // One the account never had leaves nothing there.
+        val new = account.apply(Op.CreateNote(note("x", owner = "u")), t1).apply(Op.CreateCells(listOf(cell("xc", "x"))), t1).toPhone("x", true, t1)
+        assertEquals(emptyList<Op>(), new.outbox)
+        assertEquals(emptyMap<String, String>(), new.apart)
+        assertEquals(1, new.toAccount("x").outbox.count { it is Op.CreateNote })
+    }
+
+    @Test fun aNoteThatComesBackIsComparedWithItsCopy() {
+        val d = account.toPhone("a", false, t1).apply(Op.PatchNote("a", fields("title" to "Here")), t1).toAccount("a")
+        assertEquals(listOf(Op.JoinNote("a", t0)), d.outbox)
+        assertFalse(d.onPhone("a"))
+        assertEquals("Here", d.withServerChanges(Changes(t1, notes = listOf(note("a", "There", owner = "u", at = t1))), emptyList()).notes["a"]!!.title)
+        val c = cell("ac", "a")
+        assertFalse(d.otherVersion("a", note("a", "Old", at = t0), listOf(c), t0)) // as it was left
+        assertTrue(d.otherVersion("a", note("a", "There", at = "2026-12-24T10:00:01+00:00"), listOf(c), t0))
+        assertTrue(d.otherVersion("a", note("a", at = t0), listOf(c.copy(content = "x", updatedAt = t1)), t0))
+        assertFalse(d.otherVersion("a", note("a", "Here", at = t1), listOf(c.copy(updatedAt = t1)), t0)) // sent before, and cut off
+        // Off again before it was sent: the time its copy was last known is still the first.
+        assertEquals(mapOf("a" to t0), d.copy(syncedAt = t1).toPhone("a", false, t1).apart)
+    }
+
+    @Test fun theAccountsPartIsWhatIsNotThePhones() {
+        val d = account.withPhone(alone).apply(Op.PatchNote("a", fields("title" to "Unsent")), t1)
+        val left = d.accountOnly()
+        assertEquals(setOf("a"), left.notes.keys)
+        assertEquals(setOf("ac"), left.cells.keys)
+        assertEquals(1, left.outbox.size)
+        assertEquals(d.notes, left.withPhone(d.phoneOnly()).notes)
     }
     private fun kind(op: Op) = Json.encodeToJsonElement(Op.serializer(), op).let { (it as JsonObject)["type"] as JsonPrimitive }.content
 
