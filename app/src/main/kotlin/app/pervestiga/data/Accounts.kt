@@ -77,25 +77,25 @@ object Accounts {
     suspend fun setUsername(name: String) = Backend.setUsername(name)
 
     /**
-     * Sends what was changed in the notes that sync, then signs out: those leave the phone. The notes on
-     * this phone alone stay as they are, with their folders and what they installed.
+     * Sends what was changed in the notes that sync, then signs out. Every note stays on this phone as it
+     * is, with its folder and what it installed.
      */
     suspend fun signOut() {
         app.pervestiga.ui.AgentSessions.forget()
-        runCatching { Offline.send() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-        leave()
+        val drawn = Backend.beforeSigningOut()
         GitHub.forget()
         // Without a connection the login ends here; the server's own copy of it runs out by itself.
         runCatching { client.auth.signOut() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         if (client.auth.currentSessionOrNull() != null) client.auth.clearSession()
-        Offline.signedOut()
+        Offline.signedOut(drawn = drawn)
+        drawn.keys.forEach { PendingOutputs.drop(it) }
     }
 
-    /** What runs in the notes that leave is stopped, and what isn't in their folders goes. */
-    private suspend fun leave(gone: Boolean = false) {
+    /** What runs in the account's notes is stopped, and their folders go. */
+    private suspend fun leave() {
         runCatching {
             val d = Offline.read()
-            app.pervestiga.run.PhoneMachines.forget(PhoneStore.context, stay = d.notes.keys.filterTo(HashSet()) { d.onPhone(it) }, everything = gone)
+            app.pervestiga.run.PhoneMachines.forget(PhoneStore.context, stay = d.notes.keys.filterTo(HashSet()) { d.onPhone(it) })
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
@@ -108,7 +108,7 @@ object Accounts {
         WebApi.deleteAccount(confirm)
         deletedNotice.value = true
         app.pervestiga.ui.AgentSessions.forget()
-        leave(gone = true)
+        leave()
         GitHub.forget()
         runCatching { client.auth.signOut() }
         if (client.auth.currentSessionOrNull() != null) runCatching { client.auth.clearSession() }

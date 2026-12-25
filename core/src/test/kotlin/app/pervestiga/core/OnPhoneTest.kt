@@ -61,7 +61,7 @@ class OnPhoneTest {
         assertEquals(d.cellsOf("n"), d.withServerCells("n", emptyList()).cellsOf("n"))
     }
 
-    @Test fun signingOutKeepsThemAndTakesTheAccounts() {
+    @Test fun withoutTheAccountsTheyAreWhole() {
         val back = account.withPhone(alone).phoneOnly()
         assertEquals(alone, back)
         // Filed in one of the account's projects, or under one of its notes: neither is there any more.
@@ -189,10 +189,35 @@ class OnPhoneTest {
     @Test fun theAccountsPartIsWhatIsNotThePhones() {
         val d = account.withPhone(alone).apply(Op.PatchNote("a", fields("title" to "Unsent")), t1)
         val left = d.accountOnly()
-        assertEquals(setOf("a"), left.notes.keys)
-        assertEquals(setOf("ac"), left.cells.keys)
-        assertEquals(1, left.outbox.size)
-        assertEquals(d.notes, left.withPhone(d.phoneOnly()).notes)
+        assertEquals(LocalData(outbox = d.outbox), left) // read as a whole the next time
+    }
+
+    @Test fun everythingStaysWhenItsOwnerSignsOut() {
+        val synced = account.withPhone(alone).apply(Op.PatchNote("a", fields("title" to "Unsent")), t1)
+            .apply(Op.CreateProject(Project("new", "New")), t1).apply(Op.CreateNote(note("x", project = "new", owner = "u")), t1)
+            .apply(Op.DeleteCell("ac"), t1)
+        val out = synced.staying(t1)
+        val here = out.phoneOnly()
+        assertEquals(synced.notes, here.notes)
+        assertEquals(synced.cells, here.cells)
+        assertEquals(synced.projects, here.projects)
+        assertEquals(here.notes.keys + here.projects.map { it.id }, here.phone)
+        assertEquals(emptyList<Op>(), here.outbox)
+        // Only what isn't about a note or project that is here still waits.
+        assertTrue(out.accountOnly().outbox.all { it is Op.DeleteCell })
+        // Written while signed out, and signed in again: each joins, the phone's own don't.
+        val wrote = here.apply(Op.PatchNote("a", fields("title" to "Later")), t1, here = true)
+        val back = out.accountOnly().withPhone(wrote).joinAgain(listOf("a", "ap", "x", "new", "gone"))
+        assertEquals(alone.phone, back.phone)
+        assertEquals(emptyMap<String, String>(), back.apart)
+        assertTrue(Op.JoinNote("a", t0) in back.outbox)
+        assertEquals(1, back.outbox.count { it is Op.CreateNote && it.note.id == "x" })
+        assertEquals(setOf("ap", "new"), back.outbox.filterIsInstance<Op.CreateProject>().map { it.project.id }.toSet())
+        // The account's older version doesn't write over it before it is sent.
+        val whole = back.withServerAccount(listOf(note("a", "Old", owner = "u"), note("b", owner = "u")), emptyList(), listOf(Project("ap", "Account")), t1)
+        assertEquals("Later", whole.notes["a"]!!.title)
+        assertEquals(setOf("a", "b", "x", "n", "sub"), whole.notes.keys)
+        assertEquals(setOf("p", "ap", "new"), whole.projects.map { it.id }.toSet())
     }
     private fun kind(op: Op) = Json.encodeToJsonElement(Op.serializer(), op).let { (it as JsonObject)["type"] as JsonPrimitive }.content
 

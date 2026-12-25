@@ -13,7 +13,7 @@ import app.pervestiga.core.Project
 import app.pervestiga.core.isMemoryNote
 import app.pervestiga.core.onPhone
 import app.pervestiga.core.safeName
-import app.pervestiga.core.toAccount
+import app.pervestiga.core.joinAgain
 import app.pervestiga.core.withKept
 import app.pervestiga.run.PhoneActions
 import kotlinx.coroutines.CancellationException
@@ -113,7 +113,7 @@ object NoteFolder {
             val note = Offline.read().notes[id] ?: continue
             // Its folder says what the note says, whether it was opened or not.
             if (note.deletedAt == null && !isMemoryNote(note.title, note.parentId)) NoteBooks.inStep(id, tell = false)
-            quietly { locked { val d = Offline.read(); if (id in d.notes && !keeper.keep(d, id, account())) _barred.value = true } }
+            quietly { locked { val d = Offline.read(); if (id in d.notes && !keeper.keep(d, id, if (d.onPhone(id)) joins(id) else account())) _barred.value = true } }
         }
         // Not over the projects of notes that are still to be found.
         locked { if (_waiting.value == 0) keeper.keepProjects(Offline.read(), account()); _left.value = keeper.left }
@@ -200,14 +200,27 @@ object NoteFolder {
     val later: Boolean get() = prefs.getBoolean(KEY_LATER, false)
     fun later() = prefs.edit().putBoolean(KEY_LATER, true).apply()
 
-    /** Signed in: the notes that were synced with this account sync with it again. */
+    /** Whose account a note of this phone's joins again once it is signed in to; null when none. */
+    private fun joins(id: String) = prefs.getStringSet(KEY_REJOIN, null).orEmpty().firstOrNull { it.startsWith("$id ") }?.substringAfter(' ')
+
+    /** Signing out of [account]: what synced with it does again when it is signed in to. */
+    fun remember(account: String, d: LocalData) {
+        val ids = (d.notes.keys + d.projects.map { it.id }).filterTo(HashSet()) { it !in d.phone }
+        prefs.edit().apply {
+            putStringSet(KEY_REJOIN, prefs.getStringSet(KEY_REJOIN, null).orEmpty().filterTo(HashSet()) { it.substringBefore(' ') !in ids } + ids.map { "$it $account" })
+            if (d.all) putString(KEY_ALL, account)
+        }.commit()
+    }
+
+    /** Signed in: the notes that were synced with this account sync with it again, and with "every note" on, those made since too. */
     suspend fun rejoin() {
         val all = prefs.getStringSet(KEY_REJOIN, null).orEmpty()
         val me = Backend.owner()
         val mine = all.filter { it.endsWith(" $me") }
         val every = prefs.getString(KEY_ALL, null) == me
         if (mine.isEmpty() && !every) return
-        Offline.update { d -> mine.map { it.substringBefore(' ') }.filter { it in d.notes && d.onPhone(it) }.fold(d) { a, id -> a.toAccount(id) }.let { if (every) it.copy(all = true) else it } }
+        val others = (all - mine.toSet()).mapTo(HashSet()) { it.substringBefore(' ') }
+        Offline.update { d -> d.joinAgain(if (every) d.phone.filter { it !in others } else mine.map { it.substringBefore(' ') }).let { if (every) it.copy(all = true) else it } }
         prefs.edit().putStringSet(KEY_REJOIN, all - mine.toSet()).apply { if (every) remove(KEY_ALL) }.apply()
         Backend.changed()
     }

@@ -243,6 +243,17 @@ private fun LocalData.leave(id: String, delete: Boolean, now: String): LocalData
     return if (delete && !never) d.queue(Op.PatchNote(id, JsonObject(mapOf("deleted_at" to JsonPrimitive(now))))) else d
 }
 
+/**
+ * Signing out: every note and project stays, this phone's own from now on. What is left to send is only
+ * what isn't about one of them (a note deleted here); the notes themselves join again ([joinAgain]).
+ */
+fun LocalData.staying(now: String): LocalData = notes.keys.filter { it !in phone }.fold(this) { d, id -> d.leave(id, false, now) }.let { d ->
+    d.copy(phone = d.phone + d.projects.map { it.id }, outbox = d.outbox.filterNot { it is Op.CreateProject })
+}
+
+/** Signed in to their account again: these notes and projects sync with it as before. */
+fun LocalData.joinAgain(ids: Collection<String>): LocalData = ids.fold(this) { d, id -> if (id in d.notes) d.toAccount(id) else d.projectToAccount(id) }
+
 /** The account's copy of a note that isn't on this phone is wanted here again. */
 fun LocalData.wanted(noteId: String): LocalData = if (noteId in notes) this else copy(apart = apart - noteId)
 
@@ -255,7 +266,7 @@ fun LocalData.withPhone(p: LocalData): LocalData = if (p.notes.isEmpty() && p.pr
     apart = apart + p.apart,
 )
 
-/** Signing out: what is on this phone alone, without the account's. */
+/** What is on this phone alone, without the account's. */
 fun LocalData.phoneOnly(): LocalData = LocalData(
     notes = notes.filterKeys { it in phone },
     cells = cells.filterValues { it.noteId in phone },
@@ -264,13 +275,8 @@ fun LocalData.phoneOnly(): LocalData = LocalData(
     apart = apart,
 ).settled()
 
-/** What is left of an account's copy when the phone's own notes went elsewhere: the account's notes, and what still waits to be sent. */
-fun LocalData.accountOnly(): LocalData = if (phone.isEmpty()) this else copy(
-    notes = notes.filterKeys { it !in phone },
-    cells = cells.filterValues { it.noteId !in phone },
-    projects = projects.filter { it.id !in phone },
-    phone = emptySet(),
-)
+/** What is left of an account's copy when its notes [stay] elsewhere: what still waits to be sent. The account is read as a whole the next time. */
+fun LocalData.accountOnly(): LocalData = LocalData(username = username, outbox = outbox)
 
 /** The phone's own notes never point at a note or project that is gone from the copy: they would be in no list. */
 internal fun LocalData.settled(): LocalData {

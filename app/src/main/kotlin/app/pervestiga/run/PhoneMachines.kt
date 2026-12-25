@@ -18,15 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Deletes what is in [dir] but [stays] (and the folders they are in). */
-internal fun keepOnly(dir: File, stays: List<File>) {
-    for (f in dir.listFiles().orEmpty()) when {
-        f in stays -> {}
-        stays.any { it.startsWith(f) } -> keepOnly(f, stays)
-        else -> runCatching { f.deleteRecursivelyNoFollow() }
-    }
-}
-
 /**
  * This phone's own machine (engine PhoneMachine.kt), one for each note, kept by the app rather than by a
  * screen: a command goes on with its note closed, and the note finds it again. They share one Linux.
@@ -98,20 +89,16 @@ object PhoneMachines {
     }
 
     /**
-     * Signing out: what runs in the account's notes is stopped, and the sign-ins made in their terminals and the
-     * commands' history go. Their own folders stay, for when the same person signs in again: what cells and commands
-     * wrote there is nowhere else. [everything]: the account is deleted, and they go too. The notes that [stay] are
-     * this phone's own and nothing of theirs changes; what is installed goes when there are none.
+     * The account is deleted: what runs in its notes is stopped, and their folders and the sign-ins made in their
+     * terminals go. The notes that [stay] are this phone's own and nothing of theirs changes; what is installed goes
+     * when there are none.
      */
-    suspend fun forget(context: Context, stay: Set<String>, everything: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun forget(context: Context, stay: Set<String>) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val all = synchronized(this@PhoneMachines) { machines.keys.filter { it !in stay }.mapNotNull { machines.remove(it) } }
         all.forEach { it.stopAll() }
         repeat(60) { if (all.any { it.busy }) delay(100) }
-        for (note in notes(app).listFiles().orEmpty()) if (note.name !in stay) {
-            if (everything) runCatching { note.deleteRecursivelyNoFollow() }
-            else keepOnly(note, listOf(NoteBooks.folder(app, note.name), File(note, NoteBooks.RECORD)))
-        }
+        for (note in notes(app).listFiles().orEmpty()) if (note.name !in stay) runCatching { note.deleteRecursivelyNoFollow() }
         if (stay.isEmpty()) runCatching { box(app).reset() }
     }
 

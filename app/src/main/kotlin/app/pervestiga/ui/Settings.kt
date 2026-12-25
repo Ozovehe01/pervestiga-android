@@ -108,7 +108,7 @@ fun SettingsScreen(onHome: () -> Unit) {
             ) { Text("Sign out", style = Type.sm, color = t.fail) }
         }
     }
-    if (leaving) ConfirmDialog("Notes in the cloud leave this phone until you sign in again. The others stay.", "Sign out?", "Sign out") { ok ->
+    if (leaving) ConfirmDialog("Your notes stay on this phone.", "Sign out?", "Sign out") { ok ->
         leaving = false
         if (ok) Backend.scope.launch { runCatching { Accounts.signOut() } }
     }

@@ -70,7 +70,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -289,12 +293,19 @@ object Backend {
      * another way: that version is kept beside it as a note of its own. Every step can be made again.
      */
     private suspend fun join(op: Op.JoinNote) {
-        val d = Offline.read()
-        val note = d.notes[op.id] ?: return
-        // What a run here drew follows by itself (OutputStore.uploadMade).
-        val cells = d.cellsOf(op.id).map { c -> if (c.lastRun?.madeHere() == true) c.copy(lastRun = c.lastRun?.copy(outputs = null)) else c }
         val there = client.from("notes").select { filter { eq("id", op.id) } }.decodeSingleOrNull<Note>()
         val was = client.from("cells").select { filter { eq("note_id", op.id) } }.decodeList<Cell>()
+        val before = was.associateBy { it.id }
+        // A run the account has still, with what it drew: that is it, and what was kept of it here goes.
+        val own = Offline.read().cellsOf(op.id).mapNotNull { c -> before[c.id]?.lastRun?.takeIf { it.outputs != null && c.lastRun?.madeHere() == true && it.ranAt == c.lastRun?.ranAt }?.let { c to it } }
+        if (own.isNotEmpty()) {
+            Offline.update { now -> with(Offline) { now.withRuns(own.associate { (c, run) -> c.id to run }) } }
+            own.forEach { (c, _) -> c.lastRun?.outputs?.let { OutputStore.delete(it) } }
+        }
+        val d = Offline.read()
+        val note = d.notes[op.id] ?: return
+        // What another run here drew follows by itself (OutputStore.uploadMade).
+        val cells = d.cellsOf(op.id).map { c -> if (c.lastRun?.madeHere() == true) c.copy(lastRun = c.lastRun?.copy(outputs = null)) else c }
         if (there != null && d.otherVersion(op.id, there, was, op.since)) {
             val at = now()
             val copy = there.copy(id = newId(), title = Limits.title(displayTitle(there.title).take(200 - CONFLICTED.length) + CONFLICTED), createdAt = at, updatedAt = at, pinnedAt = null, deletedAt = null, parentId = there.parentId?.takeIf { it in d.notes && it !in d.phone })
@@ -320,10 +331,11 @@ object Backend {
         } catch (e: Exception) {
             if (app.pervestiga.core.errorKind(Accounts.facts(e)) != app.pervestiga.core.ErrorKind.Conflict) throw e
             throw FriendlyException("This note is in another Pervestiga account, so it stays on this phone.")
-        } else requireRows(client.from("notes").update(fields) { select(Columns.list("id")); filter { eq("id", op.id) } }.decodeList<IdRow>())
+        } else if (listOf(there.title, there.notes, there.projectId, there.parentId, there.outcome, there.pinnedAt, there.deletedAt) != listOf(note.title, note.notes, note.projectId, note.parentId?.takeIf { it !in d.phone }, note.outcome, note.pinnedAt, note.deletedAt))
+            requireRows(client.from("notes").update(fields) { select(Columns.list("id")); filter { eq("id", op.id) } }.decodeList<IdRow>())
         val known = was.mapTo(HashSet()) { it.id }
         cells.filter { it.id !in known }.let { new -> if (new.isNotEmpty()) client.from("cells").insert(new.map(::row)) }
-        for (c in cells) if (c.id in known) client.from("cells").update(JsonObject(row(c) - "id" - "note_id")) { filter { eq("id", c.id) } }
+        for (c in cells) if (c.id in known && row(c) != before[c.id]?.let(::row)) client.from("cells").update(JsonObject(row(c) - "id" - "note_id")) { filter { eq("id", c.id) } }
         val mine = cells.mapTo(HashSet()) { it.id }
         was.map { it.id }.filter { it !in mine }.let { gone -> if (gone.isNotEmpty()) client.from("cells").delete { filter { isIn("id", gone) } } }
     }
@@ -353,17 +365,9 @@ object Backend {
         val reached = Offline.online && signedIn() && runCatching { Offline.send() }.getOrDefault(false)
         if (delete && !reached) needsConnection("Deleting it from the cloud")
         val d = Offline.read()
-        val brought = HashMap<String, LastRun>()
-        for (note in listOf(id) + d.notes.values.filter { it.parentId == id && isMemoryNote(it.title, it.parentId) }.map { it.id }) {
-            for (c in d.cellsOf(note)) {
-                val run = c.lastRun ?: continue
-                val kept = PendingOutputs.of(c.id, run.ranAt)
-                val here = try {
-                    if (kept != null) OutputStore.keepHere(c.id, kept) else run.outputs?.takeIf { !run.madeHere() }?.let { OutputStore.bringHere(c.id, it) }
-                } catch (e: CancellationException) { throw e } catch (e: Exception) { if (delete) throw e else null }
-                if (here != null) brought[c.id] = run.copy(outputs = here)
-            }
-        }
+        val brought = java.util.concurrent.ConcurrentHashMap<String, LastRun>()
+        val memory = d.notes.values.filter { it.parentId == id && isMemoryNote(it.title, it.parentId) }.map { it.id }
+        drawnHere((memory + id).flatMap { d.cellsOf(it) }, brought, all = delete)
         if (reached) {
             val history = runCatching { assistantHistory(id) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (history != null) AssistantCache.keepHere(id, history)
@@ -371,12 +375,42 @@ object Backend {
         }
         val at = now()
         Offline.update { now ->
-            val off = now.toPhone(id, delete, at)
-            off.copy(cells = off.cells + brought.mapNotNull { (cell, run) -> off.cells[cell]?.takeIf { it.lastRun?.ranAt == run.ranAt }?.let { cell to it.copy(lastRun = run) } })
+            with(Offline) { now.toPhone(id, delete, at).withRuns(brought) }
         }
         brought.keys.forEach { PendingOutputs.drop(it) }
         changed()
         Offline.kick()
+    }
+
+    /** Puts what the cells' runs drew in files of this phone's own, a few at a time, each into [to] once it is here. [all]: one that can't come is an error. */
+    private suspend fun drawnHere(cells: List<Cell>, to: MutableMap<String, LastRun>, all: Boolean) = coroutineScope {
+        val few = Semaphore(6)
+        for (c in cells) launch {
+            few.withPermit {
+                val run = c.lastRun ?: return@withPermit
+                val kept = PendingOutputs.of(c.id, run.ranAt)
+                val here = try {
+                    if (kept != null) OutputStore.keepHere(c.id, kept) else run.outputs?.takeIf { !run.madeHere() }?.let { OutputStore.bringHere(c.id, it) }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { if (all) throw e else null }
+                if (here != null) to[c.id] = run.copy(outputs = here)
+            }
+        }
+    }
+
+    /**
+     * Before signing out: the notes stay on this phone, so what other devices wrote and what their runs
+     * drew comes here first. What can't come within a minute is still in the account, for the next time.
+     */
+    suspend fun beforeSigningOut(): Map<String, LastRun> {
+        val brought = java.util.concurrent.ConcurrentHashMap<String, LastRun>()
+        withTimeoutOrNull(60_000) {
+            runCatching { Offline.syncAccount() }.onFailure { if (it is CancellationException) throw it }
+            val d = Offline.read()
+            drawnHere(d.cells.values.filter { !d.onPhone(it.noteId) }, brought, all = false)
+            if (Offline.online && signedIn()) for (n in d.notes.values) if (!d.onPhone(n.id) && d.cellsOf(n.id).any { it.lastRun?.logged != null })
+                runCatching { Experiments.bringHere(n.id) }.onFailure { if (it is CancellationException) throw it }
+        }
+        return brought
     }
 
     /** A note of the account that isn't on this phone. */

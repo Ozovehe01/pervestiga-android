@@ -98,7 +98,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val look = if (work.isDirectory) look(work) else Look(had.files.keys.associateWith { File(work, it) })
         val names = named(look.files.keys)
         val kept = KeptNote(note, d.cellsOf(id), note.projectId?.let { p -> d.projects.firstOrNull { it.id == p } }, note.projectId == null || note.projectId in d.phone, folder,
-            account.takeIf { !d.onPhone(id) }, d.syncedAt.takeIf { !d.onPhone(id) }, look.programs, look.links, names.entries.filter { it.key != it.value }.associate { it.value to it.key })
+            account.takeIf { !d.onPhone(id) || id in d.apart }, if (d.onPhone(id)) d.apart[id] else d.syncedAt, look.programs, look.links, names.entries.filter { it.key != it.value }.associate { it.value to it.key })
         // When the account was last read changes by the minute, and is no reason to write.
         val hash = keptJson.encodeToString(KeptNote.serializer(), kept.copy(since = null)).hashCode()
         var now = had

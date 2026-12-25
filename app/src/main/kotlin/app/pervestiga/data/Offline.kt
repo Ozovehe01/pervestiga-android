@@ -14,6 +14,7 @@ import app.pervestiga.core.apply
 import app.pervestiga.core.isTransient
 import app.pervestiga.core.phoneOnly
 import app.pervestiga.core.sent
+import app.pervestiga.core.staying
 import app.pervestiga.core.toPhone
 import app.pervestiga.core.withPhone
 import kotlinx.coroutines.CancellationException
@@ -102,11 +103,12 @@ object Offline {
             for (was in listOfNotNull(owner, remembered, PHONE_OWNER).distinct()) {
                 if (was == uid) continue
                 val there = load(was) ?: continue
-                val with = next.withPhone(there.phoneOnly())
+                val stays = if (was == PHONE_OWNER) there else there.staying(now()).also { NoteFolder.remember(was, there) }
+                val with = next.withPhone(stays.phoneOnly())
                 // Here first, then gone there: stopped half-way, the notes are in both and come along again.
                 store?.save(uid, next, with)
                 next = with
-                leaveBehind(was, there)
+                leaveBehind(was, there, stays)
             }
             next
         }
@@ -116,9 +118,9 @@ object Offline {
         owner = uid
     }
 
-    /** An account's copy without the phone's own notes: kept only while something in it still waits to be sent. */
-    private fun leaveBehind(uid: String, there: LocalData) {
-        if (uid == PHONE_OWNER || there.outbox.isEmpty()) store?.drop(uid) else store?.save(uid, there, there.accountOnly())
+    /** An account's copy when its notes are the phone's own now ([stays]): kept only while something in it still waits to be sent. */
+    private fun leaveBehind(uid: String, there: LocalData, stays: LocalData) {
+        if (uid == PHONE_OWNER || stays.outbox.isEmpty()) store?.drop(uid) else store?.save(uid, there, stays.accountOnly())
     }
 
     /** Keeps what changed between two versions of the copy (one transaction: all of it or none). */
@@ -128,18 +130,19 @@ object Offline {
     }
 
     /**
-     * Signed out: the account's notes leave this phone (they are in the account; what couldn't be sent yet
-     * is kept for the next time), and the notes on this phone alone stay. [gone]: the account is no more.
+     * Signed out: every note stays on this phone, and joins the account again when it is signed in to.
+     * [drawn]: what their runs made, in files of this phone's own. [gone]: the account is no more, and its notes with it.
      */
-    suspend fun signedOut(gone: Boolean = false) {
+    suspend fun signedOut(gone: Boolean = false, drawn: Map<String, app.pervestiga.core.LastRun> = emptyMap()) {
         lock.withLock {
             val uid = owner ?: remembered ?: return
             if (uid == PHONE_OWNER) return
             val next = withContext(Dispatchers.IO) {
                 val there = if (owner == uid) _data.value else load(uid) ?: LocalData()
-                val mine = there.phoneOnly().let { if (gone) it.copy(apart = emptyMap()) else it }
+                val stays = if (gone) LocalData() else there.staying(now()).withRuns(drawn).also { NoteFolder.remember(uid, there) }
+                val mine = (if (gone) there else stays).phoneOnly().let { if (gone) it.copy(apart = emptyMap()) else it }
                 store?.save(PHONE_OWNER, LocalData(), mine)
-                leaveBehind(uid, if (gone) LocalData() else there)
+                leaveBehind(uid, there, stays)
                 mine
             }
             prefs?.edit()?.remove(OWNER)?.commit()
@@ -149,6 +152,10 @@ object Offline {
         }
         Backend.changed()
     }
+
+    /** The cells with these runs, those that haven't run again since. */
+    fun LocalData.withRuns(runs: Map<String, app.pervestiga.core.LastRun>) =
+        copy(cells = cells + runs.mapNotNull { (cell, run) -> cells[cell]?.takeIf { it.lastRun?.ranAt == run.ranAt }?.let { cell to it.copy(lastRun = run) } })
 
     /** The phone's copy as it is now. */
     suspend fun read(): LocalData { ensure(); return _data.value }
