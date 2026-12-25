@@ -1,0 +1,18 @@
+name: Engine trial
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/trial.yml", "scripts/trial/**"]
+permissions: { contents: read }
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix: { engine: [proot, fastroot], round: [1, 2] }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gawk libtalloc-dev
+          bash scripts/trial/run.sh ${{ matrix.engine }}

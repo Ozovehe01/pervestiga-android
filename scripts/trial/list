@@ -1,0 +1,31 @@
+claude-npm|npm install -g @anthropic-ai/claude-code && claude --version
+claude-sh|curl -fsSL https://claude.ai/install.sh | bash && claude --version
+codex|npm install -g @openai/codex && codex --version
+gemini|npm install -g @google/gemini-cli && gemini --version
+opencode|npm install -g opencode-ai && opencode --version
+git|git clone -q --depth 1 https://github.com/spizganed/fastroot g && cd g && git status --short | wc -l && git log --oneline | wc -l && echo a > n && git add n && git -c user.name=a -c user.email=a@b commit -qm x && git log --oneline | head -1
+gh|gh --version
+pip|pip install -q numpy pandas matplotlib && python -c "import numpy,pandas,matplotlib; print(numpy.__version__)"
+torch|pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -c "import torch; print(torch.ones(2)+1)"
+venv|python -m venv e && . e/bin/activate && pip install -q requests && python -c "import requests; print(requests.__version__)"
+uv|curl -LsSf https://astral.sh/uv/install.sh | sh && uv venv v && uv pip install --python v/bin/python requests && v/bin/python -c "import requests; print(1)"
+aider|pip install -q aider-chat && aider --version
+rust|curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal && . ~/.cargo/env && cargo new -q r && cd r && cargo run -q
+cargo|cargo --version
+go|printf 'package main\nimport "fmt"\nfunc main(){c:=make(chan int);for i:=0;i<50;i++{go func(){c<-1}()};s:=0;for i:=0;i<50;i++{s+=<-c};fmt.Println("go",s)}\n' > a.go && go run a.go
+gcc|printf 'int puts(const char*);int main(){puts("c ok");}' > a.c && gcc a.c -o a && ./a
+java|printf 'class A{public static void main(String[] a){System.out.println("java ok");}}' > A.java && java A.java
+nvm|curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash && . ~/.nvm/nvm.sh && nvm install 22 && node -v
+bun|curl -fsSL https://bun.sh/install | bash && ~/.bun/bin/bun --version
+deno|curl -fsSL https://deno.land/install.sh | sh -s -- -y && ~/.deno/bin/deno --version
+vite|npm create -y vite@latest app -- --template vanilla && cd app && npm install && npx vite build
+ruby|gem install -N rainbow && ruby -e "require 'rainbow'; puts 1"
+r|Rscript -e 'cat(1+1)'
+tools1|for c in wget jq tree zip unzip nano vim rg fd bat tmux htop file less ps; do hash -r; timeout 200 $c --version </dev/null >/tmp/o 2>&1; e=$?; [ $e -lt 126 ] || { echo "BROKEN $c $e: $(tail -2 /tmp/o)"; bad=1; }; done; [ -z "${bad:-}" ] && echo all there
+tools2|for c in sqlite3 make cmake rsync ping dig nc bc xz 7z ffmpeg convert pandoc php lua redis-cli psql gpg patch; do hash -r; timeout 200 $c --version </dev/null >/tmp/o 2>&1; e=$?; [ $e -lt 126 ] || { echo "BROKEN $c $e: $(tail -2 /tmp/o)"; bad=1; }; done; [ -z "${bad:-}" ] && echo all there
+jupyter|pip install -q jupyterlab && jupyter lab --version
+apt|sudo apt update && sudo apt install cowsay && cowsay hi
+server|python -m http.server 8123 >/dev/null 2>&1 & sleep 3; curl --noproxy '*' -s localhost:8123 | grep -c Directory; r=$?; kill %1; exit $r
+threads|python -c "import multiprocessing as m; print(sum(m.Pool(4).map(abs, range(100))))" && python -c "import subprocess; [subprocess.run(['true']) for _ in range(300)]; print('ok')"
+stopped|bash /tmp/get.sh /tmp/get | tee o; tail -1 o | grep -qx "ALL GOOD"
+links|bash /tmp/links.sh /tmp /root
