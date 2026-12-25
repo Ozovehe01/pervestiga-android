@@ -58,8 +58,10 @@ fun ModelsScreen(onHome: () -> Unit, onSettings: () -> Unit) {
     var entries by remember { mutableStateOf<List<LabEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) {
+    val signedIn = LocalSignedIn.current
+    LaunchedEffect(reload, signedIn) {
         entries = null; error = null
+        if (!signedIn) return@LaunchedEffect
         runCatching { WebApi.labList() }.onSuccess { entries = it }.onFailure { error = Accounts.message(it, "load") }
     }
     val models = entries.orEmpty().filter { it.kind != "folder" }
@@ -74,6 +76,10 @@ fun ModelsScreen(onHome: () -> Unit, onSettings: () -> Unit) {
                 }
                 Text("Models", Modifier.padding(top = 8.dp), style = Type.h1, color = t.fg)
                 Muted("The models in your lab, and every public one on Hugging Face.", Modifier.padding(top = 8.dp))
+                if (!signedIn) {
+                    NeedsAccount(app.pervestiga.data.SignIn.MODELS, "The lab is in the cloud, where models are trained, kept and tried.", Modifier.padding(top = 28.dp))
+                    return@Column
+                }
                 FindModels(onGot = { reload++ })
                 error?.let { Notice(it, Modifier.padding(top = 16.dp), actions = listOf(NoticeAction("Try again") { reload++ })) }
                 if (entries == null && error == null) Working("Loading…", Modifier.padding(top = 20.dp))

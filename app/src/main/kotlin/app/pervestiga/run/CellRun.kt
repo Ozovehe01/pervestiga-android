@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.pervestiga.data.Offline
+import app.pervestiga.core.cellOnPhone
 import app.pervestiga.core.BackgroundRun
 import app.pervestiga.core.Cell
 import app.pervestiga.core.Chunk
@@ -110,7 +112,9 @@ class CellRun(private val context: Context, private val cellId: String, private 
             var keepHere = false
             if (local != null) {
                 try {
-                    uploaded = OutputStore.upload(cellId, local)
+                    if (Offline.read().cellOnPhone(cellId)) uploaded = OutputStore.keepHere(cellId, local)
+                    else if (!Backend.signedIn()) keepHere = true
+                    else uploaded = OutputStore.upload(cellId, local)
                 } catch (e: Exception) {
                     if (isTransient(Accounts.facts(e))) keepHere = true else saveError = Accounts.message(e, "save_figures")
                 }
@@ -206,6 +210,7 @@ class CellRun(private val context: Context, private val cellId: String, private 
         val where = whereFor(lang, src, asked)
         val onDevice = where == "browser" && runsOnDevice(lang)
         if (!onDevice && !(where == "server" && runsOnServer(lang))) return null
+        if (!onDevice && !app.pervestiga.data.SignIn.has(app.pervestiga.data.SignIn.CLOUD)) return null
         scope.launch { RunCode.keep(cellId, src) }
         val before = shown()
         output.clear(); hasOutput = true; ranHash = codeHash(src); result = null; running = true
@@ -243,6 +248,10 @@ class CellRun(private val context: Context, private val cellId: String, private 
             var lacking = lacking(r)?.takeIf { runsOnServer(lang) }
             if (lacking != null && LinuxRunner.usesOwn(context, noteId, src)) {
                 buffer.add(Stream.Stderr, "This cell uses the note’s own files, so it runs on the phone. Install $lacking in the Terminal to run it.\n")
+                lacking = null
+            }
+            if (lacking != null && !Backend.signedIn()) {
+                buffer.add(Stream.Stderr, "Install $lacking in the Terminal to run this cell on the phone, or sign in to run it in the cloud.\n")
                 lacking = null
             }
             if (lacking == null) return@launch finish(buffer, r, onDevice, src, outDir, serverOutputs).join()

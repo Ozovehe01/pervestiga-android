@@ -1,6 +1,9 @@
 package app.pervestiga.run
 
 import android.content.Context
+import app.pervestiga.data.Offline
+import app.pervestiga.core.onPhone
+import app.pervestiga.core.madeHere
 import app.pervestiga.core.AgentData
 import app.pervestiga.core.AgentModels
 import app.pervestiga.core.AgentNote
@@ -250,10 +253,19 @@ class LiveNote(private val context: Context, private val noteId: String) : Agent
         }
     }
 
+    // A note on this phone alone keeps its Assistant memory here, as a note under it like any other's.
+    private fun memoryIn(d: app.pervestiga.core.LocalData) = d.notes.values.filter { it.parentId == noteId && it.deletedAt == null && app.pervestiga.core.isMemoryNote(it.title, it.parentId) }.minByOrNull { it.createdAt }
+    override suspend fun keeps(): app.pervestiga.core.KeptMemory? = Offline.read().let { d -> if (d.onPhone(noteId)) app.pervestiga.core.KeptMemory(memoryIn(d)?.notes) else null }
+    override suspend fun keep(memory: String) {
+        val d = Offline.read()
+        val id = memoryIn(d)?.id ?: Backend.createNote(app.pervestiga.core.MEMORY_TITLE, d.notes[noteId]?.projectId, noteId).id
+        Backend.updateNote(id) { notes(memory) }
+    }
+
     override val sees = true
     override suspend fun see(id: String) {
         val cell = Backend.cells(noteId).firstOrNull { it.id == id } ?: return
-        val run = cell.lastRun ?: return
+        val run = cell.lastRun?.takeIf { !it.madeHere() } ?: return // the seer reads pictures in the account only
         val outputs = run.outputs ?: return
         val items = toSee(outputs)
         if (items.isEmpty()) return

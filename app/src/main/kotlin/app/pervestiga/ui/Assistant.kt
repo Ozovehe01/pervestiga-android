@@ -141,7 +141,7 @@ private class HistoryState(private val context: android.content.Context, private
         notice = null
         val row = turn.saved
         scope.launch {
-            runCatching { Backend.deleteAssistantTurn(row.id) }
+            runCatching { Backend.deleteAssistantTurn(noteId, row.id) }
                 .onSuccess { turns.removeAll { it.key == turn.key }; cache() }
                 .onFailure { notice = Accounts.message(it, "history_clear") }
         }
@@ -162,7 +162,7 @@ private class HistoryState(private val context: android.content.Context, private
         val hasSummary = summary.isNotEmpty()
         scope.launch {
             try {
-                for (t in rows) Backend.deleteAssistantTurn(t.saved.id)
+                for (t in rows) Backend.deleteAssistantTurn(noteId, t.saved.id)
                 if (hasSummary) Backend.deleteAssistantSummary(noteId)
                 turns.clear()
                 summary = ""
@@ -266,7 +266,8 @@ fun AssistantSheet(
                     }
                 }
             }
-            Ask(history, language, onInsertCode, agent, github) { github = false }
+            if (LocalSignedIn.current) Ask(history, language, onInsertCode, agent, github) { github = false }
+            else NeedsAccount(app.pervestiga.data.SignIn.ASSISTANT, "It works in this note. What it reads is sent to Pervestiga and to the AI provider that answers.", Modifier.weight(1f).padding(top = 28.dp))
             Gap(8.dp)
         }
     }

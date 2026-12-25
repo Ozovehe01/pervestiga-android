@@ -12,7 +12,11 @@ import app.pervestiga.core.pollDelay
 import app.pervestiga.core.runStatusText
 import app.pervestiga.core.runsInBackground
 import app.pervestiga.core.toRunResult
+import app.pervestiga.core.cellOnPhone
+import app.pervestiga.core.codeHash
 import app.pervestiga.data.Accounts
+import app.pervestiga.data.CloudRuns
+import app.pervestiga.data.Offline
 import app.pervestiga.data.WebApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -70,8 +74,10 @@ object ServerRunner {
     private suspend fun begin(language: String, code: String, cellId: String?, stopped: () -> Boolean): BackgroundRun? {
         while (true) {
             val yes = agreed[cellId.orEmpty()]
+            // The account's copy of the run belongs to a cell only when the cell is there too.
+            val there = cellId?.takeIf { !Offline.read().cellOnPhone(it) && Offline.send() }
             try {
-                return WebApi.startRun(language, code, cellId, AgentRuns.gpuOk(cellId), yes)
+                return WebApi.startRun(language, code, there, AgentRuns.gpuOk(cellId), yes).also { if (cellId != null && there == null) CloudRuns.keep(cellId, it.id, codeHash(code)) }
             } catch (e: app.pervestiga.data.OfferException) {
                 val amount = e.amount
                 if (e.offer != "spend" || amount == null || amount <= (yes ?: 0.0)) throw e

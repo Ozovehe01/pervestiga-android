@@ -32,26 +32,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pervestiga.core.Figure
-import app.pervestiga.core.LastRun
 import app.pervestiga.core.displayTitle
 import app.pervestiga.core.figuresOf
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.Backend
-import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.postgrest.query.Columns
-import io.github.jan.supabase.postgrest.query.Order
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 
 // Figures (the web's components/lab/figures.tsx): every visual from every experiment's latest runs in
 // one place, newest first. Filter by kind or by words (a title, a note, what the Assistant saw in it);
 // a tap opens the note at its cell.
 
-@Serializable
-private data class FigureCell(val id: String, @SerialName("note_id") val noteId: String, @SerialName("last_run") val lastRun: LastRun? = null)
-
-/** The most recent cells read for figures (the web's FIGURE_CELLS). */
-private const val FIGURE_CELLS = 300L
+/** The most recent cells looked in for figures. */
+private const val FIGURE_CELLS = 300
 private val KINDS = listOf(null to "All", "figure" to "Plots", "chart" to "Charts", "animation" to "Animations", "image" to "Images")
 
 @Composable
@@ -70,11 +61,9 @@ fun FiguresScreen(onHome: () -> Unit, onSettings: () -> Unit, onOpen: (noteId: S
             val projs = runCatching { Backend.projects() }.getOrDefault(emptyList()).associate { it.id to it.name }
             titles = index.associate { it.id to displayTitle(it.title) }
             projectOfNote = index.mapNotNull { n -> n.projectId?.let { projs[it] }?.let { n.id to it } }.toMap()
-            val rows = Backend.client.from("cells").select(Columns.list("id", "note_id", "last_run")) {
-                filter { filterNot("last_run", io.github.jan.supabase.postgrest.query.filter.FilterOperator.IS, null) }
-                order("updated_at", Order.DESCENDING)
-                limit(FIGURE_CELLS)
-            }.decodeList<FigureCell>()
+            val copy = app.pervestiga.data.Offline.read()
+            if (copy.syncedAt == null && Backend.signedIn()) app.pervestiga.data.Offline.syncAccount() // the account's notes aren't here yet
+            val rows = app.pervestiga.data.Offline.read().cells.values.filter { it.lastRun != null }.sortedByDescending { it.updatedAt }.take(FIGURE_CELLS)
             figures = figuresOf(rows.map { Triple(it.id, it.noteId, it.lastRun) }).filter { it.noteId in titles }
         }.onFailure { error = Accounts.message(it, "load_figures") }
     }

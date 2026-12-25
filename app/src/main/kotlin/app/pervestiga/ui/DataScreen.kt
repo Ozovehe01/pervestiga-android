@@ -101,7 +101,8 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
     var url by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<Dataset?>(null) }
-    LaunchedEffect(Unit) { runCatching { DataLibrary.refresh() }.onFailure { problem = Accounts.message(it, "load") } }
+    val signedIn = LocalSignedIn.current
+    LaunchedEffect(signedIn) { if (signedIn) runCatching { DataLibrary.refresh() }.onFailure { problem = Accounts.message(it, "load") } }
 
     fun act(label: String, work: suspend () -> Unit) {
         busy = label; problem = null
@@ -138,6 +139,13 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
         TopBar(onHome = onHome) { AccountButton(onSettings) }
         Text("Data", Modifier.padding(top = 8.dp), style = Type.h1, color = t.fg)
         Muted("Your datasets. Any cell opens one by its name.", Modifier.padding(top = 8.dp))
+
+        if (!signedIn) {
+            NeedsAccount(app.pervestiga.data.SignIn.DATA, "They are kept in your account, for cells here and in the cloud. A file in a note’s own data folder needs none.", Modifier.padding(top = 28.dp))
+            PhoneFolders()
+            Box(Modifier.height(64.dp))
+            return@PageColumn
+        }
 
         // Add
         Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -186,7 +194,8 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
         Box(Modifier.height(64.dp))
     }
 
-    if (shared.isNotEmpty()) {
+    if (shared.isNotEmpty() && !signedIn) LaunchedEffect(Unit) { app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.DATA) }
+    else if (shared.isNotEmpty()) {
         val n = shared.size
         ConfirmDialog("Any cell can open ${if (n == 1) "it" else "them"} by name, and so can the Assistant. A file of the same name is replaced.", title = if (n == 1) "Add the shared file to Data?" else "Add $n shared files to Data?", confirmLabel = "Add") { ok ->
             val uris = app.pervestiga.data.SharedIn.take()

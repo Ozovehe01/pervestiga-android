@@ -14,7 +14,7 @@ class PervestigaApp : Application() {
         if (isWorkerProcess(processName())) return
         ThemePref.load(this)
         app.pervestiga.ui.Letters.load(this)
-        app.pervestiga.data.OutputStore.init(cacheDir)
+        app.pervestiga.data.OutputStore.init(this)
         app.pervestiga.data.Offline.init(this)
         app.pervestiga.data.PendingOutputs.init(this)
         app.pervestiga.data.NoteFolder.init(this)

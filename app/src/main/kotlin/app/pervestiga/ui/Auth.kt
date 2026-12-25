@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,17 +51,17 @@ import app.pervestiga.core.normalizeUsername
 import app.pervestiga.data.Accounts
 import kotlinx.coroutines.launch
 
-// Signed-out screens, as the web's login/page.tsx and components/choose-username.tsx. Same words,
-// same order. The app opens straight on sign in; the web's marketing landing stays on the web.
+// Signing in, as the web's login/page.tsx and components/choose-username.tsx: same words, same order.
+// It opens over the app when something needs an account (data/SignIn.kt), and says what for.
 
 private const val UNCONFIRMED = "Confirm your email first. Open the link we sent you."
 private const val WRONG = "Wrong email, username or password."
 
 @Composable
-fun LoginScreen(startInSignUp: Boolean) {
+fun LoginScreen(why: String, onClose: () -> Unit) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var signin by rememberSaveable { mutableStateOf(!startInSignUp) }
+    var signin by rememberSaveable { mutableStateOf(true) }
     var identifier by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -135,13 +134,13 @@ fun LoginScreen(startInSignUp: Boolean) {
         val right = (wide + minOf(wide, 440f)) / 2 - 20
         Metal((right - radius).dp, (52 + radius).dp, radius.dp, Modifier.fillMaxWidth().height((64 + 2 * radius).dp).offset { IntOffset(0, -scroll.value) }, motionAllowed())
         PageColumn(Modifier.fillMaxHeight().verticalScroll(scroll).padding(bottom = 24.dp), maxWidth = 440.dp) {
-            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) { Logo() }
-            Gap((room + 32).dp)
-            Text(if (signin) "Sign in" else "Create account", Modifier.padding(bottom = 24.dp), style = Type.h1.copy(fontSize = minOf(38f, wide * 0.095f).sp), color = t.fg)
-            val deleted by Accounts.deletedNotice.collectAsState()
-            if (deleted) {
-                Notice("Your account and everything in it were deleted.", Modifier.padding(bottom = 16.dp), onDismiss = { Accounts.clearDeletedNotice() }, error = false)
+            Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Logo() }
+                TextBtn("Not now", onClose)
             }
+            Gap((room + 32).dp)
+            Text(if (signin) "Sign in" else "Create account", Modifier.padding(bottom = 8.dp), style = Type.h1.copy(fontSize = minOf(38f, wide * 0.095f).sp), color = t.fg)
+            Muted(why, Modifier.padding(bottom = 24.dp))
             GoogleButton(enabled = !loading, onError = { error = it })
             Text("or", Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), style = Type.xs.copy(textAlign = TextAlign.Center), color = t.faint)
             if (!signin) UnderlineField(username, { username = it }, "Username", keyboard = noCaps)
@@ -162,7 +161,7 @@ fun LoginScreen(startInSignUp: Boolean) {
                 { signin = !signin; error = null }, Modifier.fillMaxWidth().padding(top = 4.dp), center = true,
             )
             if (signin && canResend) TextBtn("Resend confirmation email", ::resend, Modifier.fillMaxWidth(), enabled = !loading, center = true)
-            if (!signin) Text("Free, with no card. Your notes stay on this phone, with a private copy in your account.", Modifier.fillMaxWidth().padding(top = 8.dp), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
+            if (!signin) Text("Free, with no card. Your notes stay on this phone. Only the ones you sync are in your account too.", Modifier.fillMaxWidth().padding(top = 8.dp), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
             Row(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
                 TextBtn("Privacy", { uri.openUri(BuildConfig.WEB_URL + "/privacy") }, style = Type.xs)
                 TextBtn("Terms", { uri.openUri(BuildConfig.WEB_URL + "/terms") }, style = Type.xs)

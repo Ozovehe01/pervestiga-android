@@ -41,6 +41,19 @@ import io.github.jan.supabase.serializer.KotlinXSerializer
 import io.github.jan.supabase.storage.Storage
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.LocalData
+import app.pervestiga.core.PHONE_OWNER
+import app.pervestiga.core.allToAccount
+import app.pervestiga.core.apply
+import app.pervestiga.core.attempt
+import app.pervestiga.core.cellOnPhone
+import app.pervestiga.core.displayTitle
+import app.pervestiga.core.isMemoryNote
+import app.pervestiga.core.madeHere
+import app.pervestiga.core.onPhone
+import app.pervestiga.core.otherVersion
+import app.pervestiga.core.toAccount
+import app.pervestiga.core.toPhone
+import app.pervestiga.core.wanted
 import app.pervestiga.core.Op
 import app.pervestiga.core.cellsOf
 import app.pervestiga.core.index
@@ -57,6 +70,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -71,10 +85,10 @@ import kotlinx.serialization.json.add
 // Every write validates its input first (core Limits, the web's zod contracts).
 // Owner-only RLS on the server does the rest.
 //
-// Offline first (Offline.kt): notes, code cells and projects are read from the server when there is
-// a connection and nothing is waiting to be sent (and kept on the phone as they come), and from the
-// phone's copy otherwise. Every change to them is made on the phone first and queued; sendOp sends
-// one queued change. Ids are made here, so a note made offline is the same note on the server.
+// The notes are on this phone (Offline.kt), with an account or without. The ones that sync are read
+// from the server when there is a connection and nothing is waiting to be sent (and kept here as they
+// come), and from the phone's copy otherwise. Every change is made on the phone first; one to a note
+// that syncs is queued, and sendOp sends it. Ids are made here, so a note is the same one everywhere.
 
 /** A failed call; status/code/retryAfter feed the shared error table (Accounts.message), never shown raw. */
 class DataError(message: String, override val status: Int? = null, override val code: String? = null, override val retryAfter: Double? = null) : Exception(message), app.pervestiga.core.StatusFailure
@@ -104,6 +118,9 @@ private data class ServerRunRow(
 @Serializable
 private data class ServerRunMeta(val codeHash: String? = null)
 
+/** What an account's own version of a note is called when both are kept (as on the computer). */
+private const val CONFLICTED = " (Conflicted copy)"
+
 object Backend {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -125,6 +142,10 @@ object Backend {
     fun changed() { _version.value++ }
 
     fun userId(): String = client.auth.currentUserOrNull()?.id ?: throw DataError("Sign in first", status = 401)
+    /** Whose copy of the notes is open: the account signed in, or the one whose login ran out here, or this phone's own. */
+    fun owner(): String = client.auth.currentUserOrNull()?.id ?: Offline.remembered ?: PHONE_OWNER
+    /** Whether there is an account to ask (its login may be waiting for a connection). */
+    fun signedIn(): Boolean = client.auth.currentSessionOrNull() != null || renewing()
     fun email(): String = client.auth.currentUserOrNull()?.email.orEmpty()
     fun accessToken(): String? = client.auth.currentSessionOrNull()?.accessToken
 
@@ -154,7 +175,9 @@ object Backend {
      */
     private suspend fun <T> read(server: suspend () -> T, keep: (LocalData, T) -> LocalData = { d, _ -> d }, local: (LocalData) -> T): T {
         val copy = Offline.read()
-        if (copy.syncedAt != null) {
+        if (!signedIn()) return local(copy)
+        // The phone's own notes are nowhere else, so a list that isn't complete yet is the phone's, too.
+        if (copy.syncedAt != null || copy.phone.isNotEmpty()) {
             val r = local(copy)
             if (r != null || !Offline.online) { Offline.syncSoon(60_000); return r }
         }
@@ -169,7 +192,7 @@ object Backend {
     }
 
     /** Said when something only the server can do is asked for offline. */
-    private fun needsConnection(what: String): Nothing = throw FriendlyException("$what needs a connection. Your notes are saved on this phone and sync when you’re back online.")
+    internal fun needsConnection(what: String): Nothing = throw FriendlyException("$what needs a connection. Your notes are saved on this phone and sync when you’re back online.")
 
     private suspend fun allProjects() = client.from("projects").select(Columns.list("id", "name")) { order("name", Order.ASCENDING) }.decodeList<Project>()
 
@@ -218,6 +241,7 @@ object Backend {
     internal suspend fun sendOp(op: Op) {
         try {
             when (op) {
+                is Op.JoinNote -> join(op)
                 is Op.CreateNote -> client.from("notes").insert(buildJsonObject {
                     put("id", op.note.id)
                     put("title", op.note.title)
@@ -234,19 +258,7 @@ object Backend {
                     client.from("notes").delete { filter { eq("id", op.id) } }
                     if (cellIds.isNotEmpty()) runCatching { OutputStore.removeCellOutputs(cellIds) }
                 }
-                is Op.CreateCells -> client.from("cells").insert(op.rows.map { s ->
-                    buildJsonObject {
-                        put("id", s.id)
-                        put("note_id", s.noteId)
-                        put("position", s.position)
-                        put("filename", s.filename)
-                        put("language", s.language)
-                        put("content", s.content)
-                        put("note_before", s.noteBefore)
-                        put("note_after", s.noteAfter)
-                        put("last_run", s.lastRun?.let { json.encodeToJsonElement(LastRun.serializer(), it) } ?: JsonNull)
-                    }
-                })
+                is Op.CreateCells -> client.from("cells").insert(op.rows.map(::row))
                 is Op.PatchCell -> requireRows(client.from("cells").update(op.fields) { select(Columns.list("id")); filter { eq("id", op.id) } }.decodeList<IdRow>())
                 is Op.DeleteCell -> client.from("cells").delete { filter { eq("id", op.id) } }
                 is Op.CreateProject -> client.from("projects").insert(buildJsonObject { put("id", op.project.id); put("name", op.project.name) })
@@ -258,6 +270,134 @@ object Backend {
             if (created && app.pervestiga.core.errorKind(Accounts.facts(e)) == app.pervestiga.core.ErrorKind.Conflict) return
             throw e
         }
+    }
+
+    private fun row(s: Cell) = buildJsonObject {
+        put("id", s.id)
+        put("note_id", s.noteId)
+        put("position", s.position)
+        put("filename", s.filename)
+        put("language", s.language)
+        put("content", s.content)
+        put("note_before", s.noteBefore)
+        put("note_after", s.noteAfter)
+        put("last_run", s.lastRun?.let { json.encodeToJsonElement(LastRun.serializer(), it) } ?: JsonNull)
+    }
+
+    /**
+     * A note comes back to the account it once left, as it is on this phone now. Written there since in
+     * another way: that version is kept beside it as a note of its own. Every step can be made again.
+     */
+    private suspend fun join(op: Op.JoinNote) {
+        val d = Offline.read()
+        val note = d.notes[op.id] ?: return
+        // What a run here drew follows by itself (OutputStore.uploadMade).
+        val cells = d.cellsOf(op.id).map { c -> if (c.lastRun?.madeHere() == true) c.copy(lastRun = c.lastRun?.copy(outputs = null)) else c }
+        val there = client.from("notes").select { filter { eq("id", op.id) } }.decodeSingleOrNull<Note>()
+        val was = client.from("cells").select { filter { eq("note_id", op.id) } }.decodeList<Cell>()
+        if (there != null && d.otherVersion(op.id, there, was, op.since)) {
+            val at = now()
+            val copy = there.copy(id = newId(), title = Limits.title(displayTitle(there.title).take(200 - CONFLICTED.length) + CONFLICTED), createdAt = at, updatedAt = at, pinnedAt = null, deletedAt = null, parentId = there.parentId?.takeIf { it in d.notes && it !in d.phone })
+            val rows = was.sortedBy { it.position }.map { it.copy(id = newId(), noteId = copy.id, createdAt = at, updatedAt = at, lastRun = it.lastRun?.copy(outputs = null)) }
+            Offline.update { now ->
+                val with = now.apply(Op.CreateNote(copy), at).let { if (rows.isEmpty()) it else it.apply(Op.CreateCells(rows), at) }
+                // Kept once: asked again, that version is known.
+                val seen = (was.map { it.updatedAt } + there.updatedAt).maxBy { java.time.OffsetDateTime.parse(it).toInstant() }
+                with.copy(outbox = with.outbox.map { if (it == op) op.copy(since = seen) else it })
+            }
+        }
+        val fields = buildJsonObject {
+            put("title", note.title)
+            put("notes", note.notes)
+            put("project_id", note.projectId)
+            put("parent_id", note.parentId?.takeIf { it !in d.phone })
+            put("outcome", note.outcome)
+            put("pinned_at", note.pinnedAt)
+            put("deleted_at", note.deletedAt)
+        }
+        if (there == null) try {
+            client.from("notes").insert(JsonObject(fields + ("id" to JsonPrimitive(op.id))))
+        } catch (e: Exception) {
+            if (app.pervestiga.core.errorKind(Accounts.facts(e)) != app.pervestiga.core.ErrorKind.Conflict) throw e
+            throw FriendlyException("This note is in another Pervestiga account, so it stays on this phone.")
+        } else requireRows(client.from("notes").update(fields) { select(Columns.list("id")); filter { eq("id", op.id) } }.decodeList<IdRow>())
+        val known = was.mapTo(HashSet()) { it.id }
+        cells.filter { it.id !in known }.let { new -> if (new.isNotEmpty()) client.from("cells").insert(new.map(::row)) }
+        for (c in cells) if (c.id in known) client.from("cells").update(JsonObject(row(c) - "id" - "note_id")) { filter { eq("id", c.id) } }
+        val mine = cells.mapTo(HashSet()) { it.id }
+        was.map { it.id }.filter { it !in mine }.let { gone -> if (gone.isNotEmpty()) client.from("cells").delete { filter { isIn("id", gone) } } }
+    }
+
+    // ------------------------------------------------------------------ sync, as its owner chose
+
+    /** The note is kept in the account too from now on, as it is here (core toAccount). */
+    suspend fun syncNote(id: String) {
+        Offline.heard(id)
+        Offline.update { it.toAccount(id) }
+        changed()
+        scope.launch { runCatching { Offline.syncAccount() } }
+    }
+
+    /** Every note on this phone is kept in the account too, and the ones still to come; or, off, only the ones that are already. */
+    suspend fun syncAll(on: Boolean) {
+        Offline.update { if (on) it.allToAccount() else it.copy(all = false) }
+        changed()
+        if (on) scope.launch { runCatching { Offline.syncAccount() } }
+    }
+
+    /**
+     * The note stays on this phone alone from now on. What its runs drew and what was said with the
+     * Assistant come here first. [delete]: its copy in the account goes to Recently Deleted there.
+     */
+    suspend fun unsyncNote(id: String, delete: Boolean) {
+        val reached = Offline.online && signedIn() && runCatching { Offline.send() }.getOrDefault(false)
+        if (delete && !reached) needsConnection("Deleting the copy in your account")
+        val d = Offline.read()
+        val brought = HashMap<String, LastRun>()
+        for (note in listOf(id) + d.notes.values.filter { it.parentId == id && isMemoryNote(it.title, it.parentId) }.map { it.id }) {
+            for (c in d.cellsOf(note)) {
+                val run = c.lastRun ?: continue
+                val kept = PendingOutputs.of(c.id, run.ranAt)
+                val here = try {
+                    if (kept != null) OutputStore.keepHere(c.id, kept) else run.outputs?.takeIf { !run.madeHere() }?.let { OutputStore.bringHere(c.id, it) }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { if (delete) throw e else null }
+                if (here != null) brought[c.id] = run.copy(outputs = here)
+            }
+        }
+        if (reached) {
+            val history = runCatching { assistantHistory(id) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            if (history != null) AssistantCache.keepHere(id, history)
+            runCatching { Experiments.bringHere(id) }.onFailure { if (it is CancellationException) throw it }
+        }
+        val at = now()
+        Offline.update { now ->
+            val off = now.toPhone(id, delete, at)
+            off.copy(cells = off.cells + brought.mapNotNull { (cell, run) -> off.cells[cell]?.takeIf { it.lastRun?.ranAt == run.ranAt }?.let { cell to it.copy(lastRun = run) } })
+        }
+        brought.keys.forEach { PendingOutputs.drop(it) }
+        changed()
+        Offline.kick()
+    }
+
+    /** A note of the account that isn't on this phone. */
+    data class There(val id: String, val title: String)
+
+    /** The notes in the account that aren't on this phone: they were left there when their sync was turned off, or deleted here. */
+    suspend fun there(): List<There> {
+        Offline.syncAccount()
+        val d = Offline.read()
+        if (d.apart.isEmpty()) return emptyList()
+        return serverIndex().filter { it.id in d.apart && it.id !in d.notes && !isMemoryNote(it.title, it.parentId) }.map { There(it.id, displayTitle(it.title)) }
+    }
+
+    /** Brings a note of the account back to this phone; it syncs from then on. */
+    suspend fun bring(id: String) {
+        val notes = client.from("notes").select { filter { or { eq("id", id); eq("parent_id", id) } } }.decodeList<Note>()
+        val wanted = notes.filter { it.id == id || isMemoryNote(it.title, it.parentId) }.map { it.id }
+        if (id !in wanted) throw DataError("Not found", status = 404)
+        val cells = client.from("cells").select { filter { isIn("note_id", wanted) } }.decodeList<Cell>()
+        Offline.update { d -> wanted.fold(d) { a, w -> a.wanted(w).withServerNote(notes.first { it.id == w }).withServerCells(w, cells.filter { it.noteId == w }) } }
+        changed()
     }
 
     // ------------------------------------------------------------------ profile
@@ -328,6 +468,14 @@ object Backend {
      * text, in place of the one the copy brought along. Returns the new note's id.
      */
     suspend fun newAttempt(fromId: String, change: String): String {
+        val d = Offline.read()
+        if (d.onPhone(fromId) || !signedIn()) {
+            val ops = d.attempt(fromId, change, now(), ::newId)
+            val made = (ops.firstOrNull() as? Op.CreateNote)?.note ?: throw DataError("Not found", status = 404)
+            ops.forEach { Offline.change(it, notify = false) }
+            changed()
+            return made.id
+        }
         if (!Offline.online || !Offline.send()) needsConnection("A new attempt")
         val id = client.postgrest.rpc("new_attempt", buildJsonObject { put("p_from", fromId) }).decodeAs<String>()
         Offline.syncAccount() // the copy takes the new note and its cells before it opens
@@ -351,7 +499,7 @@ object Backend {
 
     suspend fun createNote(title: String = "", projectId: String? = null, parentId: String? = null): Note {
         val at = now()
-        val e = Note(newId(), userId(), projectId, parentId, Limits.title(title), "", null, at, at)
+        val e = Note(newId(), owner(), projectId, parentId, Limits.title(title), "", null, at, at)
         Offline.change(Op.CreateNote(e))
         return e
     }
@@ -381,7 +529,23 @@ object Backend {
     suspend fun restoreNote(id: String) = updateNote(id) { deletedAt(null) }
 
     /** Deletes notes for good, now (from Recently Deleted): their cells and shares go too. */
-    suspend fun deleteNotesForever(ids: List<String>) = ids.forEach { Offline.change(Op.DeleteNote(it)); NoteBooks.forget(it) }
+    suspend fun deleteNotesForever(ids: List<String>) = ids.forEach { id ->
+        val d = Offline.read()
+        val cells = d.cellsOf(id).map { it.id }
+        Offline.change(Op.DeleteNote(id))
+        // Nothing of a note on this phone alone is anywhere else to be cleared up later.
+        OutputStore.forgetHere(cells)
+        RunCode.forget(cells)
+        if (d.onPhone(id)) { AssistantCache.forget(id); Experiments.forget(id) }
+        NoteBooks.forget(id)
+    }
+
+    /** Notes on this phone alone that were deleted more than 30 days ago go for good, as the account's do there. */
+    suspend fun emptyOld() {
+        val before = java.time.Instant.now().minusSeconds(30L * 86_400)
+        val d = Offline.read()
+        deleteNotesForever(d.notes.values.filter { n -> d.onPhone(n.id) && n.deletedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() < before }.getOrDefault(false) } == true }.map { it.id })
+    }
 
     /**
      * Removes run files left behind by cells that are gone: notes emptied from Recently Deleted after
@@ -419,7 +583,7 @@ object Backend {
     /** Adds code blocks to a note in one insert, positioned after `position`. */
     /** Adds code cells after [position], in one insert; their ids, in order. */
     suspend fun createCells(noteId: String, position: Int, items: List<CodeFile>): List<String> {
-        val uid = userId()
+        val uid = owner()
         val at = now()
         val rows = items.mapIndexed { i, f ->
             Cell(newId(), uid, noteId, Limits.filename(f.filename), f.language, Limits.code(f.content), position + i, createdAt = at, updatedAt = at)
@@ -456,6 +620,14 @@ object Backend {
     // ------------------------------------------------------------------ background server runs
     /** A cell's latest background run that still needs the app: going, or done with a result not yet saved. */
     suspend fun pendingServerRun(cellId: String): BackgroundRun? {
+        if (!signedIn()) return null
+        // A cell on this phone alone isn't known to the account: its run is found by its own id.
+        CloudRuns.of(cellId)?.let { (id, hash) ->
+            val run = WebApi.backgroundRun(id)
+            if (run != null && (run.status == "running" || (run.status == "done" && run.result != null))) return run.copy(codeHash = hash)
+            CloudRuns.drop(id)
+        }
+        if (Offline.read().cellOnPhone(cellId)) return null
         val row = client.from("server_runs").select(Columns.list("id", "status", "started_at", "limit_sec", "notice", "result", "error", "meta")) {
             filter { eq("cell_id", cellId) }
             order("started_at", Order.DESCENDING)
@@ -467,6 +639,7 @@ object Backend {
 
     /** Drops a background run's stored result once the cell saved it as its last run. */
     suspend fun clearServerRunResult(id: String) {
+        CloudRuns.drop(id)
         client.from("server_runs").update(buildJsonObject { put("result", JsonNull) }) { filter { eq("id", id) } }
     }
 
@@ -474,8 +647,27 @@ object Backend {
     // The note's saved assistant turns (assistant_turns) and the summary the database condensed from older
     // ones (assistant_summaries). Owner only (RLS). The assistant writes only these, never the note.
 
+    /** The conversation in a note on this phone alone stays on this phone too. */
+    private suspend fun historyIsHere(noteId: String): Boolean = Offline.read().onPhone(noteId)
+
+    private fun turnRow(noteId: String, task: String, request: String, answer: kotlinx.serialization.json.JsonElement, at: String? = null, id: String? = null) = buildJsonObject {
+        id?.let { put("id", it) }
+        put("note_id", noteId)
+        put("task", task)
+        put("request", request)
+        put("answer", answer)
+        at?.let { put("created_at", it) }
+    }
+
     /** The note's summary and its saved turns, oldest first; rows the app can't read are skipped. */
     suspend fun assistantHistory(noteId: String): SavedHistory {
+        if (historyIsHere(noteId)) return AssistantCache.here(noteId) ?: SavedHistory()
+        if (!signedIn()) return AssistantCache.read(PhoneStore.context, noteId) ?: SavedHistory()
+        // What was said while the note was on this phone alone joins it, now that it syncs.
+        AssistantCache.here(noteId)?.let { kept ->
+            for (turn in kept.turns.sortedBy { it.createdAt }) client.from("assistant_turns").upsert(turnRow(noteId, turn.task, turn.request, turn.answer.stored(), turn.createdAt, turn.id)) { onConflict = "id"; ignoreDuplicates = true }
+            AssistantCache.dropHere(noteId)
+        }
         val turns = allRows { from, to ->
             client.from("assistant_turns").select(Columns.list("id", "task", "request", "answer", "created_at")) {
                 filter { eq("note_id", noteId) }
@@ -490,36 +682,29 @@ object Backend {
 
     /** Saves one answered turn with the note; returns the saved row. */
     suspend fun saveAssistantTurn(noteId: String, task: String, request: String, answer: AssistantReply): SavedTurn =
-        client.from("assistant_turns").insert(buildJsonObject {
-            put("note_id", noteId)
-            put("task", task)
-            put("request", request)
-            put("answer", answer.stored())
-        }) { select(Columns.list("id", "task", "request", "answer", "created_at")) }.decodeSingle<SavedTurn>()
+        if (historyIsHere(noteId)) SavedTurn(newId(), task, request, answer, now()).also { AssistantCache.addHere(noteId, it) }
+        else client.from("assistant_turns").insert(turnRow(noteId, task, request, answer.stored())) { select(Columns.list("id", "task", "request", "answer", "created_at")) }.decodeSingle<SavedTurn>()
 
     /**
      * Saves a turn again with a new answer (Undo marks it undone), keeping when it was asked (the web's
      * resaveAssistantTurn): turns are never edited in place, so the new row goes in first and the old one goes.
      */
     suspend fun resaveAssistantTurn(noteId: String, turn: SavedTurn, answer: AssistantReply): SavedTurn {
-        val row = client.from("assistant_turns").insert(buildJsonObject {
-            put("note_id", noteId)
-            put("task", turn.task)
-            put("request", turn.request)
-            put("answer", answer.stored())
-            put("created_at", turn.createdAt)
-        }) { select(Columns.list("id", "task", "request", "answer", "created_at")) }.decodeSingle<SavedTurn>()
-        runCatching { deleteAssistantTurn(turn.id) } // a leftover copy is shown once, never lost
+        if (historyIsHere(noteId)) return turn.copy(answer = answer).also { AssistantCache.addHere(noteId, it) }
+        val row = client.from("assistant_turns").insert(turnRow(noteId, turn.task, turn.request, answer.stored(), turn.createdAt)) { select(Columns.list("id", "task", "request", "answer", "created_at")) }.decodeSingle<SavedTurn>()
+        runCatching { deleteAssistantTurn(noteId, turn.id) } // a leftover copy is shown once, never lost
         return row
     }
 
     /** Clear: deletes one saved turn. */
-    suspend fun deleteAssistantTurn(id: String) {
+    suspend fun deleteAssistantTurn(noteId: String, id: String) {
+        if (historyIsHere(noteId)) return AssistantCache.removeHere(noteId, id)
         client.from("assistant_turns").delete { filter { eq("id", id) } }
     }
 
     /** Clear on the summary: deletes the note's condensed earlier turns. */
     suspend fun deleteAssistantSummary(noteId: String) {
+        if (historyIsHere(noteId)) return AssistantCache.noSummaryHere(noteId)
         client.from("assistant_summaries").delete { filter { eq("note_id", noteId) } }
     }
 }

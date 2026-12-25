@@ -65,6 +65,7 @@ fun RunPlaceDialog(language: String, code: String, onDevice: Boolean, onChange: 
     LaunchedEffect(next, allowed) {
         plan = null; planError = null
         if (next.isBlank()) return@LaunchedEffect
+        if (!app.pervestiga.data.Backend.signedIn()) { planError = app.pervestiga.data.SignIn.CLOUD; return@LaunchedEffect }
         try { plan = WebApi.runPlan(language, next) } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             planError = Accounts.message(e, "load")

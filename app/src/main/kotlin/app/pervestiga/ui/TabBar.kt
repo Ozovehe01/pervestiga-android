@@ -52,8 +52,19 @@ fun TabBar(current: String, onTab: (String) -> Unit) {
     }
 }
 
-/** The signed-in user's name, for the avatar (provided once by the signed-in tree). */
+/** The signed-in user's name, for the avatar; empty with no account. */
 val LocalUsername = compositionLocalOf { "" }
+
+/** Whether there is an account on this phone now. */
+val LocalSignedIn = compositionLocalOf { false }
+
+/** In place of what needs an account: what it is for, and the way in. */
+@Composable
+internal fun NeedsAccount(why: String, detail: String, modifier: Modifier = Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(why, style = Type.xl, color = t.fg)
+    Muted(detail)
+    FilledBtn("Sign in", { app.pervestiga.data.SignIn.with(why) }, Modifier.padding(top = 4.dp), small = true)
+}
 
 /**
  * The account at the top right of the main screens: "Settings" beside the user's initial, so it reads
@@ -69,7 +80,8 @@ fun AccountButton(onClick: () -> Unit) {
     ) {
         if (screenWidthDp() >= 360) Text("Settings", style = Type.sm, color = t.muted, maxLines = 1)
         androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 6.dp).size(32.dp).background(t.raise, Stud).border(1.dp, t.line, Stud), contentAlignment = Alignment.Center) {
-            Text((name.ifEmpty { "?" }).take(1).uppercase(), style = Type.xl.copy(fontSize = 14.sp), color = t.fg)
+            if (name.isEmpty()) BjIcon(Icons.Settings, tint = t.muted, size = 16.dp)
+            else Text(name.take(1).uppercase(), style = Type.xl.copy(fontSize = 14.sp), color = t.fg)
         }
     }
 }

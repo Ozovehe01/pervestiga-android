@@ -87,8 +87,12 @@ fun Op.ids(data: LocalData): Set<String> = when (this) {
     is Op.JoinNote -> setOf(id)
 }
 
-/** Every id a queued change still has to reach the server with. */
-fun LocalData.pendingIds(): Set<String> = outbox.flatMap { it.ids(this) }.toSet()
+/** Every id a queued change still has to reach the server with; a cell whose run's files are still on their way there is one. */
+fun LocalData.pendingIds(): Set<String> =
+    outbox.flatMapTo(HashSet()) { it.ids(this) }.also { ids -> cells.values.forEach { if (it.lastRun?.madeHere() == true && it.noteId !in phone) ids += it.id } }
+
+/** Whether something of a note is still on its way to the account. */
+fun LocalData.waits(noteId: String): Boolean = outbox.any { noteId in it.ids(this) }
 
 /** Keys that change where a note shows, not what it says: they leave its edit time (as the server's notes_touch). */
 private val NOT_EDITS = setOf("pinned_at", "deleted_at")
@@ -316,8 +320,11 @@ fun LocalData.attempt(fromId: String, change: String, now: String, newId: () -> 
     return listOfNotNull(Op.CreateNote(note), rows.takeIf { it.isNotEmpty() }?.let { Op.CreateCells(it) })
 }
 
-/** The first queued change reached the server (or can never): it leaves the queue. */
-fun LocalData.sent(): LocalData = copy(outbox = outbox.drop(1))
+/**
+ * [op], the first queued change, reached the server (or can never): it leaves the queue. One that took
+ * in a later change while it was on its way is not what was sent any more, so it stays and is sent again.
+ */
+fun LocalData.sent(op: Op): LocalData = if (outbox.firstOrNull() === op) copy(outbox = outbox.drop(1)) else this
 
 /** A note as the server has it now; kept unless a queued change still has to reach it. */
 fun LocalData.withServerNote(e: Note): LocalData =

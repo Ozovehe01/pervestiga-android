@@ -98,18 +98,21 @@ object PhoneMachines {
     }
 
     /**
-     * Signing out: what runs is stopped, and what is installed, the sign-ins made in terminals and the commands'
-     * history go. The notes' own folders stay, for when the same person signs in again: what cells and commands
-     * wrote there is nowhere else. [everything]: the account is deleted, and they go too.
+     * Signing out: what runs in the account's notes is stopped, and the sign-ins made in their terminals and the
+     * commands' history go. Their own folders stay, for when the same person signs in again: what cells and commands
+     * wrote there is nowhere else. [everything]: the account is deleted, and they go too. The notes that [stay] are
+     * this phone's own and nothing of theirs changes; what is installed goes when there are none.
      */
-    suspend fun forget(context: Context, everything: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun forget(context: Context, stay: Set<String>, everything: Boolean = false) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        val all = synchronized(this@PhoneMachines) { machines.values.toList().also { machines.clear() } }
+        val all = synchronized(this@PhoneMachines) { machines.keys.filter { it !in stay }.mapNotNull { machines.remove(it) } }
         all.forEach { it.stopAll() }
         repeat(60) { if (all.any { it.busy }) delay(100) }
-        if (everything) runCatching { notes(app).deleteRecursivelyNoFollow() }
-        else for (note in notes(app).listFiles().orEmpty()) keepOnly(note, listOf(NoteBooks.folder(app, note.name), File(note, NoteBooks.RECORD)))
-        runCatching { box(app).reset() }
+        for (note in notes(app).listFiles().orEmpty()) if (note.name !in stay) {
+            if (everything) runCatching { note.deleteRecursivelyNoFollow() }
+            else keepOnly(note, listOf(NoteBooks.folder(app, note.name), File(note, NoteBooks.RECORD)))
+        }
+        if (stay.isEmpty()) runCatching { box(app).reset() }
     }
 
     /**

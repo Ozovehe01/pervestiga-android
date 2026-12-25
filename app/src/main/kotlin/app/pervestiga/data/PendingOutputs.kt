@@ -2,6 +2,7 @@ package app.pervestiga.data
 
 import android.content.Context
 import app.pervestiga.core.LastRun
+import app.pervestiga.core.cellOnPhone
 import app.pervestiga.core.isTransient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,9 @@ object PendingOutputs {
         return if (p.run.ranAt == ranAt) LocalOutputs.read(File(dir, "files")) else null
     }
 
+    /** The cell's kept files are elsewhere now. */
+    suspend fun drop(cellId: String) = withContext(Dispatchers.IO) { folder(cellId)?.deleteRecursively(); Unit }
+
     private fun read(dir: File): Pending? =
         runCatching { Backend.json.decodeFromString(Pending.serializer(), File(dir, "run.json").readText()) }.getOrNull()
 
@@ -48,7 +52,9 @@ object PendingOutputs {
         val dirs = withContext(Dispatchers.IO) { root?.listFiles()?.filter { it.isDirectory }.orEmpty() }
         for (dir in dirs) {
             val p = read(dir) ?: run { dir.deleteRecursively(); null } ?: continue
-            val current = Offline.read().cells[p.cellId]?.lastRun
+            val copy = Offline.read()
+            if (copy.cellOnPhone(p.cellId)) continue
+            val current = copy.cells[p.cellId]?.lastRun
             if (current?.ranAt != p.run.ranAt) { dir.deleteRecursively(); continue }
             val local = LocalOutputs.read(File(dir, "files")) ?: run { dir.deleteRecursively(); null } ?: continue
             try {

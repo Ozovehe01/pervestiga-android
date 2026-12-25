@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Emulator smoke test (CI): install the APK, open it signed out, and walk the
-# sign in (the signed-out start; Continue with Google opens Credential Manager) -> create
-# account screens by their accessible names, saving a screenshot of each to
+# Emulator smoke test (CI): install the APK and, with no account, write a note, run Python and find
+# it all again after the app was closed; what needs an account (sync, sharing, the Assistant) asks for
+# one and lets go of it; then the sign in (Continue with Google opens Credential Manager) -> create
+# account screens. All by their accessible names, saving a screenshot of each to
 # smoke/. With a throwaway account (PV_USER/PV_PASS): sign in, write a note,
 # run Python/JS/TS on the device, Stop a runaway run, Ruff Autofix, figures and charts (own
 # screen, downloads), math preview, the Map.
@@ -71,8 +72,25 @@ type_text() { adb shell "input text '$(echo "$1" | sed "s/ /%s/g")'"; sleep 1; }
 # relaunch after process death below; a bare -n start makes that relaunch stack a fresh activity on top.
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.pervestiga/.MainActivity
 sleep 8; alive
-# Signed out, the app opens straight on Sign in (no marketing landing).
-waitfor "Continue with Google" 20; alive; shot 2-sign-in
+# No account is needed for a note, its cells, or finding them again: the app opens on the notes.
+waitfor "New note" 30; alive; shot 1-home
+[ -z "$(find "Continue with Google")" ] || { echo "::error::the app asks to sign in before anything needs it"; exit 1; }
+tap "New note"; waitfor "Experiment note" 20
+type_text "Phone only"; sleep 1
+tap "Experiment note"; type_text "Kept here"; back
+tap "Add code"; waitfor "Code 1" 20
+tap "Code 1"; type_text "print(6*7)"; back
+waitfor "Python" 10; to_bottom; seek_up "Run"; tap "Run" last; waitfor "^42" 120; alive; shot 1b-ran
+to_top; waitfor "Sync this note" 10; shot 1c-note
+# Each thing that needs an account says so, and Not now goes back to the same note.
+tap "Sync this note"; waitfor "Sign in to sync notes with your account." 10; shot 1d-sync-asks; tap "Not now"
+waitfor "Sync this note" 10; tap "Share"; waitfor "Sign in to share a note." 10; back
+waitfor "Sync this note" 10; tap "Assistant"; waitfor "Sign in to use the Assistant." 10; shot 1e-assistant-asks; back
+sleep 3; adb shell am force-stop app.pervestiga; sleep 1
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.pervestiga/.MainActivity; sleep 5
+seek "Phone only" 30; alive; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^42"; echo "note, code and output are still there: ok"
+to_top; back; to_top; waitfor "Settings and usage" 20; tap "Settings and usage"; waitfor "Sync all notes on this phone" 20; shot 1f-settings
+tap "Sign in"; waitfor "Continue with Google" 20; alive; shot 2-sign-in
 if dump | grep -qF "Run the experiment."; then echo "::error::the web's landing is shown in the app"; exit 1; fi
 # Continue with Google: the button must hand over to Android's Credential Manager.
 # (A real Google account can't be used by automation, so the sign-in itself isn't completed here.)
@@ -166,8 +184,8 @@ if [ -n "${PV_USER:-}" ] && [ -n "${PV_PASS:-}" ]; then
   tap "Delete"; waitfor "OK" 10; tap "OK"; waitfor "New project" 20; to_top
   tap "Search"; type_text "hypothesis"; sleep 3; waitfor "Smoke test note" 10; shot 11-search
   adb shell input keyevent 4; sleep 1
-  tap "Settings"; waitfor "@${PV_USER}" 10; shot 12-settings
-  tap "Sign out"; waitfor "Continue with Google" 20; alive; shot 13-signed-out # back on Sign in
+  tap "Settings and usage"; waitfor "@${PV_USER}" 10; shot 12-settings
+  tap "Sign out"; waitfor "Sign out?" 10; tap "Sign out" last; waitfor "Sign in" 30; alive; shot 13-signed-out
 fi
 # Only the app's own crashes fail the smoke (the uiautomator dump tool can NPE on a screen that is changing).
 adb logcat -d > smoke/logcat-smoke.txt

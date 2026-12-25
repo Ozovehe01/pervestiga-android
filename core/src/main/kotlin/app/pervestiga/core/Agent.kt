@@ -140,7 +140,13 @@ data class AgentRequest(
     val gpuOk: Boolean? = null,
     /** The app is on the user's own computer, where the note is a folder (the web's agentRequest.computer). */
     val computer: ComputerAccess? = null,
+    /** The note is on this phone alone, so its memory is kept here (the web's agentRequest.keeps): the memory as it is now. */
+    val keeps: KeptMemory? = null,
 )
+
+/** The memory of a note that isn't in the account; [memory] null when there is none yet. */
+@Serializable
+data class KeptMemory(val memory: String? = null)
 
 /** What the agent is told of the computer the note is on: its system, the shell its commands run in, and the note's memory (its AGENTS.md). */
 @Serializable
@@ -204,6 +210,8 @@ data class AgentReply(
     val gpuOk: Boolean? = null,
     /** The standard the Referee researched, for an app that keeps the note's memory itself ([AgentRequest.computer]). */
     val standards: String? = null,
+    /** The note's memory as this step left it, when it changed and the app keeps it ([AgentRequest.keeps]). */
+    val memory: String? = null,
 )
 
 /** Said to the agent when its reply was cut off at the length limit (the web's CUT_RESULT). */
@@ -629,6 +637,10 @@ interface AgentNote {
     suspend fun computer(): ComputerAccess? = null
     /** Keeps what the Referee researched in the note's memory, where the app does that itself. */
     suspend fun standards(card: String) {}
+    /** Said when the note is on this phone alone, not in the account: its memory, which is kept here too. */
+    suspend fun keeps(): KeptMemory? = null
+    /** Keeps the memory as the Assistant changed it ([keeps]). */
+    suspend fun keep(memory: String) {}
     /** Asked right before a command or a cell runs, or a file is opened: whether the user lets it. [away]: the cell would run in the cloud. */
     suspend fun allows(call: AgentCall, cell: Cell? = null, away: Boolean = false): Boolean = true
     /** Where a run that isn't here took place, as the user reads it. */
@@ -1410,6 +1422,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             val computer = note.computer()
             if (computer != null) asking = asking.copy(computer = computer, typing = true)
             else note.machines?.let { m -> asking = asking.copy(machine = true.takeIf { m.cloud != null }, phoneMachine = true.takeIf { m.phone != null }, typing = true) }
+            note.keeps()?.let { asking = asking.copy(keeps = it, noteId = null) }
             var reply: AgentReply? = null
             var attempt = 0
             var limitTries = 0
@@ -1444,6 +1457,7 @@ suspend fun runAgent(request: String, note: AgentNote, ask: suspend (AgentReques
             unread = emptyList()
             r.gpuOk?.let { gpuOk = it }
             r.standards?.let { note.standards(it) }
+            r.memory?.let { note.keep(it) }
             val newPlan = r.plan?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(6)
             plan = when {
                 newPlan != null && newPlan.size >= 2 -> AgentPlan(newPlan, (r.planDone ?: 0).coerceIn(0, newPlan.size))

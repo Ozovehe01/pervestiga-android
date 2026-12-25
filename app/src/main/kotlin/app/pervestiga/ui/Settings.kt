@@ -49,7 +49,10 @@ import kotlinx.coroutines.launch
 // folder, Android only), Appearance (theme), then one "How your keys are kept" link and Sign out.
 
 @Composable
-fun SettingsScreen(username: String, onHome: () -> Unit) {
+fun SettingsScreen(onHome: () -> Unit) {
+    val username = LocalUsername.current
+    val signedIn = LocalSignedIn.current
+    var leaving by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
@@ -57,7 +60,15 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
         TopBar(onHome = onHome, back = "All notes" to onHome)
         Text("Settings", Modifier.padding(top = 8.dp), style = Type.h1, color = t.fg)
 
-        Section("Account") {
+        val deleted by Accounts.deletedNotice.collectAsState()
+        if (deleted && !signedIn) Notice("Your account and everything in it were deleted. Notes that were only on this phone are still here.", Modifier.padding(top = 24.dp), onDismiss = { Accounts.clearDeletedNotice() }, error = false)
+
+        if (!signedIn) Section("Account") {
+            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(app.pervestiga.data.SignIn.PLAIN + " Sign in for the Assistant, the cloud and sync.", Modifier.weight(1f), style = Type.sm, color = t.muted)
+                FilledBtn("Sign in", { app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.PLAIN) }, small = true)
+            }
+        } else Section("Account") {
             // Who is signed in: an initial in a ring, the username, the email.
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(48.dp).background(t.bg, Stud).border(1.dp, t.line, Stud), contentAlignment = Alignment.Center) {
@@ -69,8 +80,9 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
                 }
             }
         }
-        Section("AI") { ModelRow() }
-        Section("Connections") {
+        Section("Sync") { SyncAllRow() }
+        if (signedIn) Section("AI") { ModelRow() }
+        if (signedIn) Section("Connections") {
             GitHubRow { status, action, details ->
                 ConnectionRow("GitHub", status, "Save a folder to your GitHub, or open a repository and work on it.", action) {
                     details()
@@ -82,8 +94,8 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
                 }
             }
         }
-        Section("Usage") { UsageBlock() }
-        Section("Where the Assistant works") { WorkPlaceRow() }
+        if (signedIn) Section("Usage") { UsageBlock() }
+        if (signedIn) Section("Where the Assistant works") { WorkPlaceRow() }
         Section("On this phone") {
             NotesFolderRow()
         }
@@ -93,15 +105,19 @@ fun SettingsScreen(username: String, onHome: () -> Unit) {
             }
         }
 
-        Section("Danger zone") { DeleteAccountRow(username) }
+        if (signedIn) Section("Danger zone") { DeleteAccountRow(username) }
 
         Row(Modifier.padding(top = 32.dp, bottom = 48.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             TextBtn("How your keys are kept", { uri.openUri("${BuildConfig.WEB_URL}/security") })
-            Box(
-                Modifier.heightIn(min = 44.dp).border(1.dp, t.line, Stud).plainClick { scope.launch { runCatching { Accounts.signOut() } } }.padding(horizontal = 16.dp),
+            if (signedIn) Box(
+                Modifier.heightIn(min = 44.dp).border(1.dp, t.line, Stud).plainClick { leaving = true }.padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Sign out", style = Type.sm, color = t.fail) }
         }
+    }
+    if (leaving) ConfirmDialog("Synced notes leave this phone and come back when you sign in. Notes that are only on this phone stay.", "Sign out?", "Sign out") { ok ->
+        leaving = false
+        if (ok) Backend.scope.launch { runCatching { Accounts.signOut() } }
     }
 }
 
@@ -372,7 +388,7 @@ private fun DeleteAccountRow(username: String) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text("Delete account", style = Type.body, color = t.fg)
-            Text("Your notes, data, models and account, for good.", style = Type.sm, color = t.muted)
+            Text("Your account and everything in it, for good. Notes only on this phone stay.", style = Type.sm, color = t.muted)
         }
         Box(
             Modifier.heightIn(min = 40.dp).border(1.dp, t.fail.copy(alpha = 0.4f), Stud).plainClick { typed = ""; error = null; open = true }.padding(horizontal = 14.dp),

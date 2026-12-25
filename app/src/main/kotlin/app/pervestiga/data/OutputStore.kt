@@ -3,6 +3,8 @@ package app.pervestiga.data
 import app.pervestiga.core.MIME
 import app.pervestiga.core.Manifest
 import app.pervestiga.core.OUTPUTS_BUCKET
+import app.pervestiga.core.PHONE_OWNER
+import app.pervestiga.core.madeHere
 import app.pervestiga.core.SavedOutputs
 import app.pervestiga.core.checkManifest
 import app.pervestiga.core.checkedOutputFileName
@@ -22,7 +24,8 @@ import kotlinx.coroutines.withContext
 // Run outputs in Supabase Storage (the web's src/lib/run/output-store.ts): upload a finished
 // run's files into {user}/{cell}/{run}/, read them back (cached on the phone), delete a
 // replaced run's, and every file of cells that are gone (notes deleted for good). The only module
-// that talks to the run-outputs bucket.
+// that talks to the run-outputs bucket. What a run made in a note on this phone alone is kept on the
+// phone instead, under a folder name no account has ([PHONE_OWNER]), until the note syncs.
 
 /** A run's outputs before upload: the manifest pv_capture wrote and the folder holding its files. */
 class LocalOutputs(val manifest: Manifest, val dir: File) {
@@ -69,7 +72,54 @@ object OutputStore {
     private val bucket get() = Backend.client.storage.from(OUTPUTS_BUCKET)
     private var cacheRoot: File? = null
 
-    fun init(cacheDir: File) { cacheRoot = File(cacheDir, "run-outputs") }
+    /** The files of notes on this phone alone: not in the cache, which Android may clear. */
+    private var hereRoot: File? = null
+
+    fun init(context: android.content.Context) {
+        cacheRoot = File(context.cacheDir, "run-outputs")
+        hereRoot = File(context.filesDir, "run-outputs")
+    }
+
+    private fun isHere(dir: String) = dir.startsWith("$PHONE_OWNER/")
+
+    /** Keeps what a run made on this phone. */
+    suspend fun keepHere(cellId: String, local: LocalOutputs): SavedOutputs = withContext(Dispatchers.IO) {
+        val dir = outputDir(PHONE_OWNER, cellId, UUID.randomUUID().toString())
+        for (name in local.manifest.items.flatMap { it.files.values }) local.file(name).copyTo(cached(dir, name), overwrite = true)
+        SavedOutputs(local.manifest.version, local.manifest.items, local.manifest.notes, dir)
+    }
+
+    /** Copies a stored run's files from the account to this phone. */
+    suspend fun bringHere(cellId: String, o: SavedOutputs): SavedOutputs {
+        val dir = outputDir(PHONE_OWNER, cellId, UUID.randomUUID().toString())
+        for (name in o.items.flatMap { it.files.values }) { val data = bytes(o, name); withContext(Dispatchers.IO) { cached(dir, name).apply { parentFile?.mkdirs() }.writeBytes(data) } }
+        return o.copy(dir = dir)
+    }
+
+    /** Deletes what the runs of these cells made on this phone. */
+    suspend fun forgetHere(cellIds: List<String>) = withContext(Dispatchers.IO) { hereRoot?.let { root -> cellIds.forEach { File(root, "$PHONE_OWNER/$it").deleteRecursively() } }; Unit }
+
+    /**
+     * Notes that sync now: what their runs made on this phone follows them to the account. Throws when it
+     * can't for now; one the account has no room for stays as it is here, and is tried again.
+     */
+    suspend fun uploadMade() {
+        val d = Offline.read()
+        for (cell in d.cells.values) {
+            val run = cell.lastRun?.takeIf { it.madeHere() && cell.noteId !in d.phone } ?: continue
+            val o = run.outputs ?: continue
+            try {
+                val dir = File(requireNotNull(hereRoot), o.dir)
+                val there = upload(cell.id, LocalOutputs(Manifest(version = o.version, items = o.items, notes = o.notes), dir))
+                if (Offline.read().cells[cell.id]?.lastRun?.ranAt == run.ranAt) { Backend.saveLastRun(cell.id, run.copy(outputs = there)); delete(o) } else delete(there)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (app.pervestiga.core.isTransient(Accounts.facts(e))) throw e
+                android.util.Log.w("OutputStore", "a run's files couldn't be saved in the account", e)
+            }
+        }
+    }
 
     suspend fun upload(cellId: String, local: LocalOutputs): SavedOutputs = withContext(Dispatchers.IO) {
         val dir = outputDir(Backend.userId(), cellId, UUID.randomUUID().toString())
@@ -89,12 +139,14 @@ object OutputStore {
         SavedOutputs(local.manifest.version, local.manifest.items, local.manifest.notes, dir)
     }
 
-    private fun cached(dir: String, name: String) = File(requireNotNull(cacheRoot) { "OutputStore.init first" }, "$dir/$name")
+    private fun cached(dir: String, name: String) =
+        File(requireNotNull(if (isHere(dir)) hereRoot else cacheRoot) { "OutputStore.init first" }, "$dir/$name").apply { parentFile?.mkdirs() }
 
     /** One stored file's bytes, from the phone's cache or Storage. */
     suspend fun bytes(o: SavedOutputs, name: String): ByteArray = withContext(Dispatchers.IO) {
         val f = cached(o.dir, name)
         if (f.isFile) return@withContext f.readBytes()
+        if (isHere(o.dir)) throw app.pervestiga.core.FriendlyException("This file isn’t on this phone any more. Run the cell again.")
         val data = bucket.downloadAuthenticated(outputPath(o.dir, name))
         f.parentFile?.mkdirs(); f.writeBytes(data)
         data
@@ -147,6 +199,7 @@ object OutputStore {
     /** Best effort: a replaced or cleared run's files (stored and cached). */
     suspend fun delete(o: SavedOutputs?) {
         if (o == null) return
+        if (isHere(o.dir)) return withContext(Dispatchers.IO) { hereRoot?.let { File(it, o.dir).deleteRecursively() }; Unit }
         withContext(Dispatchers.IO) { cacheRoot?.let { File(it, o.dir).deleteRecursively() } }
         runCatching { bucket.delete(outputPaths(o)) }
     }

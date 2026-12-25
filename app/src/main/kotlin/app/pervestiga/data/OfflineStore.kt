@@ -61,7 +61,7 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context, "offline.db", n
             rows(db, account, NOTE, before.notes, after.notes) { Backend.json.encodeToString(Note.serializer(), it) }
             rows(db, account, CELL, before.cells, after.cells) { Backend.json.encodeToString(Cell.serializer(), it) }
             val metaChanged = before.projects != after.projects || before.outbox !== after.outbox || before.syncedAt != after.syncedAt ||
-                before.username != after.username || (before.notes.isEmpty() && before.cells.isEmpty())
+                before.username != after.username || before.phone != after.phone || before.apart != after.apart || before.all != after.all || (before.notes.isEmpty() && before.cells.isEmpty())
             if (metaChanged) {
                 val rest = after.copy(notes = emptyMap(), cells = emptyMap())
                 db.insertWithOnConflict("meta", null, ContentValues().apply {

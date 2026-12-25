@@ -6,6 +6,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import app.pervestiga.core.ErrorFacts
 import app.pervestiga.core.FriendlyException
+import app.pervestiga.core.onPhone
 import app.pervestiga.core.userText
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.postgrest
@@ -75,30 +76,43 @@ object Accounts {
 
     suspend fun setUsername(name: String) = Backend.setUsername(name)
 
-    /** Sends what was changed offline and forgets this account's copy on the phone, then signs out. */
+    /**
+     * Sends what was changed in the notes that sync, then signs out: those leave the phone. The notes on
+     * this phone alone stay as they are, with their folders and what they installed.
+     */
     suspend fun signOut() {
         app.pervestiga.ui.AgentSessions.forget()
-        runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-        runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context) }
+        runCatching { Offline.send() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        leave()
         GitHub.forget()
-        runCatching { PhoneStore.forget() }
-        client.auth.signOut()
+        // Without a connection the login ends here; the server's own copy of it runs out by itself.
+        runCatching { client.auth.signOut() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        if (client.auth.currentSessionOrNull() != null) client.auth.clearSession()
+        Offline.signedOut()
     }
 
-    /** True right after the user deletes their account, so LoginScreen can confirm it (as web's /login?deleted=1). */
+    /** What runs in the notes that leave is stopped, and what isn't in their folders goes. */
+    private suspend fun leave(gone: Boolean = false) {
+        runCatching {
+            val d = Offline.read()
+            app.pervestiga.run.PhoneMachines.forget(PhoneStore.context, stay = d.notes.keys.filterTo(HashSet()) { d.onPhone(it) }, everything = gone)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** True right after the user deletes their account, so Settings can confirm it. */
     val deletedNotice = kotlinx.coroutines.flow.MutableStateFlow(false)
     fun clearDeletedNotice() { deletedNotice.value = false }
 
-    /** Deletes the account on the server (typed username as confirmation), then forgets it here and signs out. */
+    /** Deletes the account on the server (typed username as confirmation), then forgets it here and signs out. Notes on this phone alone stay. */
     suspend fun deleteAccount(confirm: String) {
         WebApi.deleteAccount(confirm)
         deletedNotice.value = true
         app.pervestiga.ui.AgentSessions.forget()
-        runCatching { Offline.forgetAccount() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-        runCatching { app.pervestiga.run.PhoneMachines.forget(PhoneStore.context, everything = true) }
+        leave(gone = true)
         GitHub.forget()
-        runCatching { PhoneStore.forget() }
         runCatching { client.auth.signOut() }
+        if (client.auth.currentSessionOrNull() != null) runCatching { client.auth.clearSession() }
+        Offline.signedOut(gone = true)
     }
 
     /**

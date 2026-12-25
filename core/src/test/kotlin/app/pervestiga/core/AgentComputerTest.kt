@@ -71,6 +71,20 @@ class AgentComputerTest {
         assertNull(asked[0].machine); assertNull(asked[0].phoneMachine); assertEquals(true, asked[0].typing)
     }
 
+    @Test fun aNoteTheAccountDoesNotHaveBringsItsOwnMemory() = runBlocking {
+        var memory: String? = null
+        val note = object : AgentNote by Note() {
+            override val id = "here"
+            override suspend fun keeps() = KeptMemory(memory)
+            override suspend fun keep(text: String) { memory = text }
+        }
+        val asked = mutableListOf<AgentRequest>()
+        runAgent("go", note, { r -> asked += r; if (asked.size == 1) AgentReply("", listOf(AgentCall("shell", command = "dir")), done = false, memory = "Goal: x") else AgentReply("Done.", finished = true) }, {}, AgentUndo())
+        assertEquals("Goal: x", memory)
+        assertEquals(listOf(KeptMemory(null), KeptMemory("Goal: x")), asked.map { it.keeps })
+        assertTrue("the account is never asked about it", asked.all { it.noteId == null })
+    }
+
     @Test fun undoPutsTheFolderBackAndLeavesTheRest() = runBlocking {
         put("made.txt", "mine"); put("data/a.csv", "1"); put("results/fig.png", "x"); File(folder, "models").mkdirs()
         val note = Note(); val undo = AgentUndo()

@@ -144,7 +144,7 @@ class PhoneStoreTest {
             assertEquals(null, PhoneStore.stat("PvTest/deep/er/new.txt"))
             // The next command finds the folder as it is on the phone now.
             assertTrue(sh("cat data/in.csv; ls hosts.txt; ls deep/er").contains("3,4"))
-            PhoneMachines.forget(context)
+            PhoneMachines.forget(context, stay = emptySet())
         }
 
         // Let go: nothing is reachable.

@@ -63,6 +63,6 @@ fun OfflineBar(online: Boolean, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(6.dp).background(t.fail, Stud))
-        Text("You’re offline. Your notes and Python still work, and sync when you’re back.", style = Type.xs, color = t.fg)
+        Text("You’re offline. Your notes and Python still work.", style = Type.xs, color = t.fg)
     }
 }

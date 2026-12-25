@@ -55,6 +55,8 @@ object Shares {
     /** Starts sharing; only the people added can open it unless [access] is "link". */
     suspend fun start(noteId: String, access: String = "people"): ShareRow {
         val me = db.auth.currentUserOrNull()?.id ?: throw DataError("Sign in first", status = 401)
+        // Readers see the copy in the account, so it is there first.
+        if (!Offline.send()) Backend.needsConnection("Sharing")
         return db.from("note_shares").insert(buildJsonObject { put("note_id", noteId); put("user_id", me); put("access", access) }) { select() }.decodeSingle<ShareRow>()
     }
 

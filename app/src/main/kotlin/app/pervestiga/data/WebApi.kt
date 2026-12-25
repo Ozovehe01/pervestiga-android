@@ -127,7 +127,11 @@ object WebApi {
 
     private suspend fun requireToken(): String =
         Backend.accessToken() ?: if (Backend.renewing()) throw java.io.IOException("the login couldn't be renewed yet: no connection")
-        else if (Backend.renewSession()) Backend.accessToken() ?: throw DataError("Sign in first", status = 401) else throw DataError("Sign in first", status = 401)
+        else if (Backend.renewSession()) Backend.accessToken() ?: signInFirst() else signInFirst()
+
+    /** Nobody is signed in, or the login has ended. */
+    private fun signInFirst(): Nothing =
+        if (Offline.remembered != null) throw DataError("Sign in first", status = 401) else throw app.pervestiga.core.FriendlyException("Sign in to your Pervestiga account first.")
 
     private suspend fun <T> call(method: HttpMethod, path: String, body: String?, outSer: KSerializer<T>): T {
         val res = send(method, path, body, requireToken())

@@ -194,6 +194,9 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     val cells = rememberLive(note.id) { Backend.cells(note.id) }
     var exporting by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    val signedIn = LocalSignedIn.current
+    val copy by app.pervestiga.data.Offline.data.collectAsState()
+    val onPhone = note.id in copy.phone
     val notesIndex = index.value.orEmpty()
     // The tree as it is now, with this note's parent as just chosen.
     val tree = notesIndex.map { if (it.id == note.id) it.copy(parentId = parentId) else it }
@@ -344,8 +347,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
             // Room at the end for the Assistant's panel while it's open, so nothing stays hidden under it.
             PageColumn(Modifier.fillMaxSize().verticalScroll(rememberRestoredScrollState(note.id)).padding(bottom = 96.dp + if (assistant) assistantHeight else 0.dp)) {
                 var isShared by remember(note.id) { mutableStateOf(false) }
-                LaunchedEffect(note.id, sharing) {
-                    isShared = runCatching { app.pervestiga.data.Shares.get(note.id) != null }.getOrDefault(false)
+                LaunchedEffect(note.id, sharing, signedIn, onPhone) {
+                    isShared = signedIn && !onPhone && runCatching { app.pervestiga.data.Shares.get(note.id) != null }.getOrDefault(false)
                 }
                 val width = screenWidthDp()
                 TopBar(
@@ -353,7 +356,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     back = project?.let { p -> p.name to { nav.project(p.id) } } ?: ("All notes" to { nav.home() }),
                     compactBack = true,
                 ) {
-                    SaveIndicator(registry, online, compact = width < 600) { scope.launch { registry.flushAll() } }
+                    SaveIndicator(registry, compact = width < 600) { scope.launch { registry.flushAll() } }
                     // Phones: the icon goes first below 400dp so the bar fits (the web hides it below 360px).
                     FilledBtn(
                         "Assistant", { assistant = true }, variant = ButtonVariant.Soft, small = true,
@@ -361,7 +364,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                         padding = if (width >= 600) null else if (width < 360) 10.dp else 12.dp,
                     )
                     // Order matches web: SaveIndicator, Assistant, Share (with "Shared" indicator), Preview, Map view. Each named, never a bare icon.
-                    LabeledAction(Icons.Link, if (isShared) "Shared" else "Share", { scope.launch { registry.flushAll(); sharing = true } }, tint = if (isShared) t.fg else t.muted)
+                    LabeledAction(Icons.Link, if (isShared) "Shared" else "Share", { app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.SHARE) { scope.launch { registry.flushAll(); sharing = true } } }, tint = if (isShared) t.fg else t.muted)
                     LabeledAction(if (preview) Icons.Pen else Icons.Eye, if (preview) "Edit" else "Preview", { preview = !preview })
                     LabeledAction(Icons.Map, if (width < 600) "Map" else "Map view", { scope.launch { registry.flushAll(); nav.navigate(mapRoute(note.id, 1)) } }, description = "Map view")
                 }
@@ -429,7 +432,9 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     if (parent != null) {
                         TextBtn("In ${displayTitle(parent.title)}", { picking = !picking }, Modifier.widthIn(max = 200.dp), style = Type.xs)
                     }
+                    SyncLine(note.id, online)
                 }
+                SyncRefused(note.id)
                 val metaError = moveError ?: parentError ?: outcomeError
                 metaError?.let { Text(it, style = Type.xs, color = t.fail) }
                 if (picking) ParentPicker(note.id, notesIndex, parentId, onPick = ::reparent, onClose = { picking = false })
@@ -636,7 +641,11 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
     }
 
     if (exporting) ExportDialog(note, cells.value.orEmpty(), onDismiss = { exporting = false })
-    if (sharing) ShareDialog(note.id, note.title.ifBlank { "Untitled" }, onDismiss = { sharing = false })
+    if (sharing) if (onPhone) ConfirmDialog(
+        "Readers see the copy in your Pervestiga account. Its text, cells and results are kept there from now on, and changes you make here go there too. The files in its data folder stay on this phone.",
+        "Sync this note to share it?", "Sync",
+    ) { if (it) Backend.scope.launch { Backend.syncNote(note.id) } else sharing = false }
+    else ShareDialog(note.id, note.title.ifBlank { "Untitled" }, onDismiss = { sharing = false })
 }
 
 /** One row of the note's ⋮ menu: 48dp tall, named for TalkBack by its text. */
@@ -664,17 +673,14 @@ fun RenderedBody(text: String, notes: List<NoteIndexItem> = emptyList(), reserve
 }
 
 /**
- * The note's save status, quiet when all is well ("Saving…", "Saved"). A failed save says so with
- * Save now (it is retried by itself too, and as soon as the network is back); offline, it says the
- * edits wait.
+ * The note's save status, quiet when all is well ("Saving…", "Saved"): saved is saved on this phone.
+ * A failed save says so with Save now (it is retried by itself too). How the copy in the account
+ * goes is said beside the note's place (SyncLine).
  */
 @Composable
-private fun SaveIndicator(registry: SaveRegistry, online: Boolean, compact: Boolean = false, onSaveNow: () -> Unit) {
+private fun SaveIndicator(registry: SaveRegistry, compact: Boolean = false, onSaveNow: () -> Unit) {
     val s by registry.summary.collectAsState()
-    val waiting by app.pervestiga.data.Offline.waiting.collectAsState()
-    val unsaved = s.state == SaveState.Error || s.state == SaveState.Pending || s.state == SaveState.Saving
     val describe = Modifier.semantics(mergeDescendants = true) { contentDescription = "Save status: " + when {
-        waiting > 0 && !online -> "saved on this phone, syncs when online"
         s.state == SaveState.Error -> "not saved" + (s.error?.let { ", $it" } ?: "")
         s.state == SaveState.Saving -> "saving"
         s.state == SaveState.Saved -> "saved"
@@ -682,12 +688,6 @@ private fun SaveIndicator(registry: SaveRegistry, online: Boolean, compact: Bool
     } }
     Row(describe, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
-            // Saved on the phone first: offline, the changes wait there and sync when the network is back.
-            waiting > 0 && !online && !unsaved -> {
-                Box(Modifier.size(6.dp).background(t.muted, Stud))
-                if (!compact) Text("Saved on this phone · syncs when online", style = Type.xs, color = t.muted)
-            }
-            waiting > 0 && !unsaved -> { Busy(size = 12.dp); if (!compact) Text("Syncing…", style = Type.xs, color = t.faint) }
             s.state == SaveState.Error -> {
                 Box(Modifier.size(6.dp).background(t.fail, Stud))
                 if (!compact) Text("Not saved", style = Type.xs, color = t.fg)

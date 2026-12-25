@@ -16,7 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import app.pervestiga.ui.OutputViewer
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -97,7 +99,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Who is signed in decides the start screen, as the web's (app) layout and /welcome do. */
+/** The app is the same with an account and without: the notes are on this phone. Signing in opens over it, when something needs an account. */
 @Composable
 private fun AppRoot() {
     // Gate, not the raw status: supabase-kt goes back to Initializing whenever the app is
@@ -112,50 +114,41 @@ private fun AppRoot() {
             value = nextGate(value, signedIn)
         }
     }
-    when (gate) {
-        Gate.SignedIn -> SignedIn()
-        Gate.SignedOut -> key("out") { SignedOut() }
-        Gate.Loading -> Unit // loading the saved session: just the background
-    }
-}
-
-/** Signed out: sign in or create an account, nothing else (the app has no marketing landing). */
-@Composable
-private fun SignedOut() {
-    LoginScreen(startInSignUp = false)
+    if (gate != Gate.Loading) Main(gate == Gate.SignedIn) // loading the saved session: just the background
 }
 
 private const val SWEPT_KEY = "outputs_swept"
 private const val SWEEP_EVERY_MS = 24 * 60 * 60_000L
 
 @Composable
-private fun SignedIn() {
+private fun Main(signedIn: Boolean) {
     // Notifications for notes shared with you: Android 13+ asks once (the system remembers the answer).
     val notifyAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) {
-        if (android.os.Build.VERSION.SDK_INT >= 33 && !app.pervestiga.data.InviteAlerts.allowed(ctx)) notifyAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    LaunchedEffect(signedIn) {
+        if (signedIn && android.os.Build.VERSION.SDK_INT >= 33 && !app.pervestiga.data.InviteAlerts.allowed(ctx)) notifyAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
     var profile by remember { mutableStateOf<Profile?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var generation by remember { mutableStateOf(0) }
-    LaunchedEffect(generation) {
+    LaunchedEffect(signedIn, generation) {
+        loaded = false
+        profile = null
+        if (!signedIn) return@LaunchedEffect
         profile = runCatching { Backend.profile() }.getOrNull()
         loaded = true
     }
-    if (!loaded) return
-    val username = profile?.username
-    if (username.isNullOrBlank()) {
-        // Every account needs a username; older accounts choose one first.
-        WelcomeScreen(suggestUsername(Backend.email())) { loaded = false; generation++ }
-        return
-    }
+    val username = profile?.username.orEmpty()
+    // What the sign-in was opened for goes on once there is an account with a name.
+    val asked by app.pervestiga.data.SignIn.asked.collectAsState()
+    LaunchedEffect(signedIn, username) { if (signedIn && username.isNotBlank()) app.pervestiga.data.SignIn.done() }
     val nav = rememberNavController()
     val online = app.pervestiga.ui.rememberOnline()
     // Send what was changed offline, then keep the whole account on the phone, current: when the
     // app opens, whenever it comes back to the front, and every minute while it's in view (each
     // sync costs only what changed; also when the network comes back: data/Offline.kt).
-    LaunchedEffect(Unit) { runCatching { app.pervestiga.data.Offline.syncAccount() } }
+    LaunchedEffect(signedIn) { if (signedIn) runCatching { app.pervestiga.data.Offline.syncAccount() } }
+    LaunchedEffect(Unit) { runCatching { Backend.emptyOld() } }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -166,7 +159,8 @@ private fun SignedIn() {
         }
     }
     // Once a day, a moment after opening: remove run files whose cells are gone (Backend.sweepLeftoverOutputs).
-    LaunchedEffect(Unit) {
+    LaunchedEffect(signedIn) {
+        if (!signedIn) return@LaunchedEffect
         kotlinx.coroutines.delay(5_000)
         val prefs = ctx.getSharedPreferences("pervestiga", android.content.Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -186,7 +180,8 @@ private fun SignedIn() {
     }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val tab = app.pervestiga.core.tabOf(route)
-    androidx.compose.runtime.CompositionLocalProvider(app.pervestiga.ui.LocalUsername provides username, app.pervestiga.ui.LocalNav provides nav) {
+    androidx.compose.runtime.CompositionLocalProvider(app.pervestiga.ui.LocalUsername provides username, app.pervestiga.ui.LocalSignedIn provides signedIn, app.pervestiga.ui.LocalNav provides nav) {
+    Box(Modifier.fillMaxSize()) {
     androidx.compose.foundation.layout.Column {
     app.pervestiga.ui.OfflineBar(online, Modifier.statusBarsPadding())
     NavHost(nav, startDestination = "home", modifier = Modifier.weight(1f)) {
@@ -200,7 +195,7 @@ private fun SignedIn() {
             val a = it.arguments!!
             OutputScreen(a.getString("note").orEmpty(), a.getString("cell").orEmpty(), a.getInt("n"), onBack = { nav.popBackStack() }, onHome = { nav.home() })
         }
-        composable("settings") { SettingsScreen(username) { nav.home() } }
+        composable("settings") { SettingsScreen { nav.home() } }
         composable("data") { app.pervestiga.ui.DataScreen(onHome = { nav.home() }, onSettings = { nav.navigate("settings") }) }
         composable("models") { app.pervestiga.ui.ModelsScreen(onHome = { nav.home() }, onSettings = { nav.navigate("settings") }) }
         composable("figures") { app.pervestiga.ui.FiguresScreen(onHome = { nav.home() }, onSettings = { nav.navigate("settings") }, onOpen = { noteId, cellId -> nav.navigate("note/$noteId?cell=$cellId") }) }
@@ -228,7 +223,20 @@ private fun SignedIn() {
     app.pervestiga.ui.UndoBar()
     if (tab != null && !typing) app.pervestiga.ui.TabBar(tab) { id -> nav.tab(id) }
     }
+    // Over the screen it was asked for on, which is as it was when this closes.
+    val why = asked
+    if (!signedIn && why != null) Over({ app.pervestiga.data.SignIn.close() }) { LoginScreen(why) { app.pervestiga.data.SignIn.close() } }
+    // Every account has a username: a new one through Google chooses it here.
+    else if (signedIn && loaded && username.isBlank()) Over({ (ctx as? android.app.Activity)?.moveTaskToBack(true) }) { WelcomeScreen(suggestUsername(Backend.email())) { generation++ } }
     }
+    }
+}
+
+/** A whole screen over the others, which stay as they are under it. */
+@Composable
+private fun Over(onBack: () -> Unit, content: @Composable () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    Box(Modifier.fillMaxSize().background(t.bg).pointerInput(Unit) { detectTapGestures {} }) { content() }
 }
 
 /** Opens a main place from the tab bar: one copy of it, over All notes (so Back returns there). */
