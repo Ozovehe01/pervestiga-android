@@ -199,6 +199,32 @@ class LinuxBoxTest {
         assertEquals(listOf(".l2s.a", ".l2s.b"), shared())
     }
 
+    /** Files with several names as earlier versions kept them, beside the first name: all of them in one place, with nothing lost when it is stopped anywhere. */
+    @Test fun sharedFilesOfEarlierVersionsAreGathered() {
+        val notes = File(work, "notes"); val store = File(work, "root/.l2s")
+        fun link(at: String, to: String) { val p = File(work, at).apply { parentFile.mkdirs() }; assertEquals(0, ProcessBuilder("ln", "-s", to, p.path).start().waitFor()) }
+        fun old(dir: String, name: String, text: String, count: String, vararg names: String) {
+            File(work, dir).mkdirs(); File(work, "$dir/.l2s.$name.0002").writeText(text)
+            link("$dir/.l2s.$name", "${work.canonicalPath}/$dir$count/.l2s.$name.0002")
+            for (n in names) link(n, "${work.canonicalPath}/$dir/.l2s.$name")
+        }
+        old("notes/a/home/c", "x.1a0001", "x", "", "notes/a/home/c/x", "notes/a/work/x")
+        old("notes/b", "y.2b0001", "y", "/.//.", "notes/b/y1", "notes/b/y2", "notes/b/y3", "root/usr/y4", "root/usr/y5")
+        old("notes/b", "z.3c0001", "z", "/./", "notes/b/z1", "notes/b/z2")
+        // Stopped before: the link is there and the file isn't yet; and the file is there and its names don't know yet.
+        old("notes/c", "s.4d0001", "s", "", "notes/c/s1", "notes/c/s2"); link("root/.l2s/.l2s.s.4d0001", "${store.canonicalPath}/.l2s.s.4d0001.0002")
+        old("notes/c", "t.5e0001", "t", "", "notes/c/t1", "notes/c/t2"); link("root/.l2s/.l2s.t.5e0001", "${store.canonicalPath}/.l2s.t.5e0001.0002"); File(work, "notes/c/.l2s.t.5e0001.0002").renameTo(File(store, ".l2s.t.5e0001.0002"))
+        link("notes/b/mine", "y1"); link("notes/b/nowhere", "/not/there")
+        repeat(2) {
+            gatherShared(listOf(File(work, "root"), notes), store)
+            assertEquals(listOf("s.4d0001.0002", "t.5e0001.0002", "x.1a0001.0002", "y.2b0001.0005", "z.3c0001.0002"), store.list()!!.filter { it.count { c -> c == '.' } == 4 }.map { it.removePrefix(".l2s.") }.sorted())
+            assertEquals(emptyList<String>(), notes.walkTopDown().filter { it.name.startsWith(".l2s.") || it.name == ".pv-link" }.map { it.path }.toList())
+        }
+        File(work, "notes/a/home").deleteRecursivelyNoFollow()
+        for (n in listOf("notes/a/work/x", "notes/b/y1", "notes/b/y2", "notes/b/y3", "root/usr/y4", "root/usr/y5", "notes/b/mine", "notes/b/z1", "notes/b/z2", "notes/c/s1", "notes/c/s2", "notes/c/t1", "notes/c/t2"))
+            assertEquals(n, if (n.endsWith("mine")) "y" else n.substringAfterLast('/').take(1), File(work, n).readText())
+    }
+
     @Test fun anArchiveCantWriteOutsideItsFolder() {
         val into = File(work, "into"); val outside = File(work, "outside").apply { mkdirs() }
         for (bad in listOf(tar(Triple("../x", '0', "a")), tar(Triple("l", '2', outside.path), Triple("l/x", '0', "a")))) {
