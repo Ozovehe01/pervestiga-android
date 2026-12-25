@@ -104,7 +104,9 @@ fun RunOutput(
     val text = outputText(chunks, error)
     val maxH = (screenHeightDp() / 2).dp
     var asPrinted by remember { mutableStateOf(false) }
-    val layout = remember(chunks, running) { if (running) null else printedLayout(chunks) }
+    // By what was printed, not by the list: a run that ends before the next frame fills the same one again.
+    val printed = if (running) null else chunks.toList()
+    val layout = remember(printed) { printed?.let(::printedLayout) }
     Column(Modifier.fillMaxWidth().topLine(t.line).padding(top = 8.dp)) {
         if (layout != null && !asPrinted) {
             if (chunks.isNotEmpty() || error != null) PrintedOutput(layout, error)

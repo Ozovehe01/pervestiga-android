@@ -3,6 +3,10 @@ package app.pervestiga
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -44,5 +48,16 @@ class PrintedOutputTest {
         compose.onNodeWithText("As printed").performScrollTo().performClick()
         compose.onNodeWithText("Laid out").assertExists()
         compose.onNodeWithText("Scores").assertDoesNotExist()
+    }
+
+    /** A run may start and end between two frames, into the same list: what is shown is what it printed. */
+    @Test fun aRunThatEndsAtOnceIsShown() {
+        val out = mutableStateListOf(Chunk(Stream.Stdout, "first\n"))
+        var running by mutableStateOf(false)
+        compose.setContent { PervestigaTheme { RunOutput(out, "", running, RunResult(RunOutcome.Ok, null, 1)) } }
+        compose.onNodeWithText("first").assertExists()
+        compose.runOnUiThread { running = true; out.clear(); out += Chunk(Stream.Stdout, "second\n"); running = false }
+        compose.onNodeWithText("second").assertExists()
+        compose.onNodeWithText("first").assertDoesNotExist()
     }
 }
