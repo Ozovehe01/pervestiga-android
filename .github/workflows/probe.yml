@@ -9,22 +9,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["android-26;google_apis", "android-34;google_apis", "android-35;google_apis_ps16k"]
-    runs-on: macos-15
-    timeout-minutes: 50
+        include:
+          - { on: ubuntu-latest, emu: "6110076", image: "android-28;default" }
+          - { on: ubuntu-latest, emu: "6110076", image: "android-26;default" }
+          - { on: ubuntu-latest, emu: "6466327", image: "android-30;default" }
+          - { on: ubuntu-latest, emu: "7033400", image: "android-30;default" }
+          - { on: ubuntu-latest, emu: "7140946", image: "android-31;default" }
+          - { on: macos-14, emu: "", image: "android-34;default" }
+          - { on: macos-26, emu: "", image: "android-35;google_apis_ps16k" }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
     steps:
       - run: |
-          uname -m; sysctl kern.hv_support hw.ncpu hw.memsize || true
-          H=${ANDROID_HOME:-$HOME/Library/Android/sdk}; export ANDROID_HOME=$H; M=$H/cmdline-tools/latest/bin
-          yes | $M/sdkmanager --licenses >/dev/null 2>&1 || true
-          $M/sdkmanager "platform-tools" "emulator" "system-images;${{ matrix.image }};arm64-v8a" | tail -2
-          echo no | $M/avdmanager create avd -n t -k "system-images;${{ matrix.image }};arm64-v8a" --force | tail -1
-          $H/emulator/emulator -version | head -1
-          ($H/emulator/emulator -avd t -accel off -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 3 > emu.log 2>&1; echo "ended $?" >> emu.log) &
-          for n in $(seq 1 160); do
+          uname -m; H=${ANDROID_HOME:-$HOME/Library/Android/sdk}; export ANDROID_HOME=$H ANDROID_SDK_ROOT=$H; M=$H/cmdline-tools/latest/bin
+          yes 2>/dev/null | $M/sdkmanager --licenses >/dev/null 2>&1 || true
+          $M/sdkmanager "platform-tools" "emulator" "system-images;${{ matrix.image }};arm64-v8a" 2>&1 | tail -2
+          E=$H/emulator
+          if [ -n "${{ matrix.emu }}" ]; then
+            n=emulator-linux-${{ matrix.emu }}; [ ${{ matrix.emu }} = 7140946 ] && n=emulator-linux_x64-7140946
+            curl -fsSL -o e.zip https://dl.google.com/android/repository/$n.zip; unzip -q e.zip -d old; E=$PWD/old/emulator
+            sudo apt-get install -y -qq libpulse0 libgl1 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 >/dev/null 2>&1 || true
+          fi
+          echo no | $M/avdmanager create avd -n t -k "system-images;${{ matrix.image }};arm64-v8a" --force 2>&1 | tail -1
+          export ANDROID_AVD_HOME=$(dirname "$(find $HOME -name t.avd -maxdepth 6 2>/dev/null | head -1)")
+          ($E/emulator -avd t -accel off -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 4 -show-kernel > emu.log 2>&1; echo "ended $?" >> emu.log) &
+          for n in $(seq 1 150); do
             b=$($H/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r'); [ "$b" = 1 ] && break
-            grep -q "^ended" emu.log && break; [ $((n % 12)) = 0 ] && echo "$((n * 15)) s: $($H/platform-tools/adb devices | tail -2 | tr '\n' ' ')"; sleep 15
+            grep -q "^ended" emu.log && break; [ $((n % 12)) = 0 ] && echo "$((n * 15)) s: $($H/platform-tools/adb devices | tail -2 | tr '\n' ' ') $(tail -1 emu.log | cut -c1-120)"; sleep 15
           done
-          echo "booted: ${b:-no} after $SECONDS s"; tail -25 emu.log
-          $H/platform-tools/adb shell 'uname -a; getconf PAGE_SIZE; getprop ro.build.version.sdk; getprop ro.product.cpu.abilist; getenforce' || true
+          echo "booted: ${b:-no} after $SECONDS s"; head -20 emu.log; tail -12 emu.log
+          timeout 60 $H/platform-tools/adb shell 'uname -a; getconf PAGE_SIZE; getprop ro.build.version.sdk; getprop ro.product.cpu.abilist; getenforce' || true
           [ "$b" = 1 ]
