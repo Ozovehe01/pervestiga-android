@@ -42,7 +42,7 @@ echo token >"$T/secret"
 part "folders with any name" new "ALL GOOD" 'cd /work && for d in "a;b=c\d !" "$(printf %0200d 1)"; do echo hi >"$d/f" && (cd "$d" && [ "$(cat f)" = hi ] && ln f g && [ "$(pwd -P)" = "/work/$d" ] && ln -s g l && [ "$(cat l)" = hi ]) || exit 1; done; echo "ALL GOOD"'; [ -f "$odd/f" ] && [ -f "$long/g" ] || failed=1
 part "the app's own files are not there" new "ALL GOOD" "cd /work; ln -s $T/secret l; ln -s ../secret m; ln -s /proc/\$PPID/root$T/secret n; ln -s /proc/self/root o; if cat $T/secret /proc/self/root$T/secret /proc/\$PPID/root$T/secret /proc/self/cwd/../secret l m n o$T/secret /root/../secret 2>/dev/null | grep token; then echo there; elif cat o/etc/debian_version /proc/1/root/etc/debian_version >/dev/null; then echo ALL GOOD; fi"
 part "programs that install themselves, and stopped installs" new "ALL GOOD" 'bash /tmp/get.sh /tmp/get'
-part "GitHub's own program with the app's connection" new "ALL GOOD" 'bash /tmp/gh.sh /tmp/gh'
+part "GitHub's own program with the app's connection" new "ALL GOOD" 'bash /tmp/gh.sh /tmp/gh /tmp/get'
 part "the phone's own folders" new "ALL GOOD" 'bash /tmp/phone-files.sh /sdcard/Documents/test'
 export OLD=1 # Android 9 to 11: kernels without the calls of the last years, which end an app's program there
 part "on an older Android: the app's check" new fine 'cd /work && bash /tmp/check.sh'
