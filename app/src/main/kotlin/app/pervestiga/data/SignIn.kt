@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object SignIn {
     const val ASSISTANT = "Sign in to use the Assistant."
     const val CLOUD = "Sign in to run cells in the cloud."
+    const val TERMINAL = "Sign in to use the cloud terminal."
     /** Joining Pervestiga cloud, and coming back to it. */
     const val STORE = "Projects and notes on every device. Free for now."
     const val BACK = "Welcome back to Pervestiga cloud."

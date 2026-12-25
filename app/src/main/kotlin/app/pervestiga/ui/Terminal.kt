@@ -199,7 +199,10 @@ fun TerminalDock(machines: () -> Machines?, working: Boolean, room: Dp, given: S
                 full = screen * Drawer.MOST - (24 + 44 + KEYS_TALL + (if (both) 48 else 0)).dp,
                 onTall = drawer::toggle,
                 places = if (both) ({
-                    Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { place = it; TerminalKept.place(context, it) }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
+                    Segmented(listOf(Machines.PHONE to "Phone", Machines.CLOUD to "Cloud"), at, { to ->
+                        fun go() { place = to; TerminalKept.place(context, to) }
+                        if (to == Machines.CLOUD) app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.TERMINAL, ::go) else go()
+                    }, name = { if (it == "Phone") "Run on this phone" else "Run in the cloud" })
                 }) else null,
                 given = given.takeIf { at == Machines.CLOUD || all?.cloud == null }, onTaken = onTaken,
                 onClose = onClose,
