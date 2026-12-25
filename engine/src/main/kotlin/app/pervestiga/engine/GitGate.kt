@@ -1,7 +1,16 @@
 package app.pervestiga.engine
 
+import app.pervestiga.core.GITHUB_NOT_CONNECTED
+import app.pervestiga.core.ONLY_READS
 import app.pervestiga.core.gitAsk
+import app.pervestiga.core.gitHubAsk
 import app.pervestiga.core.notAllowed
+import app.pervestiga.core.onlyReads
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -21,10 +30,10 @@ import java.util.concurrent.Executors
 class GitKey(val token: String, val repos: Set<String>)
 
 /**
- * git's way out of the phone's Linux to GitHub (the web's /api/git does this for the cloud's machine). git
- * there asks this, on the phone itself, and the user's key is added here, outside: a program in the
+ * The way out of the phone's Linux to GitHub for git and gh (the web's /api/git does this for the cloud's machine).
+ * They ask this, on the phone itself, and the user's key is added here, outside: a program in the
  * Linux never sees it. The Assistant's push goes through only to a repository the user said yes to; what the
- * user runs themselves ([ownBase]) is up to them. Nothing else of GitHub is reachable. Its address holds a secret made anew each time the app starts, so another app on
+ * user runs themselves ([ownBase]) is up to them. With gh the Assistant only reads. Its address holds a secret made anew each time the app starts, so another app on
  * the phone can't use it.
  */
 class GitGate(
@@ -92,10 +101,11 @@ class GitGate(
         val said = path.substringBefore('/').toByteArray()
         val own = MessageDigest.isEqual(said, ownSecret.toByteArray())
         if (!own && !MessageDigest.isEqual(said, secret.toByteArray())) throw Refused(403, "Not for this program.")
+        gitHubAsk(target.removePrefix("/").substringAfter('/', ""))?.let { return tell(first[0], it, own, heads, from, to) }
         val service = target.substringAfter('?', "").split("&").firstOrNull { it.startsWith("service=") }?.removePrefix("service=")
         val ask = gitAsk(first[0], path.substringAfter('/', ""), service) ?: throw Refused(404, "Not something git asks for.")
         val key = key()
-        if (ask.writes && key == null) { needed(ask.repo, true, own); throw Refused(403, "GitHub isn't connected yet. Connect it in Pervestiga to use it in every note, or run gh auth login to use it in this one. Then run the command again.") }
+        if (ask.writes && key == null) { needed(ask.repo, true, own); throw Refused(403, GITHUB_NOT_CONNECTED) }
         if (ask.writes && !own && ask.repo.lowercase() !in key!!.repos) throw Refused(403, notAllowed(ask.repo))
 
         val out = open(ask.to)
@@ -129,6 +139,63 @@ class GitGate(
             }
             to.flush()
         } finally { out.disconnect() }
+    }
+
+    /** gh's question to GitHub, and all of GitHub's answer. */
+    private fun tell(method: String, at: String, own: Boolean, heads: Map<String, String>, from: InputStream, to: OutputStream) {
+        fun answer(status: Int, message: String) {
+            val said = buildJsonObject { put("message", message) }.toString().toByteArray()
+            to.write("HTTP/1.1 $status Refused\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${said.size}\r\nconnection: close\r\n\r\n".toByteArray()); to.write(said); to.flush()
+        }
+        val sends = heads["content-length"]?.toLongOrNull()?.let { it > 0 } == true || "transfer-encoding" in heads
+        val size = heads["content-length"]?.toLongOrNull()
+        val key = key()
+        val reads = method == "GET" || method == "HEAD"
+        val asks = method == "POST" && at.substringBefore('?') == "https://api.github.com/graphql"
+        // What is asked is read first: closing on it would lose the answer.
+        fun rest() { runCatching { if (sends) { if (size != null) copy(from, Nowhere, size) else chunks(from, Nowhere) } } }
+        if (key == null) { rest(); needed("", !reads && !asks, own); return answer(401, GITHUB_NOT_CONNECTED) }
+        var body: ByteArray? = null
+        if (!own && !reads) {
+            if (!asks || size == null || size > 1_000_000) { rest(); return answer(403, ONLY_READS) }
+            val said = java.io.ByteArrayOutputStream().also { copy(from, it, size) }.toString("UTF-8")
+            // Sent on as it was understood here, so there is no other way to read it.
+            val asked = runCatching { Json.parseToJsonElement(said) as JsonObject }.getOrNull()
+            val query = (asked?.get("query") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (query == null || !onlyReads(query)) return answer(403, ONLY_READS)
+            body = JsonObject(asked.filterKeys { it in setOf("query", "variables", "operationName") }).toString().toByteArray()
+        }
+        val out = open(at)
+        out.requestMethod = method
+        out.connectTimeout = 20_000
+        out.readTimeout = 120_000
+        out.useCaches = false
+        out.instanceFollowRedirects = false // the key goes to GitHub alone: gh follows by itself
+        for ((h, v) in heads) if (h !in NOT_PASSED) out.setRequestProperty(h, v)
+        out.setRequestProperty("accept-encoding", "identity")
+        out.setRequestProperty("authorization", "token ${key.token}")
+        try {
+            val status = try {
+                if (body != null || sends) {
+                    out.doOutput = true
+                    if (body != null) out.setFixedLengthStreamingMode(body.size) else if (size != null) out.setFixedLengthStreamingMode(size) else out.setChunkedStreamingMode(64 * 1024)
+                    out.outputStream.use { if (body != null) it.write(body) else if (size != null) copy(from, it, size) else chunks(from, it) }
+                } else if (!reads && method != "DELETE") { out.doOutput = true; out.setFixedLengthStreamingMode(0); out.outputStream.close() }
+                out.responseCode
+            } catch (_: SocketTimeoutException) { return answer(504, "GitHub didn't answer in time. Try again.") } catch (_: IOException) { return answer(502, "GitHub can't be reached. Check the connection and try again.") }
+            to.write("HTTP/1.1 $status OK\r\n".toByteArray())
+            for ((h, all) in out.headerFields) if (h != null && (h.lowercase() == "content-length" || h.lowercase() !in NOT_PASSED) && !h.startsWith("X-Android", ignoreCase = true)) for (v in all) to.write("$h: $v\r\n".toByteArray())
+            to.write("connection: close\r\n\r\n".toByteArray())
+            if (method != "HEAD") (if (status >= 400) out.errorStream else out.inputStream)?.use { it.copyTo(to) }
+            to.flush()
+        } finally { out.disconnect() }
+    }
+
+    private object Nowhere : OutputStream() { override fun write(b: Int) = Unit; override fun write(b: ByteArray, off: Int, len: Int) = Unit }
+
+    private companion object {
+        /** What is between two ends of one connection, and what the gate says itself. */
+        val NOT_PASSED = setOf("host", "connection", "authorization", "accept-encoding", "content-length", "transfer-encoding", "keep-alive", "expect", "set-cookie", "cookie", "upgrade", "te", "trailer", "proxy-connection", "proxy-authorization")
     }
 
     private fun line(from: InputStream): String {

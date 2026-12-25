@@ -368,8 +368,8 @@ class PhoneMachine(
             amid({ code }, own, {}, onError) { here, folders, env ->
                 onStart()
                 val r = box.run(
-                    // An environment made in the note's folder is the note's.
-                    "p=.venv/bin/python3; [ -x \$p ] || p=python3; exec \$p ${LinuxBox.CELL} ${LinuxBox.CELL_JOB} ${LinuxBox.CELL_OUT}",
+                    // An environment made in the note's folder is the note's. What stands before other programs does so here as in the shell (resources/linux/shell).
+                    "PATH=\${PV_OPEN:+\$PV_OPEN:}\$PATH; p=.venv/bin/python3; [ -x \$p ] || p=python3; exec \$p ${LinuxBox.CELL} ${LinuxBox.CELL_JOB} ${LinuxBox.CELL_OUT}",
                     work.files, LinuxBox.WORK, timeoutMs, env - "CI" + CELL_ENV, folders = folders + mapOf(LinuxBox.CELL_JOB to job, LinuxBox.CELL_OUT to out), onError = onError, onOutput = onOutput,
                 )
                 savedFrom(out, here)

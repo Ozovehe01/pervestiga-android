@@ -70,6 +70,17 @@ class LinuxTest {
         assertTrue(!File(context.filesDir, "linux/github").exists())
     }
 
+    /** GitHub's program goes to GitHub itself by the app's connection. The key here is nobody's, which is what GitHub answers. */
+    @Test fun ghGoesByTheAppsConnection() {
+        app.pervestiga.engine.GitGate({ app.pervestiga.engine.GitKey("gho_nobodys0000000000000000000000000000", emptySet()) }).let { gate ->
+            try {
+                val config = app.pervestiga.core.gitConfig(gate.ownBase, app.pervestiga.core.GitUser("nobody"))
+                sh("cat > /tmp/gc <<'X'\n$config\nX\nexport GIT_CONFIG_SYSTEM=/tmp/gc PATH=/usr/local/lib/pervestiga/bin/.open:\$PATH; gh --version; gh api user; gh api -X PATCH user -f name=x; gh api -X POST user/repos -f name=x", timeoutMs = 300_000).first
+                    .let { assertTrue(it, "gh version" in it && Regex("Bad credentials \\(HTTP 401\\)").findAll(it).count() == 3) }
+            } finally { gate.close() }
+        }
+    }
+
     @Test fun stopsWhatItStarted() {
         val (_, end) = sh("(sleep 45) & sleep 46", timeoutMs = 2_000)
         assertTrue(end.timedOut && end.elapsedMs < 8_000)
