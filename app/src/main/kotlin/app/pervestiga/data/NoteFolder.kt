@@ -67,6 +67,10 @@ object NoteFolder {
     /** How many notes from before the app was uninstalled are there and can't be opened yet ([SOME] when that isn't known). */
     val waiting: StateFlow<Int> = _waiting.asStateFlow()
 
+    private val _barred = MutableStateFlow(false)
+    /** Whether Android has to be asked before what is there can be kept up to date (NoteKeeper.keep). */
+    val barred: StateFlow<Boolean> = _barred.asStateFlow()
+
     private val _left = MutableStateFlow(0)
     /** How many files the phone has no room to keep twice. */
     val left: StateFlow<Int> = _left.asStateFlow()
@@ -76,7 +80,7 @@ object NoteFolder {
 
     fun setOn(on: Boolean) {
         prefs.edit().putBoolean(KEY_ON, on).apply()
-        Backend.scope.launch { if (on) { quietly { find() }; everything() } else quietly { locked { keeper.stop() } } }
+        Backend.scope.launch { if (on) { quietly { find() }; everything() } else quietly { locked { keeper.stop(); _barred.value = false } } }
     }
 
     // ------------------------------------------------------------------ keeping them there
@@ -119,7 +123,7 @@ object NoteFolder {
             val note = Offline.read().notes[id] ?: continue
             // Its folder says what the note says, whether it was opened or not.
             if (note.deletedAt == null && !isMemoryNote(note.title, note.parentId)) NoteBooks.inStep(id, tell = false)
-            quietly { locked { val d = Offline.read(); if (id in d.notes) keeper.keep(d, id, account()) } }
+            quietly { locked { val d = Offline.read(); if (id in d.notes && !keeper.keep(d, id, account())) _barred.value = true } }
         }
         // Not over the projects of notes that are still to be found.
         locked { if (_waiting.value == 0) keeper.keepProjects(Offline.read(), account()); _left.value = keeper.left }
@@ -153,7 +157,10 @@ object NoteFolder {
             else if (open) { fromMarkdown(); prefs.edit().putBoolean(KEY_LOOKED, true).apply() }
         }
         _waiting.value = if (open) 0 else (ids.size - kept.size).takeIf { it > 0 } ?: if (prefs.getBoolean(KEY_LOOKED, false)) 0 else SOME
+        _barred.value = barredNow()
     }
+
+    private fun barredNow() = Build.VERSION.SDK_INT >= 30 && isOn && !PhoneActions.allFiles(app) && keeper.barred()
 
     private suspend fun take(kept: List<KeptNote>, f: (LocalData) -> LocalData) {
         Offline.update(f)
@@ -183,7 +190,14 @@ object NoteFolder {
     }
 
     /** The app is in front: the user may have said yes on Android's own page. */
-    fun look() { if (_waiting.value != 0) Backend.scope.launch { quietly { if (PhoneActions.allFiles(app)) find() } } }
+    fun look() {
+        Backend.scope.launch {
+            quietly {
+                if (!PhoneActions.allFiles(app)) locked { _barred.value = barredNow() }
+                else if (_waiting.value != 0 || _barred.value) { find(); everything() }
+            }
+        }
+    }
 
     /** Before Android 11, asks once, when there is something to keep or to find: a note is only safe there. */
     suspend fun askOnce() {

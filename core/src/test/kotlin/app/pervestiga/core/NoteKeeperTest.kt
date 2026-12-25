@@ -113,6 +113,21 @@ class NoteKeeperTest {
         assertEquals("1,2", File(own, "${folder(a)}/data/x.csv").readText())
     }
 
+    @Test fun whatAndroidTookAwayIsSaidAndLeftAlone() {
+        files()
+        val k = keeper(); k.all(data)
+        assertFalse(k.barred())
+        val record = File(root, ".pervestiga/notes/$a/note.json")
+        val text = record.readText()
+        record.delete(); record.mkdirs() // there, and not to be opened
+        write("${folder(a)}/data/x.csv", "3,4,5")
+        assertFalse(k.keep(data, a, null)); assertTrue(k.keep(data, b, null)); assertTrue(k.barred())
+        assertEquals("1,2", File(root, "Vision - CNNs/Warmup sweep/data/x.csv").readText())
+        record.delete(); record.writeText(text) // Android has the user's yes
+        assertFalse(k.barred()); assertTrue(k.keep(data, a, null))
+        assertEquals("3,4,5", File(root, "Vision - CNNs/Warmup sweep/data/x.csv").readText())
+    }
+
     @Test fun aFolderTheAppLostStaysThere() {
         files()
         val k = keeper(); k.all(data)

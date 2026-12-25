@@ -77,12 +77,17 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
 
     // ------------------------------------------------------------------ putting them there
 
-    /** Brings what is there of a note up to date with it. [account]: who is signed in. */
-    fun keep(d: LocalData, id: String, account: String?) {
-        val note = d.notes[id] ?: return forget(id)
+    /**
+     * Brings what is there of a note up to date with it. [account]: who is signed in. False when Android lets the
+     * app no longer write there: installed again within seconds, it has its old files as its own until Android has
+     * taken note that they were left behind.
+     */
+    fun keep(d: LocalData, id: String, account: String?): Boolean {
+        val note = d.notes[id] ?: return true.also { forget(id) }
         val record = File(notes, id)
         // From before the app was installed again, and not brought back yet: it isn't written over.
-        if (id !in puts && id !in gone && record.exists()) return
+        if (id !in puts && id !in gone && record.exists()) return true
+        if (id in puts && barred(File(record, NOTE_RECORD))) return false
         if (gone.remove(id)) saveGone()
         ready()
         val had = puts[id] ?: Put().also { save(id, it) }
@@ -111,14 +116,19 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
         val own = mirror(mine, mine.keys.associateWith { it }, File(record, OWN_DIR), now.own)
         now = now.copy(files = files.put, own = own.put, left = files.left + own.left)
         if (now != puts[id]) save(id, now)
+        return true
     }
+
+    /** Whether a note that is in the app can't be kept up to date there, as [keep] says of one. */
+    fun barred(): Boolean = puts.keys.any { barred(File(notes, "$it/$NOTE_RECORD")) }
+    private fun barred(f: File) = f.exists() && runCatching { f.inputStream().close() }.isFailure
 
     /** The projects, whose notes may be few or none. */
     fun keepProjects(d: LocalData, account: String?) {
         val text = keptJson.encodeToString(KeptProjects.serializer(), KeptProjects(d.projects, d.phone.filterTo(HashSet()) { id -> d.projects.any { it.id == id } }, account.takeIf { d.all }))
-        if (text == projects) return
+        if (text == projects || barred(File(records, PROJECTS))) return
         ready()
-        put(File(records, "projects.json"), text)
+        put(File(records, PROJECTS), text)
         projects = text
     }
 
@@ -138,7 +148,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
     /** The app's records go, and the notes' folders stay as they are: they aren't kept up to date any more. */
     fun stop() {
         for (id in puts.keys.toList()) { File(notes, id).deleteRecursively(); save(id, puts.getValue(id).copy(record = null, own = emptyMap())) }
-        File(records, "projects.json").delete()
+        File(records, PROJECTS).delete()
         projects = null
     }
 
@@ -267,7 +277,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
     /** A note's record; null when it can't be read, or isn't one. */
     fun read(id: String): KeptNote? = read<KeptNote>(File(notes, "$id/$NOTE_RECORD"))?.takeIf { k -> k.note.id == id && k.cells.all { it.noteId == id && isPlain(it.id) } }
 
-    fun readProjects(): KeptProjects = read<KeptProjects>(File(records, "projects.json")) ?: KeptProjects()
+    fun readProjects(): KeptProjects = read<KeptProjects>(File(records, PROJECTS)) ?: KeptProjects()
 
     /** Puts a note's files back where the app works with them. What the app has already stays as it is. */
     fun bring(k: KeptNote) {
@@ -290,6 +300,8 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
             if (path == "machines/$id/note.json" && !work.isDirectory) return@forEach
             back(f, File(app, f.relativeTo(own).invariantSeparatorsPath))
         }
+        // Android took them away meanwhile (see keep), so some may be missing here: the rest comes another time.
+        if (barred(File(notes, "$id/$NOTE_RECORD"))) return
         // Its folder there goes on being its folder, and is written again: until then the files are nobody's to Android.
         save(id, Put(k.folder.takeIf { folder != null }))
     }
@@ -331,6 +343,7 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
 
     private companion object {
         const val NOTE_RECORD = "note.json"
+        const val PROJECTS = "projects.json"
         const val OWN_DIR = "app"
         val ID = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
         fun isId(s: String) = ID.matches(s)

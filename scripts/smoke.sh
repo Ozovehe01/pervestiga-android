@@ -91,7 +91,10 @@ adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.L
 seek "Phone only" 30; alive; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^42"; echo "note, code and output are still there: ok"
 # Uninstalled and installed again: the note is found by itself, and opened once Android has the user's yes.
 adb shell find /sdcard/Documents/Pervestiga -type f | sort | tee smoke/notes-folder.txt
-adb uninstall app.pervestiga; adb install "$APK"
+adb logcat -c; adb uninstall app.pervestiga
+# As when some time has passed: Android has seen that the files were left behind.
+for _ in $(seq 30); do adb logcat -d | grep -q "Orphaned .*app.pervestiga" && break; sleep 1; done
+adb install "$APK"
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.pervestiga/.MainActivity
 waitfor "Open my note" 40; alive; shot 1g-installed-again
 tap "Open my note"; sleep 2; shot 1h-androids-question; waitfor "^Allow access to manage" 15; tap "^Allow access to manage"

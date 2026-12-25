@@ -75,13 +75,15 @@ class InstalledAgainTest {
     @Test fun step2_itSaysThatTheyAreThere() = runBlocking {
         step("installed")
         assertFalse(PhoneActions.allFiles(context))
-        assertTrue(Offline.read().notes.isEmpty())
-        until("Saying so") { NoteFolder.waiting.value == if (Build.VERSION.SDK_INT >= 30) 2 else NoteFolder.SOME }
-        if (Build.VERSION.SDK_INT < 30) return@runBlocking
+        if (Build.VERSION.SDK_INT < 30) { until("Saying so") { NoteFolder.waiting.value == NoteFolder.SOME }; return@runBlocking }
+        // Installed again within seconds it may still have them as its own, and loses them once Android has seen to the uninstall.
+        until("Saying so") { NoteFolder.look(); NoteFolder.waiting.value == 2 || NoteFolder.barred.value }
+        val back = NoteFolder.barred.value
+        println("They were ${if (back) "open for a moment" else "waiting"}")
         // A note of the same name, made meanwhile, leaves the other alone.
         Offline.update { d -> d.copy(notes = d.notes + (c to Note(c, PHONE_OWNER, title = "Loose", notes = "New", createdAt = t0, updatedAt = t0)), phone = d.phone + c) }
         until("The new note's folder") { File(root, "Notes/Loose cccccc/note.md").isFile }
-        assertEquals(2, NoteFolder.waiting.value)
+        if (!back) assertEquals(2, NoteFolder.waiting.value)
     }
 
     @Test fun step3_theyAreBack() = runBlocking {
@@ -97,7 +99,7 @@ class InstalledAgainTest {
         assertTrue(File(dir, "go.sh").canExecute())
         assertEquals("a figure", app.pervestiga.data.OutputStore.bytes(outputs, "fig.png").decodeToString())
         assertEquals("What was said", AssistantCache.here(a)?.summary)
-        until("Nothing left to open") { NoteFolder.waiting.value == 0 }
+        until("Nothing left to open") { NoteFolder.waiting.value == 0 && !NoteFolder.barred.value }
         // Its folder in Documents goes on being its folder.
         File(dir, "data/x.csv").writeText("3,4,5"); NoteBooks.inStep(a)
         until("The change") { File(root, "Vision - CNNs/Warmup sweep/data/x.csv").readText() == "3,4,5" }

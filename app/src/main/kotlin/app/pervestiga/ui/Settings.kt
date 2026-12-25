@@ -371,7 +371,9 @@ private fun NotesFolderRow() {
         color = t.faint,
     )
     if (on && left > 0) Muted("$left ${if (left == 1) "file isn’t" else "files aren’t"} there: this phone is short of space.", Modifier.padding(bottom = 14.dp), color = t.faint)
+    val barred by app.pervestiga.data.NoteFolder.barred.collectAsState()
     if (on && waiting != 0) FoundNotes(waiting, Modifier.padding(bottom = 14.dp), null)
+    else if (on && barred) BarredNotes(Modifier.padding(bottom = 14.dp), null)
 }
 
 /** Notes from before the app was uninstalled, which Android lets it open only with the user's yes. */
@@ -380,6 +382,13 @@ fun FoundNotes(n: Int, modifier: Modifier, onDismiss: (() -> Unit)?) = Notice(
     when (n) { app.pervestiga.data.NoteFolder.SOME -> "Your notes are still on this phone."; 1 -> "Your note is still on this phone."; else -> "Your $n notes are still on this phone." } +
         " Android asks you once to let Pervestiga open ${if (n == 1) "it" else "them"}.",
     modifier, listOf(NoticeAction(if (n == 1) "Open my note" else "Open my notes") { app.pervestiga.data.Backend.scope.launch { runCatching { app.pervestiga.data.NoteFolder.open() } } }), onDismiss, error = false,
+)
+
+/** The notes are in the app, and Android no longer lets it write to their folders (NoteKeeper.keep). */
+@Composable
+fun BarredNotes(modifier: Modifier, onDismiss: (() -> Unit)?) = Notice(
+    "Your notes are back. Android asks you once to let Pervestiga keep them up to date in Documents.",
+    modifier, listOf(NoticeAction("Allow") { app.pervestiga.data.Backend.scope.launch { runCatching { app.pervestiga.data.NoteFolder.open() } } }), onDismiss, error = false,
 )
 
 /**
