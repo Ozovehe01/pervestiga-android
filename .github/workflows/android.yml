@@ -126,8 +126,42 @@ jobs:
           name: python-sci-${{ matrix.abi }}
           path: build/python-sci/${{ matrix.abi }}/*.whl
 
+  pvroot:
+    # The engine that runs the workspace's Linux on 64-bit ARM phones (pvroot/), built once: what is tested is what is shipped.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/build-pvroot.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pvroot
+          path: app/src/main/jniLibs
+
+  pvroot-tests:
+    # As the app uses it, and the engine's own tests on it: no Android emulator runs on arm64 here.
+    needs: pvroot
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pvroot
+          path: app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: |
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libpvroot*.so
+          sudo apt-get update -qq && sudo apt-get install -y -qq gawk libtalloc-dev fuse3 libfuse3-dev
+          bash scripts/test-pvroot.sh
+      - name: The engine's tests on it
+        run: |
+          cp build/linux-host/linux.txz app/src/main/jniLibs/arm64-v8a/liblinux.so; cp build/linux-host/proot-phone build/linux-host/proot
+          ./gradlew --no-daemon -PcoreOnly -Plinux.fast :engine:test
+
   build:
-    needs: [ruff, python-armv7, python-sci]
+    needs: [ruff, python-armv7, python-sci, pvroot]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -182,8 +216,14 @@ jobs:
           name: ruff-android
           path: app/src/main/jniLibs
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: pvroot
+          path: app/src/main/jniLibs
+
       - name: The workspace's Linux (PRoot, Debian with Python; pinned) for the app and for the tests here
         run: |
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libpvroot*.so
           sudo apt-get update -qq && sudo apt-get install -y -qq gawk
           bash scripts/fetch-linux.sh & fetch=$!
           bash scripts/build-proot-android.sh
@@ -374,7 +414,7 @@ jobs:
 
   release:
     # Only an APK that passed the emulator checks is published.
-    needs: [build, smoke, armv7, android15, android10, phone-files]
+    needs: [build, smoke, armv7, android15, android10, phone-files, pvroot-tests]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

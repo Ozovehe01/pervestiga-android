@@ -79,14 +79,15 @@ class LinuxBox(
         val one = fast?.takeIf { it.launcher.canExecute() && it.library.isFile } ?: return@lazy null
         val key = "${one.launcher.length()} ${one.library.length()} ${System.getProperty("os.version")} $version"
         val said = runCatching { engine.readText() }.getOrDefault("")
-        if (!said.startsWith("$key ")) engine.writeText("$key ${if (runCatching { works(one) }.getOrDefault(false)) "yes" else "no"}")
+        // Cut short (Android froze or ended it) says nothing about the engine: the next start tries once more.
+        if (said != "$key yes" && said != "$key no") engine.writeText("$key " + when (runCatching { works(one) }.getOrDefault(false)) { true -> "yes"; false -> "no"; null -> if (said == "$key again") "no" else "again" })
         one.takeIf { engine.readText() == "$key yes" }
     }
     /** What runs programs here now. */
     val quickly: Boolean get() = ready && quick != null
 
-    /** What people's programs lean on, done in the system itself (resources/linux/check). */
-    private fun works(one: Fast): Boolean {
+    /** What people's programs lean on, done in the system itself (resources/linux/check). Null: it didn't get to its end. */
+    private fun works(one: Fast): Boolean? {
         val at = File(home, "check").apply { deleteRecursivelyNoFollow(); mkdirs() }
         try {
             for (name in listOf("work", "home", "run")) File(at, name).mkdirs()
@@ -98,7 +99,7 @@ class LinuxBox(
             val ended = p.waitFor(60, TimeUnit.SECONDS)
             if (!ended) p.destroyForcibly()
             for (n in 1..20) { val left = startedIn(File(at, "run")); if (left.isEmpty()) break; left.forEach { runCatching { signal(it, SIGKILL) } }; Thread.sleep(20) }
-            return ended && p.exitValue() == 0 && out.readText().trim().endsWith("fine")
+            return if (!ended || p.exitValue() == KILLED) null else p.exitValue() == 0 && out.readText().trim().endsWith("fine")
         } finally { runCatching { at.deleteRecursivelyNoFollow() } }
     }
 
