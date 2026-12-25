@@ -1,4 +1,4 @@
-# What people's programs lean on, for LinuxBox to see whether the faster engine works on this phone. Ends with "fine".
+# What people's programs lean on. Ends with "fine".
 set -e
 trap 'echo "line $LINENO"' ERR
 cd /work

@@ -33,6 +33,15 @@
  
 --- a/patch.c
 +++ b/patch.c
+@@ -25,7 +25,7 @@
+ extern void fr_common(void);
+ extern unsigned long fr_pg; extern uint8_t fr_tab[512]; extern char fr_switch, fr_use_tpidr; /* translate.c */
+ static int patched, main_sites;
+-extern char fr_trace_file[300]; extern unsigned long fr_libc_lo; extern const char *(*fr_where)(unsigned long, char *, int); extern char fr_env_trace[320], fr_launch[300], fr_env_launch[320], fr_env_binds[8192], fr_bind_v[48][128], fr_bind_h[48][256]; extern int fr_nbind; extern long fr_uid;
++extern char fr_trace_file[300]; extern unsigned long fr_libc_lo; extern const char *(*fr_where)(unsigned long, char *, int); extern char fr_env_trace[320], fr_launch[300], fr_env_launch[320], fr_env_binds[65536], fr_bind_v[128][320], fr_bind_h[128][1024]; extern int fr_nbind; extern long fr_uid;
+ extern char fr_errs, fr_errs_file[300], fr_env_errs[320]; void fr_errlog(long nr, long res, long a0, const char *path);
+ extern char fr_trace, fr_exe[512], fr_root[256], fr_env_root[300], fr_env_shim[600], fr_env_lib[4200], fr_shim[600], fr_libpath[4096];
+ extern size_t fr_rootlen; void fr_exec_mark(void);
 @@ -386,7 +386,7 @@
  static int nseen;
  static volatile int patch_lk; /* dlopen in two threads: the list of sites and [seen] are shared */
@@ -42,15 +51,23 @@
    for (int i = 0; i < nseen; i++) if (seen[i] == info->dlpi_addr) return 0;
    if (nseen < (int)(sizeof seen / sizeof seen[0])) seen[nseen++] = info->dlpi_addr;
    if (later) patch_obj(info);
-@@ -458,7 +458,7 @@
-     const char *eq = strchr(bi, '='), *end = strchr(bi, ';');
-     if (!end) end = bi + strlen(bi);
-     if (eq && eq < end && (size_t)(eq - bi) < sizeof fr_bind_v[0] && (size_t)(end - eq - 1) < sizeof fr_bind_h[0]) {
+@@ -453,15 +453,7 @@
+   { extern void fr_guard_init(const char *, const char *); fr_guard_init(getenv("FR_GUARD"), getenv("FR_GUARD_ROOT")); }
+   { extern char fr_dac; const char *dv = getenv("FR_DAC"); fr_dac = dv && dv[0] == '1'; }
+   const char *bi = getenv("FR_BINDS");
+-  if (bi && strlen(bi) < 8000) snprintf(fr_env_binds, sizeof fr_env_binds, "FR_BINDS=%s", bi);
+-  while (bi && *bi && fr_nbind < 48) { /* "virt=host;virt=host" */
+-    const char *eq = strchr(bi, '='), *end = strchr(bi, ';');
+-    if (!end) end = bi + strlen(bi);
+-    if (eq && eq < end && (size_t)(eq - bi) < sizeof fr_bind_v[0] && (size_t)(end - eq - 1) < sizeof fr_bind_h[0]) {
 -      memcpy(fr_bind_v[fr_nbind], bi, eq - bi); memcpy(fr_bind_h[fr_nbind], eq + 1, end - eq - 1); fr_nbind++;
-+      memcpy(fr_bind_v[fr_nbind], bi, eq - bi); memcpy(fr_bind_h[fr_nbind], eq + 1, end - eq - 1); { extern void fr_bind_new(void); fr_bind_new(); }
-     }
-     bi = *end ? end + 1 : end;
-   }
+-    }
+-    bi = *end ? end + 1 : end;
+-  }
++  { extern void fr_binds(const char *); if (bi && strlen(bi) < sizeof fr_env_binds - 16) { snprintf(fr_env_binds, sizeof fr_env_binds, "FR_BINDS=%s", bi); fr_binds(bi); } }
+   { extern char fr_kexec, fr_via[300], fr_env_via[320]; const char *kv = getenv("FR_KEXEC"), *vi = getenv("FR_VIA"); fr_kexec = !(kv && kv[0] == '0' && kv[1] != 'v'); /* 0v: FR_VIA (do_execve) */
+     if (vi && strlen(vi) < sizeof fr_via) { strcpy(fr_via, vi); snprintf(fr_env_via, sizeof fr_env_via, "FR_VIA=%s", vi); } } /* do_execve: the kexec path */
+   const char *la = getenv("FR_LAUNCH");
 --- a/pathnr.h
 +++ b/pathnr.h
 @@ -1,3 +1,3 @@
@@ -60,17 +77,52 @@
  #define FR_NPATH (sizeof FR_PATHNR / sizeof *FR_PATHNR)
 --- a/static.c
 +++ b/static.c
-@@ -87,7 +87,7 @@
-       fr_bind_v[fr_nbind][eq - bi] = 0;
-       for (const char *q = eq + 1; q < end; q++) fr_bind_h[fr_nbind][q - eq - 1] = *q;
-       fr_bind_h[fr_nbind][end - eq - 1] = 0;
+@@ -11,7 +11,7 @@
+ typedef uint32_t u32;
+ 
+ extern char fr_root[256], fr_env_root[300], fr_env_shim[600], fr_env_lib[4200], fr_shim[600], fr_libpath[4096], fr_env_trace[320], fr_errs, fr_errs_file[300], fr_env_errs[320];
+-extern char fr_launch[300], fr_env_launch[320], fr_env_binds[8192], fr_bind_v[48][128], fr_bind_h[48][256], fr_exe[512], fr_trace_file[300];
++extern char fr_launch[300], fr_env_launch[320], fr_env_binds[65536], fr_bind_v[128][320], fr_bind_h[128][1024], fr_exe[512], fr_trace_file[300];
+ extern char fr_trace, fr_switch, fr_cache[300]; void fr_cache_init(const char *);
+ extern size_t fr_rootlen;
+ extern int fr_nbind;
+@@ -77,20 +77,7 @@
+   cat(fr_env_lib, sizeof fr_env_lib, "FR_LIBPATH=", lib);
+   if (tv) { fr_trace = 1; cat(fr_env_trace, sizeof fr_env_trace, "FR_TRACE=", tv); if (tv[0] == '/' && sl(tv) < sizeof fr_trace_file) put(fr_trace_file, sizeof fr_trace_file, tv); }
+   if (ev) { fr_errs = 1; cat(fr_env_errs, sizeof fr_env_errs, "FR_ERRS=", ev); if (ev[0] == '/' && sl(ev) < sizeof fr_errs_file) put(fr_errs_file, sizeof fr_errs_file, ev); }
+-  if (bi && sl(bi) < 8000) cat(fr_env_binds, sizeof fr_env_binds, "FR_BINDS=", bi);
+-  while (bi && *bi && fr_nbind < 48) { /* "virt=host;virt=host" */
+-    const char *eq = bi, *end = bi;
+-    while (*eq && *eq != '=' && *eq != ';') eq++;
+-    while (*end && *end != ';') end++;
+-    if (*eq == '=' && eq < end && (size_t)(eq - bi) < sizeof fr_bind_v[0] && (size_t)(end - eq - 1) < sizeof fr_bind_h[0]) {
+-      for (const char *q = bi; q < eq; q++) fr_bind_v[fr_nbind][q - bi] = *q;
+-      fr_bind_v[fr_nbind][eq - bi] = 0;
+-      for (const char *q = eq + 1; q < end; q++) fr_bind_h[fr_nbind][q - eq - 1] = *q;
+-      fr_bind_h[fr_nbind][end - eq - 1] = 0;
 -      fr_nbind++;
-+      { extern void fr_bind_new(void); fr_bind_new(); }
-     }
-     bi = *end ? end + 1 : end;
-   }
+-    }
+-    bi = *end ? end + 1 : end;
+-  }
++  { extern void fr_binds(const char *); if (bi && sl(bi) < sizeof fr_env_binds - 16) { cat(fr_env_binds, sizeof fr_env_binds, "FR_BINDS=", bi); fr_binds(bi); } }
+   fr_cache_init(ca);
+   if (la && sl(la) < sizeof fr_launch) { put(fr_launch, sizeof fr_launch, la); cat(fr_env_launch, sizeof fr_env_launch, "FR_LAUNCH=", la); }
+   if (exe && sl(exe) < sizeof fr_exe) put(fr_exe, sizeof fr_exe, exe);
 --- a/translate.c
 +++ b/translate.c
+@@ -32,9 +32,9 @@
+ char fr_via[300], fr_env_via[320]; /* FR_VIA: tests only. A launcher built as static-PIE that FR_LAUNCH maps (a new launcher with no APK) */
+ int (*fr_exec_map)(unsigned long addr, unsigned long len, long fd, unsigned long off); /* static.c (the launcher with FR_KEXEC); 0 in the shim */
+ int (*fr_exec_same)(unsigned long addr, unsigned long len, long fd, unsigned long off); /* static.c fr_patched */
+-char fr_env_binds[8192];
+-#define MAXBIND 48 /* proot-distro passes about 30 binds (Termux); 16 is too few */
+-char fr_bind_v[MAXBIND][128], fr_bind_h[MAXBIND][256]; /* FR_BINDS="/sdcard=/storage/emulated/0;..." : a path of the root that is a path of the phone */
++char fr_env_binds[65536];
++#define MAXBIND 128 /* proot-distro passes about 30 binds (Termux); 16 is too few */
++char fr_bind_v[MAXBIND][320], fr_bind_h[MAXBIND][1024]; /* FR_BINDS="/sdcard=/storage/emulated/0;..." : a path of the root that is a path of the phone */
+ int fr_nbind;
+ long fr_uid; /* the real uid of the app: the root sees it as 0 */
+ 
 @@ -464,9 +464,11 @@
      size_t pl = base > 1 ? base - 1 : 0;                               /* the parent of the bind in the root */
      fdlink(rest, dfd);
@@ -95,7 +147,7 @@
 +   phone: "python3 -m venv" there made a python that was not found, and a link to a file of the app opened that file. */
 +static int own(int i) { return !passthru(fr_bind_v[i]); }
 +static int own_at(const char *v) { for (int i = 0; i < fr_nbind; i++) if (own(i) && eqs(v, fr_bind_v[i])) return i; return -1; }
-+static int own_in(const char *p, char (*const at)[256], char (*const at2)[128]) { /* the own bind with the longest place that [p] is in */
++static int own_in(const char *p, char (*const at)[1024], char (*const at2)[320]) { /* the own bind with the longest place that [p] is in */
 +  int f = -1; size_t fl = 0;
 +  for (int i = 0; i < fr_nbind; i++) {
 +    const char *h = at ? at[i] : at2[i]; size_t l = slen(h);
@@ -125,7 +177,7 @@
            if (lnk[0] == '/') mcopy(out, lnk, n2 + 1);
            else { size_t d = slen(out); while (d && out[d - 1] != '/') d--; if (d + (size_t)n2 + 1 < PATHMAX) mcopy(out + d, lnk, n2 + 1); } /* a relative path: from the folder of the name */
          }
-@@ -582,6 +600,102 @@
+@@ -582,6 +600,118 @@
    return 0;
  }
  
@@ -142,10 +194,26 @@
 +  __asm__ volatile("dsb ish\n\tisb" : : : "memory");
 +}
 +static char fr_ph[MAXBIND]; static int fr_nph; static uint64_t ph_devs[MAXBIND];
-+void fr_bind_new(void) {
-+  size_t n = slen(fr_bind_h[fr_nbind]);
-+  if (n > 1 && fr_bind_h[fr_nbind][n - 1] == '!') { fr_bind_h[fr_nbind][n - 1] = 0; fr_ph[fr_nbind] = 1; fr_nph++; }
-+  fr_nbind++;
++/* "place=folder;place=folder". A "\" before a sign takes it as it is, for names with ";", "=", "!" or "\"; a bare "!" at the end: the phone's own storage. */
++static int bind_part(const char **p, char stop, char *out, size_t size, int *mark) {
++  size_t n = 0; const char *q = *p; *mark = 0;
++  for (; *q && *q != ';' && *q != stop; q++) {
++    *mark = *q == '!' && (!q[1] || q[1] == ';'); if (*mark) continue;
++    if (*q == '\\' && q[1]) q++;
++    if (n + 1 < size) out[n] = *q;
++    n++;
++  }
++  *p = q; if (n + 1 > size) return 0;
++  out[n] = 0; return n > 0;
++}
++void fr_binds(const char *p) {
++  while (*p && fr_nbind < MAXBIND) {
++    int m, ok = bind_part(&p, '=', fr_bind_v[fr_nbind], sizeof fr_bind_v[0], &m) && *p == '=';
++    if (*p == '=') { p++; ok = bind_part(&p, ';', fr_bind_h[fr_nbind], sizeof fr_bind_h[0], &m) && ok; }
++    if (ok) { if (m) { fr_ph[fr_nbind] = 1; fr_nph++; } fr_nbind++; }
++    while (*p && *p != ';') p++;
++    if (*p) p++;
++  }
 +}
 +#define PH_HEAD "This is a link made in a Linux terminal. It leads to:\n"
 +#define PH_HL ((long)sizeof(PH_HEAD) - 1)
@@ -228,7 +296,7 @@
  // 0: out holds the real path. 1: leave the path as it is. < 0: -errno.
  static long resolve(long dfd, const char *p, int follow, char *out, char *rest, char *lnk) {
    const int force_abs = follow & FORCE_ABS, keep_l2s = follow & KEEP_L2S, keep_slash = follow & KEEP_SLASH, no_last_lnk = follow & NO_LAST_LNK;
-@@ -593,17 +707,24 @@
+@@ -593,17 +723,24 @@
    const size_t rtl = fr_rootlen;
    /* /proc/self/root is the root of this process: the kernel link leads to the root of the phone. Not the link itself (lstat, readlink). */
    if (unlikely(p[0] == '/' && p[1] == 'p')) {
@@ -254,7 +322,7 @@
        mcopy(out, fr_bind_h[bi], hl); mcopy(out + hl, q, tl + 1);
        return 0;
      }
-@@ -613,6 +734,7 @@
+@@ -613,6 +750,7 @@
      if (!*q) {
        if (no_last_lnk) return 1;
        long n = sc(78, dfd, (long)p, (long)lnk, PATHMAX - 1, 0, 0);
@@ -262,7 +330,7 @@
        if (n < 0) return 1;
        if (!follow) {
          long b = n; while (b > 0 && lnk[b - 1] != '/') b--;
-@@ -620,7 +742,6 @@
+@@ -620,7 +758,6 @@
        }
      }
    }
@@ -270,7 +338,7 @@
    if (p[0] == '/') {
      /* A path with ".." is not judged by its prefix ("/proc/../etc" is in the root): the walk below finds the pass-through and bind names. */
      int ur = pre(p, rt) && (!p[rtl] || p[rtl] == '/');
-@@ -646,7 +767,8 @@
+@@ -646,7 +783,8 @@
      }
      if (n < 0) return 1;
      out[n] = 0;
@@ -280,7 +348,7 @@
        /* The folder is a pass-through folder or a bind: its ".." must lead to the virtual parent, not to the phone folder. A path with no ".." stays as it is. */
        if (!dd) return 1;
        size_t vl = vcwd(out, rest);
-@@ -661,6 +783,7 @@
+@@ -661,6 +799,7 @@
      } else len = n;
    }
    if (!inrest) { if (pl0 >= PATHMAX) return -ENAMETOOLONG_; mcopy(rest, p, pl0 + 1); }
@@ -288,7 +356,7 @@
    char *rp = rest;
    int links = 0;
    for (;;) {
-@@ -677,9 +800,16 @@
+@@ -677,9 +816,16 @@
          if (sr < 0) return sr;
          if ((((uint32_t *)sb)[4] & 0170000) != 0040000) return -20; /* ENOTDIR */
        }
@@ -307,7 +375,7 @@
        len = i; continue;
      }
      const char *after = rp; while (*after == '/') after++;
-@@ -687,13 +817,23 @@
+@@ -687,13 +833,23 @@
      size_t prev = len;
      if (len + 1 + cl >= PATHMAX) return -ENAMETOOLONG_;
      out[len++] = '/'; mcopy(out + len, c, cl); len += cl; out[len] = 0;
@@ -332,7 +400,7 @@
        if (passthru(lnk)) { mcopy(out, lnk, slen(lnk) + 1); return 0; }
        if (++links > 40) return -ELOOP_; /* the "..": the path left that folder */
        mcopy(rest, lnk, slen(lnk) + 1); rp = rest; len = rtl; out[len] = 0;
-@@ -703,7 +843,8 @@
+@@ -703,7 +859,8 @@
      {
        /* A link of --link2symlink stands for a hard link: it looks like a file (no readlink, lstat follows it). */
        long n = sc(78, AT_FDCWD, (long)out, (long)lnk, PATHMAX - 1, 0, 0);
@@ -342,7 +410,7 @@
          /* Intermediate component missing or not a directory: append rest without further readlinkats (preserves DAC/run_root/errors). */
          size_t rl2 = slen(rp);
          if (len + rl2 >= PATHMAX) return -ENAMETOOLONG_;
-@@ -743,6 +884,7 @@
+@@ -743,6 +900,7 @@
          if ((size_t)n + 1 + rl >= PATHMAX) return -ENAMETOOLONG_;
          if (rl) { lnk[n] = '/'; mcopy(lnk + n + 1, rp, rl + 1); n += 1 + rl; } /* no slash of its own: it would make a file a folder */
          mcopy(rest, lnk, n + 1); rp = rest;
@@ -350,7 +418,7 @@
          len = lnk[0] == '/' ? rtl : prev;
          out[len] = 0;
        }
-@@ -770,7 +912,7 @@
+@@ -770,7 +928,7 @@
    if (n <= 0 || b[0] != '/') return 0;
    b[n] = 0;
    if (n > 10 && pre(b + n - 10, " (deleted)")) return 0;
@@ -359,7 +427,7 @@
    else if (!passthru(b)) return 0; /* a bind or a phone path: the program cannot name it */
    b[n] = 0; return n;
  }
-@@ -976,6 +1118,7 @@
+@@ -976,6 +1134,7 @@
        /* The kernel (may_open, bprm_execve): no regular file, or no x bit at all, gives EACCES, also to root. Without it: the launcher ran a
           file of mode 0644 (git t0061 "run_command reports EACCES"). */
        long sr = sc(80, fd, (long)&st, 0, 0, 0, 0);
@@ -367,7 +435,7 @@
        if (sr == 0 && ((st.mode & 0170000) != 0100000 || !(st.mode & 0111))) { sc(57, fd, 0, 0, 0, 0, 0); ret = -13; break; }
        if (sr == 0 && (st.mode & 06000)) {
          if (owner_get(fd, 0, 1, &ou, &og, out2) < 0) ou = og = 0;
-@@ -1248,6 +1391,8 @@
+@@ -1248,6 +1407,8 @@
     relative path survives the rename of a folder above both names (uv unpacks a wheel in a temp folder and renames it; with an
     absolute path every hard link made before the rename pointed into the old folder: "unable to read METADATA"). */
  static void relpath(const char *linkp, const char *target, char *out) {
@@ -376,7 +444,7 @@
    size_t dl = slen(linkp); while (dl && linkp[dl - 1] != '/') dl--;          /* the folder of the link, with its last slash */
    size_t c = 0, i = 0;                                                       /* c: the end of the common folders */
    while (i < dl && target[i] == linkp[i]) { if (linkp[i] == '/') c = i + 1; i++; }
-@@ -1313,6 +1458,9 @@
+@@ -1313,6 +1474,9 @@
        relpath(newp, rest, lnk);
        long r = sc(36, (long)lnk, AT_FDCWD, (long)newp, 0, 0, 0);
        if (r == 0) l2s_count(rest, 1, 1);
@@ -386,7 +454,7 @@
        return r;
      }
      /* An ordinary symbolic link (link and linkat with no AT_SYMLINK_FOLLOW): as on Linux, a second name of the same inode. The link
-@@ -1328,7 +1476,8 @@
+@@ -1328,7 +1492,8 @@
       that folder deleted the hidden file, and every other name pointed nowhere (Hermes prunes its uv cache: the venv lost its
       METADATA files). A file on another file system (a bind) keeps the old place: a rename cannot cross to the store. */
    uint64_t st[16];
@@ -396,7 +464,7 @@
      mcopy(rest, fr_root, fr_rootlen); mcopy(rest + fr_rootlen, "/.l2s", 6);
      sc(34, AT_FDCWD, (long)rest, 0700, 0, 0, 0); /* mkdirat: EEXIST after the first link */
      size_t k = fr_rootlen + 5; mcopy(rest + k, "/.l2s.i", 7); k += 7;
-@@ -3234,7 +3383,7 @@
+@@ -3234,7 +3399,7 @@
           scandir and Node readdir trust it (find -type f found 0 of 2 files). One readlinkat for each DT_LNK entry; other entries cost nothing.
           The store /.l2s is an engine file: the listing of the root of the Linux system leaves it out (ls -a /, du, tar and find of / counted it). */
        int in_root = n > 0 && rtl && (k_root >= 0 ? k_root : is_root_dir(fd, "", 0, out));
@@ -405,7 +473,7 @@
        for (long off = 0; off < n;) {
          unsigned char *d = (unsigned char *)r[1] + off; unsigned short rl = *(unsigned short *)(d + 16);
          if (rl < 19 || off + rl > n) break;
-@@ -3242,7 +3391,8 @@
+@@ -3242,7 +3407,8 @@
            for (long k = off + rl; k < n; k++) ((unsigned char *)r[1])[k - rl] = ((unsigned char *)r[1])[k];
            n -= rl; continue;
          }
@@ -415,7 +483,7 @@
            long m = sc(78, fd, (long)(d + 19), (long)lnk, PATHMAX - 1, 0, 0);
            if (m > 0) { lnk[m] = 0; if (is_l2s(lnk)) { m = l2s_store(lnk, m); d[18] = 8; /* DT_REG */ /* d_type and d_ino of the hidden file, as lstat shows them (Python scandir) */
              uint64_t ls[16];
-@@ -3316,7 +3466,7 @@
+@@ -3316,7 +3482,7 @@
    }
    case 80: {                                                      /* fstat */
      long n = sc(80, r[0], r[1], 0, 0, 0, 0);
@@ -424,7 +492,7 @@
      r[0] = n; return 1;
    }
    case 56: openat_:                                             /* openat */
-@@ -3337,8 +3487,10 @@
+@@ -3337,8 +3503,10 @@
      if (likely(!fr_trace && !fid[0][1] && !(r[2] & 0100) && vp56 && vp56[0] == '/' && vp56[1] && vp56[1] != '/' && !ts56 && !no_openat2())) {
        int dd = 0, sp = 0;
        size_t pl = scan_path(vp56, &dd, &sp);
@@ -437,7 +505,7 @@
          uint64_t how[3] = {(uint64_t)(uint32_t)r[2], 0, 0x04 /* RESOLVE_NO_SYMLINKS */};
          long fd = sc(437, AT_FDCWD, (long)out, (long)how, 24, 0, 0);
          if (likely(fd >= 0)) { fd_note_open(fd, AT_FDCWD, out, !!(r[2] & 040000), rt, rtl); r[0] = fd; return 1; }
-@@ -3371,6 +3523,7 @@
+@@ -3371,6 +3539,7 @@
        if (fd >= 0) { if (!had) new_owner(r[0], (const char *)r[1], fd, 0, rest, out2); fd_note_open(fd, r[0], (const char *)r[1], !!(r[2] & 040000), rt, rtl); }
        r[0] = fd; return 1;
      }
@@ -445,7 +513,7 @@
      long d56 = r[0]; r[0] = run_root(56, r, rest, lnk);
      if (r[0] >= 0 && (r[2] & 0100) && r[1]) new_owner(d56, (const char *)r[1], r[0], 1, rest, out2); /* a new file in a setgid folder */
      if (r[0] == -2 && vp56) r[0] = gdb_script(vp56, r[2], r[0]); /* vp56: the path of the program (TR changed r[1]) */
-@@ -3450,8 +3603,9 @@
+@@ -3450,8 +3619,9 @@
        long n = sc(79, r[0], (long)tp, r[2], r[3] | 0x100, 0, 0);
        if (likely(n == 0)) {
          uint32_t md = *(uint32_t *)((char *)r[2] + 16);
@@ -456,7 +524,7 @@
            l2s_nlink(tp, (uint32_t *)((char *)r[2] + 20));
            r[0] = 0; return 1;
          }
-@@ -3461,7 +3615,8 @@
+@@ -3461,7 +3631,8 @@
      if (fid[0][1] && fr_dac && r[1] && ((const char *)r[1])[0] && (e = path_ok(r[0], (const char *)r[1], 0, 0, out2, rest, lnk)) < 0) { r[0] = e; return 1; } /* x on the folders */
      long n = run_root(79, r, rest, lnk);
      if (n == 0 && ts && !(r[3] & 0x100) && (*(uint32_t *)((char *)r[2] + 16) & 0170000) != 0040000) n = -20; /* ENOTDIR */
@@ -466,7 +534,7 @@
      r[0] = n; return 1;
    }
    statx_: {                                                     /* statx: uid at 20, gid at 24 */
-@@ -3474,8 +3629,9 @@
+@@ -3474,8 +3645,9 @@
        long n = sc(291, r[0], (long)tp, r[2] | 0x100, r[3] | 1, r[4], 0);
        if (likely(n == 0)) {
          uint16_t md = *(uint16_t *)((char *)r[4] + 28);
@@ -477,7 +545,7 @@
            l2s_nlink(tp, (uint32_t *)((char *)r[4] + 16));
            r[0] = 0; return 1;
          }
-@@ -3485,7 +3641,8 @@
+@@ -3485,7 +3657,8 @@
      if (fid[0][1] && fr_dac && r[1] && ((const char *)r[1])[0] && (e = path_ok(r[0], (const char *)r[1], 0, 0, out2, rest, lnk)) < 0) { r[0] = e; return 1; }
      long n = run_root(291, r, rest, lnk);
      if (n == 0 && ts && !(r[2] & 0x100) && (r[3] & 1) && (*(uint16_t *)((char *)r[4] + 28) & 0170000) != 0040000) n = -20; /* ENOTDIR */
@@ -487,7 +555,7 @@
      r[0] = n; return 1;
    }
    access_: {                                                    /* faccessat faccessat2: for the fake ids (fake_access) */
-@@ -3493,6 +3650,7 @@
+@@ -3493,6 +3666,7 @@
      if (((int)r[2] & ~7) || (nr == 439 && ((int)r[3] & ~(0x100 | 0x200 | 0x1000)))) { r[0] = -22; return 1; }
      TR(1, r[0], nr == 48 || !(r[3] & 0x100), out);
      if (!r[1]) return 0;
@@ -495,7 +563,7 @@
      long n = fake_access(r[0], (const char *)r[1], r[2], nr == 439 ? r[3] : 0);
      if (n == 1) return 0;
      r[0] = n; return 1;
-@@ -3534,19 +3692,22 @@
+@@ -3534,19 +3708,22 @@
      if (n == 0) new_owner(r[0], (const char *)r[1], -1, 0, rest, out2);
      r[0] = n; return 1;
    }
@@ -521,7 +589,7 @@
      long n = sc(37, r[0], r[1], r[2], r[3], r[4], 0);
      /* Another process that links the same file moves it to the store: for a moment the old name does not exist (ENOENT), and its
         count is not set yet. The move holds the store lock, so ENOENT asks again under that lock. uv and pnpm link one cache file
-@@ -3618,6 +3779,7 @@
+@@ -3618,6 +3795,7 @@
    case 468: case 469: TR(1, r[0], !(r[4] & 0x100), out); break;  /* file_getattr file_setattr (6.17) */
    /* Capabilities of the fake root. The app has none: setpriv, su and daemons that drop them got EPERM. */
    case 167: {                                                    /* prctl */
@@ -529,7 +597,7 @@
      long n = sc(167, r[0], r[1], r[2], r[3], r[4], 0); int o = (int)r[0];
      if (o == 8) fkeepcaps = r[1] != 0;
      if (n == -1 && (o == 8 /* PR_SET_KEEPCAPS */ || (!fid[0][1] && (o == 24 /* PR_CAPBSET_DROP */ || o == 28 /* PR_SET_SECUREBITS */ || o == 47 /* PR_CAP_AMBIENT */)))) n = 0;
-@@ -3648,6 +3810,10 @@
+@@ -3648,6 +3826,10 @@
      { long el = r[1] ? other_exe((const char *)r[1], out2, rest) : 0; /* the program of another process */
        if (el > 0) { if (el > r[3]) el = r[3]; mcopy((char *)r[2], out2, el); r[0] = el; return 1; } }
      TR(1, r[0], 0, out);
@@ -540,7 +608,7 @@
      if (r[3] > 0 && r[3] < PATHMAX) { /* a small buffer: strip the root from all of the link, then cut it */
        long a[6] = {r[0], r[1], (long)lnk, PATHMAX - 1}, n = run_root(78, a, rest, out2);
        if (n > 0) { strip_root(lnk, &n); if (n > r[3]) n = r[3]; mcopy((char *)r[2], lnk, n); }
-@@ -3814,11 +3980,20 @@
+@@ -3814,11 +3996,20 @@
    /* FR_KEXEC: a text that the loader (or the program) maps from a file gets its sites patched after the call (static.c). stub.S sends only an
       mmap with PROT_EXEC or of a file, and an mprotect with PROT_EXEC. A file mapping with no PROT_EXEC is noted: a later mprotect can make it
       a text. An execute-only or shared text is not patched (the patch reads the text, and a copy of a shared page would lose the writes). */

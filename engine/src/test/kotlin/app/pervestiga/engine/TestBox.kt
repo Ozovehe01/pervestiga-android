@@ -1,6 +1,5 @@
 package app.pervestiga.engine
 
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import java.io.File
 
@@ -13,7 +12,5 @@ internal fun testBox(home: File, git: (own: Boolean) -> String? = { null }): Lin
     val proot = File(System.getProperty("linux.proot"))
     val fast = System.getProperty("linux.fast")?.let { LinuxBox.Fast(File(it, "libpvroot-launch.so"), File(it, "libpvroot.so")) }
     assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
-    val box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, home, { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = git, fast = fast)
-    if (fast != null) { box.prepare(); assertTrue("pvroot doesn't work here: ${File(home, "engine").runCatching { readText() }}", box.quickly) }
-    return box
+    return LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, home, { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = git, fast = fast)
 }

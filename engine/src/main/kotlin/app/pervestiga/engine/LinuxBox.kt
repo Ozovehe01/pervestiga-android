@@ -21,7 +21,7 @@ data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, va
 /**
  * A Linux machine inside the app, without root: Debian with Python and pip, the same system the cloud
  * machine starts from, in a folder of the app's own, run by PRoot, which answers every path a program
- * asks for from that folder, or by a faster one ([Fast]). The workspace is /work in it; the rest of the phone, and of the app, isn't there.
+ * asks for from that folder; on 64-bit ARM phones by a faster one ([Fast]). The workspace is /work in it; the rest of the phone, and of the app, isn't there.
  * Debian's other everyday tools are installed the first time they are asked for (resources/linux/get).
  *
  * Android lets an app run programs only from its native library folder. PRoot and its loader are there
@@ -48,7 +48,7 @@ class LinuxBox(
     private val git: (own: Boolean) -> String? = { null },
     /** The folders of the notes, whose homes and working copies it runs with. */
     private val notes: File? = null,
-    /** The faster engine, where there is one; PRoot runs what it can't. */
+    /** The engine of 64-bit ARM phones; the others have PRoot. */
     private val fast: Fast? = null,
     /** Where the phone's own files are, on a disk that is no Linux one. */
     private val files: File? = null,
@@ -70,42 +70,12 @@ class LinuxBox(
     private val version by lazy { "system " + SeekableXZInputStream(SeekableFileInputStream(image)).use { it.length() } + "-$LAYOUT" }
 
     /** Whether this phone can have it (the programs were shipped for its chip). */
-    val available: Boolean get() = proot.canExecute() && image.isFile
+    val available: Boolean get() = (fast?.launcher ?: proot).canExecute() && image.isFile
     val ready: Boolean get() = made.isFile && made.readText().let { it == version || it.matches(EARLIER) }
-
-    private val engine = File(home, "engine")
-    /** Whether the faster engine works on this phone: tried once in the real system, and again when it or the phone's own system is another. */
-    private val quick: Fast? by lazy {
-        val one = fast?.takeIf { it.launcher.canExecute() && it.library.isFile } ?: return@lazy null
-        val key = "${one.launcher.length()} ${one.library.length()} ${System.getProperty("os.version")} $version"
-        val said = runCatching { engine.readText() }.getOrDefault("")
-        // Cut short (Android froze or ended it) says nothing about the engine: the next start tries once more.
-        if (said != "$key yes" && said != "$key no") engine.writeText("$key " + when (runCatching { works(one) }.getOrDefault(false)) { true -> "yes"; false -> "no"; null -> if (said == "$key again") "no" else "again" })
-        one.takeIf { engine.readText() == "$key yes" }
-    }
-    /** What runs programs here now. */
-    val quickly: Boolean get() = ready && quick != null
-
-    /** What people's programs lean on, done in the system itself (resources/linux/check). Null: it didn't get to its end. */
-    private fun works(one: Fast): Boolean? {
-        val at = File(home, "check").apply { deleteRecursivelyNoFollow(); mkdirs() }
-        try {
-            for (name in listOf("work", "home", "run")) File(at, name).mkdirs()
-            File(at, "run/check").writeText(part("check"))
-            val out = File(at, "out")
-            val p = fastProgram(one, listOf(WORK to File(at, "work"), "/root" to File(at, "home"), AFTER to File(at, "run")) + standIns().toList(), listOf("/usr/bin/env", "-i") + BASE_ENV.map { (k, v) -> "$k=$v" } + listOf("/bin/bash", "$AFTER/check"))
-                .redirectErrorStream(true).redirectOutput(out).start()
-            p.outputStream.close()
-            val ended = p.waitFor(60, TimeUnit.SECONDS)
-            if (!ended) p.destroyForcibly()
-            for (n in 1..20) { val left = startedIn(File(at, "run")); if (left.isEmpty()) break; left.forEach { runCatching { signal(it, SIGKILL) } }; Thread.sleep(20) }
-            return if (!ended || p.exitValue() == KILLED) null else p.exitValue() == 0 && out.readText().trim().endsWith("fine")
-        } finally { runCatching { at.deleteRecursivelyNoFollow() } }
-    }
 
     /** [program] of the system, not started yet, with [binds] seen at their places in it. */
     private fun program(binds: List<Pair<String, File>>, program: List<String>): ProcessBuilder {
-        quick?.takeIf { takes(binds) }?.let { return fastProgram(it, binds, program) }
+        fast?.let { return fastProgram(it, binds, program) }
         return ProcessBuilder(listOf(proot.path) + prootArgs + listOf("-0", "-r", root.path, "-b", "/dev", "-b", "/proc", "-b", "/sys") + binds.flatMap { (at, f) -> listOf("-b", "${f.path}:$at") } + listOf("-w", "/") + program).apply {
             environment().clear()
             environment()["PROOT_TMP_DIR"] = File(home, "tmp").apply { mkdirs() }.path
@@ -115,11 +85,8 @@ class LinuxBox(
         }
     }
 
-    /** The faster engine is told of the folders in one line, so not of one with these signs or a very long name: PRoot runs what needs it. */
-    private fun takes(binds: List<Pair<String, File>>) = binds.size < 40 && binds.all { (at, f) ->
-        val real = f.canonicalPath
-        ';' !in at && '=' !in at && ';' !in real && !real.endsWith("!") && at.toByteArray().size < 120 && real.toByteArray().size < 250
-    } && binds.sumOf { (at, f) -> at.toByteArray().size + f.canonicalPath.toByteArray().size + 3 } < 7_500
+    /** In the one line the engine is told its folders in: its own signs in their names are only names. */
+    private fun quoted(name: String) = name.replace(Regex("[\\\\;=!]")) { "\\" + it.value }
 
     private fun fastProgram(one: Fast, binds: List<Pair<String, File>>, program: List<String>): ProcessBuilder {
         val system = root.canonicalPath // it compares paths with what Android's kernel says
@@ -127,7 +94,7 @@ class LinuxBox(
         val libraries = listOf("usr/lib/aarch64-linux-gnu", "usr/lib", "usr/local/lib").joinToString(":") { "$system/$it" }
         val phone = files?.canonicalPath
         // "!": a folder on the phone's own storage, where it makes up for what Android refuses, as PRoot does (proot/phone_files.c).
-        val seen = binds.map { (at, f) -> f.canonicalPath.let { real -> "$at=$real" + if (phone != null && (real == phone || real.startsWith("$phone/"))) "!" else "" } }
+        val seen = binds.map { (at, f) -> f.canonicalPath.let { real -> "${quoted(at)}=${quoted(real)}" + if (phone != null && (real == phone || real.startsWith("$phone/"))) "!" else "" } }
         // An app's new files are its own alone; those of a Linux computer can be read by others.
         return ProcessBuilder(listOf(one.launcher.path, "$system/$loader", "--library-path", libraries, "--preload", one.library.path, "$system/usr/bin/env", "/bin/sh", "-c", "umask 022; exec \"$0\" \"$@\"") + program).directory(File(system)).apply {
             environment().clear()
@@ -300,7 +267,7 @@ class LinuxBox(
                 val reader = async { p.inputStream.use { read(it) { text -> if (!stopping.get()) onOutput(text) } }; errors?.await(); ended.complete(Unit) }
                 // The command is over, and so is what it left running, which would hold the output open. PRoot ends that itself, unless Android ended PRoot.
                 val watcher = async {
-                    while (p.isAlive) delay(if (quickly) 50 else 250)
+                    while (p.isAlive) delay(if (fast != null) 50 else 250)
                     end(after)
                     if (p.exitValue() == KILLED) for (one in left()) runCatching { signal(one, SIGKILL) }
                 }
@@ -379,7 +346,7 @@ class LinuxBox(
     /** Ends all that was started in a run of the faster engine. Nothing stands over its programs, but each is told where the run's own folder is. */
     private suspend fun end(run: File) {
         for (n in 1..50) {
-            val left = if (quickly) startedIn(run) else emptySet()
+            val left = if (fast != null) startedIn(run) else emptySet()
             if (left.isEmpty()) return
             for (one in left) runCatching { signal(one, SIGKILL) }
             delay(20)
@@ -459,7 +426,7 @@ class LinuxBox(
             // Android doesn't let an app make hard links (git and dpkg do): made as links instead.
             prootArgs = listOf("--link2symlink", "--kill-on-exit"),
             image = File(libDir, "liblinux.so"), home = home, signal = signal, names = names, git = git, notes = notes,
-            fast = Fast(File(libDir, "libpvroot-launch.so"), File(libDir, "libpvroot.so")), files = files,
+            fast = Fast(File(libDir, "libpvroot-launch.so"), File(libDir, "libpvroot.so")).takeIf { it.library.isFile }, files = files,
         )
     }
 }

@@ -4,6 +4,7 @@ It is based on [fastroot](https://github.com/spizganed/fastroot) by spizganed (A
 - a note's own folders (`/work`, `/root`) are walked like the rest of the system: links in them stay in it, and a file with several names is kept in the one store, by its whole path;
 - the phone's own storage behaves as a computer's disk, as in the app's PRoot (`proot/phone_files.c`): links, programs, locks, owners;
 - files that PRoot gave several names stay whole when both have used them;
+- folders with any name can be bound: `\` before `;`, `=`, `!` or `\` in `FR_BINDS`;
 - the launcher starts when built with GCC 13.
 
-`scripts/build-pvroot.sh` builds it, `scripts/test-pvroot.sh` tries it as the app uses it, and the engine's tests run on it on an ARM computer. The app checks it on the phone (`engine/src/main/resources/linux/check`) and uses PRoot where it doesn't work.
+`scripts/build-pvroot.sh` builds it, `scripts/test-pvroot.sh` tries it as the app uses it, and the engine's tests run on it on an ARM computer. 32-bit phones have PRoot: pvroot changes a program's 64-bit ARM instructions.

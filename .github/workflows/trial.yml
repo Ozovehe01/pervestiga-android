@@ -4,7 +4,15 @@ on:
     branches: ["claude/**"]
     paths: [".github/workflows/trial.yml", "scripts/*pvroot*", "pvroot/**", "engine/**"]
 permissions: { contents: read }
+concurrency: { group: trial, cancel-in-progress: true }
 jobs:
+  pages:
+    # Phones with 16 KB pages: the same on a computer whose Linux has them (Debian's own, in a machine made here).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/test-pvroot-16k.sh
   trial:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
