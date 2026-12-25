@@ -36,6 +36,9 @@ object GitHub {
     /** git's settings in the phone's Linux. [own]: for what the user runs themselves, not the Assistant. */
     fun settings(own: Boolean = false): String = gitConfig(if (own) gate.ownBase else gate.base, prefs.getString("login", null)?.let { GitUser(it, prefs.getLong("id", 0).takeIf { n -> n > 0 }) })
 
+    /** Whether it was connected when last heard of. */
+    val wasConnected: Boolean get() = prefs.getString("login", null) != null
+
     private fun GitHubStatus.known() = also { held = null; remember(login, null) }
     suspend fun status(): GitHubStatus = WebApi.github("GET").also { remember(it.login, null) }
     suspend fun token(token: String): GitHubStatus = WebApi.github("POST", "op" to "token", "token" to token.trim()).known()

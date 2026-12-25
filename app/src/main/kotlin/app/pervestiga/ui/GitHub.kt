@@ -251,7 +251,7 @@ internal fun AskedToSave(folder: String, repo: String, message: String, where: S
     else SaveToGitHub(rememberGitHub(), machine, place == Machines.PHONE, folder, repo, message)
 }
 
-/** Settings → Connections: the connection, and the repositories Pervestiga may save to. */
+/** Settings → Connections, once GitHub is connected: the repositories Pervestiga may save to, and disconnecting. It is connected where it is used (GitHubPart). */
 @Composable
 internal fun GitHubRow(row: @Composable (status: String, action: @Composable () -> Unit, details: @Composable () -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -262,6 +262,10 @@ internal fun GitHubRow(row: @Composable (status: String, action: @Composable () 
     val hub = rememberGitHub()
     val status = hub.status
     LaunchedEffect(hub.problem) { hub.problem?.let { said = it; hub.problem = null } }
+    // Stays for as long as the page is open, so disconnecting doesn't take away the answer to it.
+    var shown by remember { mutableStateOf(GitHub.wasConnected) }
+    LaunchedEffect(status?.connected) { if (status?.connected == true) shown = true }
+    if (!shown) return
     fun act(done: String, work: suspend () -> GitHubStatus) {
         busy = true
         scope.launch { try { hub.status = work(); said = done } catch (e: CancellationException) { throw e } catch (e: Exception) { said = Accounts.message(e, "load") } finally { busy = false } }
@@ -270,8 +274,7 @@ internal fun GitHubRow(row: @Composable (status: String, action: @Composable () 
         if (status == null) (if (said == null) "…" else "Not reachable") else if (status.connected) "Connected as @${status.login}" else "Not connected",
         { if (status?.connected == true) TextBtn("Disconnect", { act("GitHub disconnected. What you saved there stays.") { GitHub.disconnect() } }, enabled = !busy) },
         {
-            if (status != null && !status.connected) ConnectGitHub(status) { hub.status = it; said = "GitHub connected." }
-            ChooseRepositories(status?.choose)
+            if (status?.connected == true) ChooseRepositories(status.choose)
             status?.repos?.forEach { r ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(r, Modifier.weight(1f), style = Type.code, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)

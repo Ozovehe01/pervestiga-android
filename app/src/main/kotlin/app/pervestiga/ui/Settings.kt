@@ -82,12 +82,12 @@ fun SettingsScreen(onHome: () -> Unit) {
         }
         Section("Sync") { SyncAllRow() }
         if (signedIn) Section("AI") { ModelRow() }
-        if (signedIn) Section("Connections") {
-            GitHubRow { status, action, details ->
+        if (signedIn) GitHubRow { status, action, details ->
+            Section("Connections") {
                 ConnectionRow("GitHub", status, "Save a folder to your GitHub, or open a repository and work on it.", action) {
                     details()
                     Steps(
-                        "Connect once. The key is kept encrypted on our server and never goes into the terminal.",
+                        "The key is kept encrypted on our server and never goes into the terminal.",
                         "The Assistant saves only to the repositories you say yes to. What you run in the terminal may save wherever your account may.",
                         "A save adds to what is on GitHub and never writes over it. Passwords and key files are left out.",
                     )
