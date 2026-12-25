@@ -96,9 +96,7 @@ fun SettingsScreen(onHome: () -> Unit) {
         }
         if (signedIn) Section("Usage") { UsageBlock() }
         if (signedIn) Section("Where the Assistant works") { WorkPlaceRow() }
-        Section("On this phone") {
-            NotesFolderRow()
-        }
+        NotesToSettle()
         Section("Appearance") {
             SettingRow("Theme") {
                 Segmented(ThemeChoice.entries.map { it to it.label }, ThemePref.current.value, { ThemePref.set(context, it) })
@@ -356,24 +354,19 @@ private fun WorkPlaceRow() {
     }
 }
 
-/** Every note's folder in the phone's Documents, where it outlives the app (NoteFolder); on by default. */
+/** Only when something about the notes on this phone waits for the user: Android's yes, or room for their files. */
 @Composable
-private fun NotesFolderRow() {
+private fun NotesToSettle() {
     val folder = app.pervestiga.data.NoteFolder
-    var on by remember { mutableStateOf(folder.isOn) }
     val left by folder.left.collectAsState()
     val waiting by folder.waiting.collectAsState()
-    SettingRow("Notes folder") { TextBtn(if (on) "On" else "Off", { on = !on; folder.setOn(on) }, strong = on) }
-    Muted(
-        if (on) "Your notes and their files are in ${app.pervestiga.data.NoteFolder.LOCATION}. They stay there if you uninstall the app, and come back when you install it again."
-        else "Your notes are only inside the app. Uninstalling it deletes them.",
-        Modifier.padding(vertical = 14.dp),
-        color = t.faint,
-    )
-    if (on && left > 0) Muted("$left ${if (left == 1) "file isn’t" else "files aren’t"} there: this phone is short of space.", Modifier.padding(bottom = 14.dp), color = t.faint)
-    val barred by app.pervestiga.data.NoteFolder.barred.collectAsState()
-    if (on && waiting != 0) FoundNotes(waiting, Modifier.padding(bottom = 14.dp), null)
-    else if (on && barred) BarredNotes(Modifier.padding(bottom = 14.dp), null)
+    val barred by folder.barred.collectAsState()
+    if (waiting == 0 && !barred && left == 0) return
+    Section("On this phone") {
+        val gap = Modifier.padding(vertical = 14.dp)
+        if (waiting != 0) FoundNotes(waiting, gap, null) else if (barred) BarredNotes(gap, null)
+        if (left > 0) Muted("This phone is short of space. $left ${if (left == 1) "file isn’t" else "files aren’t"} in Documents yet.", gap, color = t.faint)
+    }
 }
 
 /** Notes from before the app was uninstalled, which Android lets it open only with the user's yes. */

@@ -145,13 +145,6 @@ class NoteKeeper(private val root: File, private val app: File, private val stat
     /** What couldn't be deleted when its note was. */
     fun tidy() = gone.toList().forEach(::forget)
 
-    /** The app's records go, and the notes' folders stay as they are: they aren't kept up to date any more. */
-    fun stop() {
-        for (id in puts.keys.toList()) { File(notes, id).deleteRecursively(); save(id, puts.getValue(id).copy(record = null, own = emptyMap())) }
-        File(records, PROJECTS).delete()
-        projects = null
-    }
-
     /** A note's folder goes, but for what the app never put there. */
     private fun drop(folder: String, files: Set<String>) {
         val dir = File(root, folder)

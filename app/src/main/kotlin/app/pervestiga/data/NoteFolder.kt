@@ -42,7 +42,6 @@ import java.util.UUID
  */
 object NoteFolder {
     private const val PREFS = "note-folder"
-    private const val KEY_ON = "on"
     /** The notes earlier versions left, as one Markdown file each, have been looked for. */
     private const val KEY_LOOKED = "looked"
     private const val KEY_ASKED = "asked"
@@ -60,9 +59,6 @@ object NoteFolder {
     private val keeper by lazy { NoteKeeper(root, app.filesDir, File(app.filesDir, "kept")) }
     private val lock = Mutex()
 
-    /** Where the notes are, as the user finds them. */
-    const val LOCATION = "Documents/Pervestiga"
-
     private val _waiting = MutableStateFlow(0)
     /** How many notes from before the app was uninstalled are there and can't be opened yet ([SOME] when that isn't known). */
     val waiting: StateFlow<Int> = _waiting.asStateFlow()
@@ -75,13 +71,7 @@ object NoteFolder {
     /** How many files the phone has no room to keep twice. */
     val left: StateFlow<Int> = _left.asStateFlow()
 
-    val isOn: Boolean get() = prefs.getBoolean(KEY_ON, true)
-    private val writes get() = isOn && (Build.VERSION.SDK_INT >= 30 || PhoneActions.allFiles(app))
-
-    fun setOn(on: Boolean) {
-        prefs.edit().putBoolean(KEY_ON, on).apply()
-        Backend.scope.launch { if (on) { quietly { find() }; everything() } else quietly { locked { keeper.stop(); _barred.value = false } } }
-    }
+    private val writes get() = Build.VERSION.SDK_INT >= 30 || PhoneActions.allFiles(app)
 
     // ------------------------------------------------------------------ keeping them there
 
@@ -138,7 +128,6 @@ object NoteFolder {
 
     /** Takes the notes that are there and not in the app back into it, those Android lets it read. */
     suspend fun find() = locked {
-        if (!isOn) return@locked
         val here = Offline.read()
         val ids = keeper.found(here.notes.keys)
         val open = PhoneActions.allFiles(app)
@@ -160,7 +149,7 @@ object NoteFolder {
         _barred.value = barredNow()
     }
 
-    private fun barredNow() = Build.VERSION.SDK_INT >= 30 && isOn && !PhoneActions.allFiles(app) && keeper.barred()
+    private fun barredNow() = Build.VERSION.SDK_INT >= 30 && !PhoneActions.allFiles(app) && keeper.barred()
 
     private suspend fun take(kept: List<KeptNote>, f: (LocalData) -> LocalData) {
         Offline.update(f)
@@ -201,7 +190,7 @@ object NoteFolder {
 
     /** Before Android 11, asks once, when there is something to keep or to find: a note is only safe there. */
     suspend fun askOnce() {
-        if (Build.VERSION.SDK_INT >= 30 || !isOn || PhoneActions.allFiles(app) || prefs.getBoolean(KEY_ASKED, false)) return
+        if (Build.VERSION.SDK_INT >= 30 || PhoneActions.allFiles(app) || prefs.getBoolean(KEY_ASKED, false)) return
         if (_waiting.value == 0 && Offline.read().notes.isEmpty()) return
         prefs.edit().putBoolean(KEY_ASKED, true).apply()
         open()
