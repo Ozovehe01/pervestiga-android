@@ -14,6 +14,8 @@ That file is for 64-bit phones, which is nearly every phone from the last severa
 
 A note holds what you planned, your code, what it printed and drew, and whether it worked. Notes can sit in projects, nest under other notes and link to each other with `[[links]]`, and each note's Assistant can draw on the others.
 
+- Notes, cells and the terminal work without an account, and notes stay on the phone. **Sync this note**, under a note's title, keeps its text, cells and results in your Pervestiga account too, and the same on every device where you open it; Settings can sync them all. The files in a note's data folder stay on the phone.
+- Signing in is for the Assistant, runs in the cloud, sync, sharing by link, and your datasets and models.
 - Python runs on the phone, offline: Python 3.13 with numpy, pandas, matplotlib, seaborn, scipy, scikit-learn, Pillow, Plotly, Altair and Bokeh. Code written for a GPU (PyTorch `.cuda()`, CuPy) is moved to the CPU.
 - Anything heavier runs on the server: Python with PyTorch and TensorFlow, R, Julia, Octave, C, C++ and Fortran, with a GPU when the code needs one (20 GPU runs a day). **Where it runs**, in a cell's menu, picks the machine and the time limit and says what it costs first.
 - What you install in the phone's terminal works in cells: after `pip install einops` there, a cell can `import einops` and still runs on the phone, with the terminal's Python (3.12), or the one in the note's own `.venv`. The first such cell that also uses pandas or matplotlib installs them there once. A library the phone doesn't have goes to the server, except for a cell that uses the note's other files, which are only on the phone.
