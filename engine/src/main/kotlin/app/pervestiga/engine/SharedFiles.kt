@@ -28,7 +28,7 @@ internal fun gatherShared(places: List<File>, store: File) {
             val name = "${file.fileName}"
             if (attrs.isSymbolicLink) when {
                 MIDDLE.matches(name) -> middles.add(file)
-                MIDDLE.matches("${Files.readSymbolicLink(file).fileName}") -> names.add(file)
+                MIDDLE.matches(target(file)) -> names.add(file)
             } else if (attrs.isRegularFile && FILE.matches(name)) files.add(file)
             return FileVisitResult.CONTINUE
         }
@@ -51,6 +51,9 @@ internal fun gatherShared(places: List<File>, store: File) {
     }
     for (at in middles) if (there("${at.fileName}")) runCatching { Files.delete(at) }
 }
+
+/** The name of what the link [at] leads to; empty when it can't be read. */
+private fun target(at: Path) = runCatching { "${Files.readSymbolicLink(at).fileName}" }.getOrDefault("")
 
 private val MIDDLE = Regex(Regex.escape(SHARED_FILE) + ".*\\d{4}")
 private val FILE = Regex(Regex.escape(SHARED_FILE) + ".*\\d{4}\\.\\d{4,9}")

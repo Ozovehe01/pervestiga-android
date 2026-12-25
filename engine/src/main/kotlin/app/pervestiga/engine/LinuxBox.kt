@@ -93,8 +93,8 @@ class LinuxBox(
     /** Once, before anything runs in it: what versions before kept elsewhere. */
     private fun gather() {
         if (gathered.isFile) return
-        gatherShared(listOfNotNull(root, notes), shared)
-        gathered.writeText("")
+        // Should it fail, everything is as it was, and the next start tries again: it never keeps the terminal from opening.
+        runCatching { gatherShared(listOfNotNull(root, notes), shared); gathered.writeText("") }
     }
 
     /** The programs this machine gets by itself, and what opens a page or a file on the phone: written again when an update of the app changed them. */
