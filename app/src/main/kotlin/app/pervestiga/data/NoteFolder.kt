@@ -183,7 +183,7 @@ object NoteFolder {
     }
 
     /** The app is in front: the user may have said yes on Android's own page. */
-    fun look() { if (_waiting.value != 0 && PhoneActions.allFiles(app)) Backend.scope.launch { quietly { find() } } }
+    fun look() { if (_waiting.value != 0) Backend.scope.launch { quietly { if (PhoneActions.allFiles(app)) find() } } }
 
     /** Before Android 11, asks once, when there is something to keep or to find: a note is only safe there. */
     suspend fun askOnce() {
