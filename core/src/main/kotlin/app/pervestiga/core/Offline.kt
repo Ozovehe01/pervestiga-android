@@ -118,8 +118,11 @@ fun LocalData.apply(op: Op, now: String): LocalData {
     return changed.copy(outbox = queued)
 }
 
-/** The first queued change reached the server (or can never): it leaves the queue. */
-fun LocalData.sent(): LocalData = copy(outbox = outbox.drop(1))
+/**
+ * [op], the first queued change, reached the server (or can never): it leaves the queue. One that took
+ * in a later change while it was on its way is not what was sent any more, so it stays and is sent again.
+ */
+fun LocalData.sent(op: Op): LocalData = if (outbox.firstOrNull() === op) copy(outbox = outbox.drop(1)) else this
 
 /** A note as the server has it now; kept unless a queued change still has to reach it. */
 fun LocalData.withServerNote(e: Note): LocalData =

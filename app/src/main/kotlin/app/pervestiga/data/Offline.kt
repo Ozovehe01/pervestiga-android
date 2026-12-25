@@ -149,7 +149,7 @@ object Offline {
                     if (isTransient(Accounts.facts(e))) return false
                     android.util.Log.w("Pervestiga", "a queued change was refused and dropped: ${op::class.simpleName}", e)
                 }
-                update { it.sent() }
+                update { it.sent(op) }
             }
         }
         return true

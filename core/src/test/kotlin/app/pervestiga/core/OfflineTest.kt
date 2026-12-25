@@ -27,7 +27,18 @@ class OfflineTest {
         // Two patches in a row join: one send for the typing.
         assertEquals(2, d.outbox.size)
         assertEquals(fields("title" to "Warmup", "notes" to "Does it help?"), (d.outbox[1] as Op.PatchNote).fields)
-        assertEquals(1, d.sent().outbox.size)
+        assertEquals(1, d.sent(d.outbox[0]).outbox.size)
+    }
+
+    @Test fun whatIsTypedWhileAChangeIsOnItsWayIsSentToo() {
+        var d = LocalData().withServerNote(note("n1", "Old"))
+        d = d.apply(Op.PatchNote("n1", fields("notes" to "one")), t0)
+        val going = d.outbox[0]
+        d = d.apply(Op.PatchNote("n1", fields("notes" to "one two")), t0) // typed before the answer came
+        d = d.sent(going)
+        assertEquals(fields("notes" to "one two"), (d.outbox.single() as Op.PatchNote).fields)
+        assertEquals("one two", d.withServerNote(note("n1", "Old")).notes["n1"]!!.notes) // the server's copy doesn't win meanwhile
+        assertTrue(d.sent(d.outbox[0]).outbox.isEmpty())
     }
 
     @Test fun cellsAreAddedChangedRunAndDeletedOnThePhone() {
@@ -50,7 +61,7 @@ class OfflineTest {
         d = d.apply(Op.PatchNote("n1", fields("title" to "Mine")), t0)
         d = d.withServerNote(note("n1", "Old"))
         assertEquals("Mine", d.notes["n1"]!!.title)
-        d = d.sent().withServerNote(note("n1", "Mine, as sent"))
+        d = d.sent(d.outbox[0]).withServerNote(note("n1", "Mine, as sent"))
         assertEquals("Mine, as sent", d.notes["n1"]!!.title)
 
         d = d.withServerCells("n1", listOf(cell("c1", "n1", 0, "old")))
