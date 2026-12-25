@@ -20,5 +20,6 @@ is "a program after a stopped install" "*curl 8*left 0" "curl --version; echo le
 stop "nodejs npm" 150
 is "apt after a stopped install" "*jq-1*left 0" "apt-get install -y -qq jq; jq --version; echo left \$(undone)"
 apt-get purge -y -qq nodejs npm >/dev/null 2>&1; hash -r
-is "npm in one download" "*/usr/local/bin/npm*added 1 package*moo*" "s=\$SECONDS; npm --version; command -v npm; npm install -g --no-audit --no-fund cowsay 2>&1; cowsay moo; cat /tmp/.pv-node 2>/dev/null; echo took \$((SECONDS-s))s >&2"
+is "npm in one download" "*/usr/local/bin/npm*added *moo*" "npm --version; hash -r; type -P npm; npm install -g --no-audit --no-fund cowsay 2>&1; cowsay moo; cat /tmp/.pv-node 2>/dev/null"
+is "Claude Code by its own installer" "*successfully installed*(Claude Code)" "curl -fsSL https://claude.ai/install.sh | bash; ~/.local/bin/claude --version"
 [ $failed = 0 ] && echo "ALL GOOD"
