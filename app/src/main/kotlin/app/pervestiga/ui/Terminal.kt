@@ -692,9 +692,12 @@ private fun Typing(term: Terminal, live: Ran?, whole: Boolean, phone: Boolean, f
             if (live == null && folder.isNotEmpty() && folder != "~") Text(folder, Modifier.widthIn(max = 130.dp), style = type, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (live != null) "›" else "❯", style = type, color = if (live != null) t.run else t.fg)
         }
+        val drawn = field
         BasicTextField(
-            field,
+            drawn,
             { typed ->
+                // A keyboard marks a word of the line as it is drawn. Where a key has changed the line since, that is old, and the key stands.
+                if (field != drawn && typed.text == drawn.text && typed.selection == drawn.selection) return@BasicTextField
                 // One pressed as a program with the whole screen ended still has what was held for it.
                 val v = if (whole || HELD !in typed.text) typed else typed.text.replace(HELD, "").let { TextFieldValue(it, TextRange(it.length)) }
                 if (whole) {

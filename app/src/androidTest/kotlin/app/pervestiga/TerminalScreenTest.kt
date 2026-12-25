@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -152,6 +154,31 @@ class TerminalScreenTest {
         compose.onNodeWithContentDescription("Type to agent").assertTextContains("b")
         tap("shift"); compose.onNodeWithContentDescription("Type to agent").performImeAction(); write("c")
         compose.onNodeWithContentDescription("Type to agent").assertTextContains("b\nc")
+    }
+
+    /** A keyboard marks a word of the line as it was, between a key of ours and the next frame: the key stands. */
+    @Test fun aKeyIsNotUndoneByTheKeyboard() {
+        val m = shown("First line\r\nSecond line")
+        write("one two")
+        fun meanwhile(does: () -> Unit) {
+            compose.mainClock.autoAdvance = false
+            does()
+            compose.runOnUiThread {
+                val page = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.view.ViewGroup
+                page.getChildAt(0).onCreateInputConnection(android.view.inputmethod.EditorInfo())!!.setComposingRegion(0, 1)
+            }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+        }
+        meanwhile { compose.onNodeWithContentDescription("home").performClick() }
+        write("a ")
+        meanwhile { compose.onNodeWithContentDescription("end").performClick() }
+        write("!"); tap("ctrl"); write("a")
+        assertEquals("a one two!\u0001", m.said())
+        write("sent")
+        meanwhile { compose.onNodeWithContentDescription("Type to agent").performImeAction() }
+        write("b")
+        compose.onNodeWithContentDescription("Type to agent").assert(hasTextExactly("b"))
     }
 
     @Test fun aServerOnThePhoneHasItsPageToOpen() {
