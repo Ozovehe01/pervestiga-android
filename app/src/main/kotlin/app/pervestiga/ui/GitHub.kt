@@ -96,6 +96,7 @@ fun GitHubNeeded() {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
                     if (connected) "Run the command again to finish."
+                    else if (need.repo.isEmpty()) "GitHub isn’t connected yet. Connect it to use it here."
                     else if (need.writes) "GitHub isn’t connected yet. Connect it to save to ${need.repo}."
                     else "${need.repo} is private or doesn’t exist, and GitHub isn’t connected yet. Connect it to open your repositories.",
                     style = Type.sm, color = t.muted,

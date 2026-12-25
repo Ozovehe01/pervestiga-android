@@ -1877,6 +1877,8 @@ def _shell_env():
             os.chmod(get, 0o755)  # each tool is a link to it
             subprocess.run(["bash", get, "--setup", tools], capture_output=True, check=False)
         path.append(tools)
+    if env.get("PV_OPEN"):  # what stands before a machine's own programs (pv_shell.sh)
+        path.insert(0, env["PV_OPEN"])
     env["PATH"] = os.pathsep.join(path)
     # A phone's keyboard starts with a capital: Pip is pip when there is no Pip, as in the Terminal (pv_shell.sh).
     env["BASH_FUNC_command_not_found_handle%%"] = '() { [ "$1" != "${1,,}" ] && type -P "${1,,}" >/dev/null && { "${1,,}" "${@:2}"; return; }; printf "%s: command not found\\n" "$1" >&2; return 127; }'

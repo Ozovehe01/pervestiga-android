@@ -13,7 +13,7 @@ gcc -O2 -o "$T/likeandroid" pvroot/test/likeandroid.c; cc -O2 -o "$T/weakfs" pro
 R=$T/root; tar -xJf build/linux-host/linux.txz -C "$R" --no-same-owner; chmod -R u+rwX "$R"; mkdir -p "$R/work" "$R/sdcard" "$R/.l2s"
 cat /etc/resolv.conf >"$T/dns"; rm -f "$R/etc/resolv.conf"; echo 'nameserver 8.8.8.8' >"$R/etc/resolv.conf"
 printf 'APT::Sandbox::User "root";\nAPT::Install-Recommends "false";\nAPT::Get::Assume-Yes "true";\nDpkg::Use-Pty "0";\n' >"$R/etc/apt/apt.conf.d/99pervestiga"
-cp engine/src/main/resources/linux/get engine/src/test/resources/{check,get,links,phone-files,both}.sh engine/src/test/resources/names.py engine/src/test/resources/threads.py "$R/tmp/"
+cp engine/src/main/resources/linux/{get,gh} engine/src/test/resources/{check,get,gh,links,phone-files,both}.sh engine/src/test/resources/names.py engine/src/test/resources/threads.py "$R/tmp/"
 E=(HOME=/root USER=root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin LANG=C.UTF-8 TERM=xterm DEBIAN_FRONTEND=noninteractive PIP_ROOT_USER_ACTION=ignore)
 old() { env -i PROOT_TMP_DIR="$T/tmp" PROOT_L2S_DIR="$R/.l2s" PROOT_PHONE_FILES="$T/phone" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$R" -b /dev -b "$T/shm:/dev/shm" -b /proc -b /sys -b "$T/home:/root" -b "$T/work:/work" -b "$T/phone:/sdcard" -w /work /usr/bin/env -i "${E[@]}" /bin/bash -c "$1"; }
 l=$R/usr/lib/aarch64-linux-gnu; libs=$l:$R/usr/lib:$R/usr/local/lib
@@ -42,6 +42,7 @@ echo token >"$T/secret"
 part "folders with any name" new "ALL GOOD" 'cd /work && for d in "a;b=c\d !" "$(printf %0200d 1)"; do echo hi >"$d/f" && (cd "$d" && [ "$(cat f)" = hi ] && ln f g && [ "$(pwd -P)" = "/work/$d" ] && ln -s g l && [ "$(cat l)" = hi ]) || exit 1; done; echo "ALL GOOD"'; [ -f "$odd/f" ] && [ -f "$long/g" ] || failed=1
 part "the app's own files are not there" new "ALL GOOD" "cd /work; ln -s $T/secret l; ln -s ../secret m; ln -s /proc/\$PPID/root$T/secret n; ln -s /proc/self/root o; if cat $T/secret /proc/self/root$T/secret /proc/\$PPID/root$T/secret /proc/self/cwd/../secret l m n o$T/secret /root/../secret 2>/dev/null | grep token; then echo there; elif cat o/etc/debian_version /proc/1/root/etc/debian_version >/dev/null; then echo ALL GOOD; fi"
 part "programs that install themselves, and stopped installs" new "ALL GOOD" 'bash /tmp/get.sh /tmp/get'
+part "GitHub's own program with the app's connection" new "ALL GOOD" 'bash /tmp/gh.sh /tmp/gh'
 part "the phone's own folders" new "ALL GOOD" 'bash /tmp/phone-files.sh /sdcard/Documents/test'
 export OLD=1 # Android 9 to 11: kernels without the calls of the last years, which end an app's program there
 part "on an older Android: the app's check" new fine 'cd /work && bash /tmp/check.sh'

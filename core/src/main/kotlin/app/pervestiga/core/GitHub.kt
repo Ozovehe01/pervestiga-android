@@ -34,6 +34,45 @@ fun gitAsk(method: String, path: String, service: String?): GitAsk? {
     return GitAsk(repo, "https://github.com/$repo.git/$what${if (refs) "?service=$service" else ""}", (if (refs) service else what) == "git-receive-pack")
 }
 
+private val API_HOSTS = listOf("api.github.com", "uploads.github.com")
+
+/** Where gh's question goes (resources/linux/gh puts the host first); null when it isn't one for GitHub. */
+fun gitHubAsk(path: String): String? = path.trimStart('/').let { p -> p.takeIf { it.substringBefore('/') in API_HOSTS }?.let { "https://$it" } }
+
+/** Whether a question put to GitHub's GraphQL can only read. What can't be told apart isn't taken for one. */
+fun onlyReads(query: String): Boolean {
+    var i = 0
+    var depth = 0
+    var start = true // a definition starts here
+    var any = false
+    while (i < query.length) {
+        val c = query[i]
+        when {
+            c == '#' -> { while (i < query.length && query[i] != '\n' && query[i] != '\r') i++; continue }
+            query.startsWith("\"\"\"", i) -> {
+                i += 3
+                while (i < query.length && !query.startsWith("\"\"\"", i)) i += if (query.startsWith("\\\"\"\"", i)) 4 else 1
+                i += 3; continue
+            }
+            c == '"' -> { i++; while (i < query.length && query[i] != '"') i += if (query[i] == '\\') 2 else 1 }
+            c == '{' || c == '(' || c == '[' -> { if (depth == 0 && start) { if (c != '{') return false; any = true; start = false }; depth++ }
+            c == '}' || c == ')' || c == ']' -> { if (--depth < 0) return false; if (depth == 0 && c == '}') start = true }
+            depth == 0 && start && (c.isLetter() || c == '_') -> {
+                val from = i
+                while (i < query.length && (query[i].isLetterOrDigit() || query[i] == '_')) i++
+                if (query.substring(from, i) !in listOf("query", "fragment")) return false
+                any = true; start = false; continue
+            }
+        }
+        i++
+    }
+    return any && depth == 0
+}
+
+/** Said to the Assistant where gh would change something on GitHub. */
+const val ONLY_READS = "Nothing was changed: with gh the Assistant only reads GitHub. It saves work there with save_to_github, or git push to a repository the user said yes to. Anything else the user runs in the terminal."
+const val GITHUB_NOT_CONNECTED = "GitHub isn't connected yet. Connect it in Pervestiga to use it in every note, or run gh auth login to use it in this one. Then run the command again."
+
 /** Said by git to whoever pushed where the user hasn't said yes. */
 fun notAllowed(repo: String) = "Nothing was sent: the user hasn't said yet that Pervestiga may save to $repo. Tap GitHub in the Assistant and save there once; then git push works. (The Assistant asks with save_to_github.)"
 

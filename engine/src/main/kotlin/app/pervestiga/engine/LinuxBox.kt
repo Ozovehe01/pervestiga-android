@@ -151,6 +151,8 @@ class LinuxBox(
         // What opens a page comes before any other of its name: the others look for a screen in here (pv_shell.sh).
         File(bin, ".open").mkdirs()
         for (name in listOf("open", "xdg-open", "sensible-browser", "www-browser", "x-www-browser")) link(".open/$name", "../../open")
+        // And GitHub's own program, which goes by the user's connection (resources/linux/gh).
+        link(".open/gh", "../../gh")
         // So does Debian's installer, which finds nothing until it has the list of what there is.
         for (name in listOf("apt", "apt-get", "apt-cache")) link(".open/$name", "../../get")
         File(bin, "sudo").apply { writeText("#!/bin/sh\n# Everything here is already done as root.\nwhile [ \"${'$'}{1#-}\" != \"${'$'}1\" ]; do shift; done\nexec \"${'$'}@\"\n"); setExecutable(true, false) }
@@ -432,7 +434,7 @@ class LinuxBox(
             "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "open", "PV_OPEN" to "$TOOLS/.open",
         )
         /** The app's own files in it (resources/linux; pv_capture.py is the app's Python's too). */
-        private val OWN = listOf("get", "open", "cell.py", "pv_capture.py")
+        private val OWN = listOf("get", "gh", "open", "cell.py", "pv_capture.py")
         /** What runs a note's cell ([PhoneMachine.cell]). */
         internal const val CELL = "/usr/local/lib/pervestiga/cell.py"
         internal const val CELL_JOB = "/run/cell"

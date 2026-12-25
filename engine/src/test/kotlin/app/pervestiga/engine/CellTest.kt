@@ -62,6 +62,15 @@ class CellTest {
         Ran(m.cell(code, out, needs, get, own, timeoutMs, onError = { e.append(it) }) { o.append(it) }, o.toString(), e.toString())
     }
 
+    /** GitHub connected in the app is connected everywhere: gh is the same program in a terminal, in a cell's command and to a cell's Python. */
+    @Test fun ghIsTheAppsEverywhere() {
+        val ours = "/usr/local/lib/pervestiga/bin/.open/gh"
+        assertEquals(ours, sh("type -P gh").trim())
+        val r = cell("!type -P gh\nimport shutil, subprocess\nprint(shutil.which('gh'))\nprint(subprocess.run('command -v gh', shell=True, capture_output=True, text=True).stdout.strip())")
+        assertNull(r.err, r.end.error)
+        assertEquals(List(3) { ours }, r.out.trim().lines().map { it.trim() })
+    }
+
     @Test fun whatTheTerminalInstalledACellImports() {
         wheel(work, "pvthing", "from the terminal")
         // Without it nothing runs, and the error names it.
