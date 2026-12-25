@@ -13,7 +13,7 @@ gcc -O2 -o "$T/likeandroid" pvroot/test/likeandroid.c; cc -O2 -o "$T/weakfs" pro
 R=$T/root; tar -xJf build/linux-host/linux.txz -C "$R" --no-same-owner; chmod -R u+rwX "$R"; mkdir -p "$R/work" "$R/sdcard" "$R/.l2s"
 cat /etc/resolv.conf >"$T/dns"; rm -f "$R/etc/resolv.conf"; echo 'nameserver 8.8.8.8' >"$R/etc/resolv.conf"
 printf 'APT::Sandbox::User "root";\nAPT::Install-Recommends "false";\nAPT::Get::Assume-Yes "true";\nDpkg::Use-Pty "0";\n' >"$R/etc/apt/apt.conf.d/99pervestiga"
-cp engine/src/main/resources/linux/get engine/src/test/resources/{check,get,links,phone-files,both}.sh engine/src/test/resources/names.py "$R/tmp/"
+cp engine/src/main/resources/linux/get engine/src/test/resources/{check,get,links,phone-files,both}.sh engine/src/test/resources/names.py engine/src/test/resources/threads.py "$R/tmp/"
 E=(HOME=/root USER=root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin LANG=C.UTF-8 TERM=xterm DEBIAN_FRONTEND=noninteractive PIP_ROOT_USER_ACTION=ignore)
 old() { env -i PROOT_TMP_DIR="$T/tmp" PROOT_L2S_DIR="$R/.l2s" PROOT_PHONE_FILES="$T/phone" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$R" -b /dev -b "$T/shm:/dev/shm" -b /proc -b /sys -b "$T/home:/root" -b "$T/work:/work" -b "$T/phone:/sdcard" -w /work /usr/bin/env -i "${E[@]}" /bin/bash -c "$1"; }
 l=$R/usr/lib/aarch64-linux-gnu; libs=$l:$R/usr/lib:$R/usr/local/lib
@@ -33,6 +33,9 @@ part "and in PRoot after it" old "ALL GOOD" 'bash /tmp/both.sh after'
 part "and once more in pvroot" new "ALL GOOD" 'bash /tmp/both.sh last'
 part "files with several names" new "ALL GOOD" 'bash /tmp/links.sh /work /root /tmp'
 part "from the note's files to its home" new "ALL GOOD" 'bash /tmp/links.sh /root /work'
+# Eight at a time, each a program of its own: a crash that comes once in many times comes here.
+part "threads that come and go" new "16 fine" 'for n in $(seq 16); do python3 /tmp/threads.py /work 25 & [ $((n % 8)) = 0 ] && wait; done 2>&1 | sort | uniq -c | sed "s/^ *//"'
+[ "${1:-}" = threads ] && { [ $failed = 0 ]; exit; }
 part "many at once" new "updated: new new 2" 'python3 /tmp/names.py /work 3000'
 part "links stay in the system" new "ALL GOOD" 'cd /work; mkdir -p n1/n2; cd n1/n2; is() { [ "$2" = "$3" ] || { echo "$1: $3"; exit 1; }; }; v=$(cat /etc/debian_version); ln -s /etc/debian_version dv; ln -s ../../../etc e; is a "$v" "$(cat dv)"; is b "$v" "$(cat ../../../etc/debian_version)"; is c "$v" "$(cat e/debian_version)"; cd /; is d "$v" "$(cat work/n1/n2/dv)"; cd root/../work/n1; is e /work/n1 "$(pwd -P)"; is f /etc/debian_version "$(realpath /work/n1/n2/dv)"; is g "$(echo root; echo work)" "$(ls -d root work 2>/dev/null || (cd /; ls -d root work))"; echo "ALL GOOD"'
 echo token >"$T/secret"
