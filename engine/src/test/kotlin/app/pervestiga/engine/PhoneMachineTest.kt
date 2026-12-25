@@ -33,10 +33,7 @@ class PhoneMachineTest {
         private val dir = Files.createTempDirectory("machine").toFile()
         private lateinit var box: LinuxBox
         @BeforeClass @JvmStatic fun setUp() {
-            val image = File(System.getProperty("linux.image"))
-            val proot = File(System.getProperty("linux.proot"))
-            assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
-            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { own -> "[user]\n\tname = ${if (own) "Ada" else "gate"}\n" })
+            box = testBox(File(dir, "linux"), git = { own -> "[user]\n\tname = ${if (own) "Ada" else "gate"}\n" })
             box.prepare()
         }
         /** A command that was just stopped may still be putting its last words away. */

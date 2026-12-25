@@ -127,10 +127,8 @@ class GitGateTest {
 
     /** The same in the phone's own Linux, where git installs itself the first time. Needs the network, for git itself. */
     @Test fun worksInThePhonesLinux() {
-        val image = File(System.getProperty("linux.image")); val proot = File(System.getProperty("linux.proot"))
-        assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
         hub()
-        val box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() }, git = { gitConfig(gate.base, GitUser("Ada", 7)) })
+        val box = testBox(File(dir, "linux"), git = { gitConfig(gate.base, GitUser("Ada", 7)) })
         fun sh(command: String): Pair<String, CommandEnd> = runBlocking { val o = StringBuilder(); val e = box.run(command, work, timeoutMs = 120_000, env = mapOf("PV_WORKDIR" to "/work", "no_proxy" to "*") + listOf("http_proxy", "https_proxy").mapNotNull { k -> System.getenv(k.uppercase())?.let { k to it } }) { o.append(it) }; o.toString() to e }
         box.prepare()
         // A build machine behind a proxy: what it trusts, the box trusts.

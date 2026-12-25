@@ -78,7 +78,7 @@ android {
     }
     // Ruff ships as lib/<abi>/libruff.so; it has to be unpacked to the native library dir to run.
     // So do the workspace's Linux programs (scripts/fetch-linux.sh), kept exactly as fetched; liblinux.so is an archive.
-    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += setOf("**/libproot*.so", "**/libtalloc.so", "**/libandroid-shmem.so", "**/liblinux.so") } }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += setOf("**/libproot*.so", "**/libpvroot*.so", "**/libtalloc.so", "**/libandroid-shmem.so", "**/liblinux.so") } }
     packaging { resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/INDEX.LIST", "/META-INF/io.netty.versions.properties") } }
 }
 

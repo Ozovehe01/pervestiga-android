@@ -26,10 +26,7 @@ class CellTest {
         private val dir = Files.createTempDirectory("cells").toFile()
         private lateinit var box: LinuxBox
         @BeforeClass @JvmStatic fun setUp() {
-            val image = File(System.getProperty("linux.image"))
-            val proot = File(System.getProperty("linux.proot"))
-            assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
-            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() })
+            box = testBox(File(dir, "linux"))
             box.prepare()
         }
         @AfterClass @JvmStatic fun tearDown() { for (n in 1..20) { if (runCatching { dir.deleteRecursivelyNoFollow() }.isSuccess) return; Thread.sleep(100) }; dir.deleteRecursivelyNoFollow() }

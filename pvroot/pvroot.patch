@@ -33,6 +33,15 @@
  
 --- a/patch.c
 +++ b/patch.c
+@@ -386,7 +386,7 @@
+ static int nseen;
+ static volatile int patch_lk; /* dlopen in two threads: the list of sites and [seen] are shared */
+ static int cb_new(struct dl_phdr_info *info, size_t size, void *later) {
+-  if (!info->dlpi_name[0] || strstr(info->dlpi_name, "libfastroot")) return 0;
++  if (!info->dlpi_name[0] || strstr(info->dlpi_name, "libpvroot")) return 0;
+   for (int i = 0; i < nseen; i++) if (seen[i] == info->dlpi_addr) return 0;
+   if (nseen < (int)(sizeof seen / sizeof seen[0])) seen[nseen++] = info->dlpi_addr;
+   if (later) patch_obj(info);
 @@ -458,7 +458,7 @@
      const char *eq = strchr(bi, '='), *end = strchr(bi, ';');
      if (!end) end = bi + strlen(bi);
@@ -335,7 +344,26 @@
        if (sr == 0 && ((st.mode & 0170000) != 0100000 || !(st.mode & 0111))) { sc(57, fd, 0, 0, 0, 0, 0); ret = -13; break; }
        if (sr == 0 && (st.mode & 06000)) {
          if (owner_get(fd, 0, 1, &ou, &og, out2) < 0) ou = og = 0;
-@@ -1328,7 +1460,8 @@
+@@ -1248,6 +1380,8 @@
+    relative path survives the rename of a folder above both names (uv unpacks a wheel in a temp folder and renames it; with an
+    absolute path every hard link made before the rename pointed into the old folder: "unable to read METADATA"). */
+ static void relpath(const char *linkp, const char *target, char *out) {
++  /* Pervestiga: a file of the store by its whole path. The app reads the note's folders itself, and the kernel finds it from any depth. */
++  if (fr_rootlen && pre(target, fr_root) && pre(target + fr_rootlen, "/.l2s/.l2s.")) { mcopy(out, target, slen(target) + 1); return; }
+   size_t dl = slen(linkp); while (dl && linkp[dl - 1] != '/') dl--;          /* the folder of the link, with its last slash */
+   size_t c = 0, i = 0;                                                       /* c: the end of the common folders */
+   while (i < dl && target[i] == linkp[i]) { if (linkp[i] == '/') c = i + 1; i++; }
+@@ -1313,6 +1447,9 @@
+       relpath(newp, rest, lnk);
+       long r = sc(36, (long)lnk, AT_FDCWD, (long)newp, 0, 0, 0);
+       if (r == 0) l2s_count(rest, 1, 1);
++      if (r == 0 && sc(8, (long)rest, (long)"user.fr.nlink", (long)lnk, 0, 0, 0) <= 0) { /* a file that the app's PRoot counts, which knows nothing of this name: it must keep it */
++        uint32_t md; if (sc(5, (long)rest, (long)"user.fr.hold", (long)"1", 1, 0, 0) == -13 && lend(AT_FDCWD, rest, 1, 0200, &md)) { sc(5, (long)rest, (long)"user.fr.hold", (long)"1", 1, 0, 0); sc(53, AT_FDCWD, (long)rest, md, 0, 0, 0); }
++      }
+       return r;
+     }
+     /* An ordinary symbolic link (link and linkat with no AT_SYMLINK_FOLLOW): as on Linux, a second name of the same inode. The link
+@@ -1328,7 +1465,8 @@
       that folder deleted the hidden file, and every other name pointed nowhere (Hermes prunes its uv cache: the venv lost its
       METADATA files). A file on another file system (a bind) keeps the old place: a rename cannot cross to the store. */
    uint64_t st[16];
@@ -345,7 +373,7 @@
      mcopy(rest, fr_root, fr_rootlen); mcopy(rest + fr_rootlen, "/.l2s", 6);
      sc(34, AT_FDCWD, (long)rest, 0700, 0, 0, 0); /* mkdirat: EEXIST after the first link */
      size_t k = fr_rootlen + 5; mcopy(rest + k, "/.l2s.i", 7); k += 7;
-@@ -3234,7 +3367,7 @@
+@@ -3234,7 +3372,7 @@
           scandir and Node readdir trust it (find -type f found 0 of 2 files). One readlinkat for each DT_LNK entry; other entries cost nothing.
           The store /.l2s is an engine file: the listing of the root of the Linux system leaves it out (ls -a /, du, tar and find of / counted it). */
        int in_root = n > 0 && rtl && (k_root >= 0 ? k_root : is_root_dir(fd, "", 0, out));
@@ -354,7 +382,7 @@
        for (long off = 0; off < n;) {
          unsigned char *d = (unsigned char *)r[1] + off; unsigned short rl = *(unsigned short *)(d + 16);
          if (rl < 19 || off + rl > n) break;
-@@ -3242,7 +3375,8 @@
+@@ -3242,7 +3380,8 @@
            for (long k = off + rl; k < n; k++) ((unsigned char *)r[1])[k - rl] = ((unsigned char *)r[1])[k];
            n -= rl; continue;
          }
@@ -364,7 +392,7 @@
            long m = sc(78, fd, (long)(d + 19), (long)lnk, PATHMAX - 1, 0, 0);
            if (m > 0) { lnk[m] = 0; if (is_l2s(lnk)) { m = l2s_store(lnk, m); d[18] = 8; /* DT_REG */ /* d_type and d_ino of the hidden file, as lstat shows them (Python scandir) */
              uint64_t ls[16];
-@@ -3316,7 +3450,7 @@
+@@ -3316,7 +3455,7 @@
    }
    case 80: {                                                      /* fstat */
      long n = sc(80, r[0], r[1], 0, 0, 0, 0);
@@ -373,7 +401,7 @@
      r[0] = n; return 1;
    }
    case 56: openat_:                                             /* openat */
-@@ -3337,8 +3471,10 @@
+@@ -3337,8 +3476,10 @@
      if (likely(!fr_trace && !fid[0][1] && !(r[2] & 0100) && vp56 && vp56[0] == '/' && vp56[1] && vp56[1] != '/' && !ts56 && !no_openat2())) {
        int dd = 0, sp = 0;
        size_t pl = scan_path(vp56, &dd, &sp);
@@ -386,7 +414,7 @@
          uint64_t how[3] = {(uint64_t)(uint32_t)r[2], 0, 0x04 /* RESOLVE_NO_SYMLINKS */};
          long fd = sc(437, AT_FDCWD, (long)out, (long)how, 24, 0, 0);
          if (likely(fd >= 0)) { fd_note_open(fd, AT_FDCWD, out, !!(r[2] & 040000), rt, rtl); r[0] = fd; return 1; }
-@@ -3371,6 +3507,7 @@
+@@ -3371,6 +3512,7 @@
        if (fd >= 0) { if (!had) new_owner(r[0], (const char *)r[1], fd, 0, rest, out2); fd_note_open(fd, r[0], (const char *)r[1], !!(r[2] & 040000), rt, rtl); }
        r[0] = fd; return 1;
      }
@@ -394,7 +422,7 @@
      long d56 = r[0]; r[0] = run_root(56, r, rest, lnk);
      if (r[0] >= 0 && (r[2] & 0100) && r[1]) new_owner(d56, (const char *)r[1], r[0], 1, rest, out2); /* a new file in a setgid folder */
      if (r[0] == -2 && vp56) r[0] = gdb_script(vp56, r[2], r[0]); /* vp56: the path of the program (TR changed r[1]) */
-@@ -3450,8 +3587,9 @@
+@@ -3450,8 +3592,9 @@
        long n = sc(79, r[0], (long)tp, r[2], r[3] | 0x100, 0, 0);
        if (likely(n == 0)) {
          uint32_t md = *(uint32_t *)((char *)r[2] + 16);
@@ -405,7 +433,7 @@
            l2s_nlink(tp, (uint32_t *)((char *)r[2] + 20));
            r[0] = 0; return 1;
          }
-@@ -3461,7 +3599,8 @@
+@@ -3461,7 +3604,8 @@
      if (fid[0][1] && fr_dac && r[1] && ((const char *)r[1])[0] && (e = path_ok(r[0], (const char *)r[1], 0, 0, out2, rest, lnk)) < 0) { r[0] = e; return 1; } /* x on the folders */
      long n = run_root(79, r, rest, lnk);
      if (n == 0 && ts && !(r[3] & 0x100) && (*(uint32_t *)((char *)r[2] + 16) & 0170000) != 0040000) n = -20; /* ENOTDIR */
@@ -415,7 +443,7 @@
      r[0] = n; return 1;
    }
    statx_: {                                                     /* statx: uid at 20, gid at 24 */
-@@ -3474,8 +3613,9 @@
+@@ -3474,8 +3618,9 @@
        long n = sc(291, r[0], (long)tp, r[2] | 0x100, r[3] | 1, r[4], 0);
        if (likely(n == 0)) {
          uint16_t md = *(uint16_t *)((char *)r[4] + 28);
@@ -426,7 +454,7 @@
            l2s_nlink(tp, (uint32_t *)((char *)r[4] + 16));
            r[0] = 0; return 1;
          }
-@@ -3485,7 +3625,8 @@
+@@ -3485,7 +3630,8 @@
      if (fid[0][1] && fr_dac && r[1] && ((const char *)r[1])[0] && (e = path_ok(r[0], (const char *)r[1], 0, 0, out2, rest, lnk)) < 0) { r[0] = e; return 1; }
      long n = run_root(291, r, rest, lnk);
      if (n == 0 && ts && !(r[2] & 0x100) && (r[3] & 1) && (*(uint16_t *)((char *)r[4] + 28) & 0170000) != 0040000) n = -20; /* ENOTDIR */
@@ -436,7 +464,7 @@
      r[0] = n; return 1;
    }
    access_: {                                                    /* faccessat faccessat2: for the fake ids (fake_access) */
-@@ -3493,6 +3634,7 @@
+@@ -3493,6 +3639,7 @@
      if (((int)r[2] & ~7) || (nr == 439 && ((int)r[3] & ~(0x100 | 0x200 | 0x1000)))) { r[0] = -22; return 1; }
      TR(1, r[0], nr == 48 || !(r[3] & 0x100), out);
      if (!r[1]) return 0;
@@ -444,7 +472,7 @@
      long n = fake_access(r[0], (const char *)r[1], r[2], nr == 439 ? r[3] : 0);
      if (n == 1) return 0;
      r[0] = n; return 1;
-@@ -3534,19 +3676,22 @@
+@@ -3534,19 +3681,22 @@
      if (n == 0) new_owner(r[0], (const char *)r[1], -1, 0, rest, out2);
      r[0] = n; return 1;
    }
@@ -470,7 +498,15 @@
      long n = sc(37, r[0], r[1], r[2], r[3], r[4], 0);
      /* Another process that links the same file moves it to the store: for a moment the old name does not exist (ENOENT), and its
         count is not set yet. The move holds the store lock, so ENOENT asks again under that lock. uv and pnpm link one cache file
-@@ -3648,6 +3793,10 @@
+@@ -3618,6 +3768,7 @@
+   case 468: case 469: TR(1, r[0], !(r[4] & 0x100), out); break;  /* file_getattr file_setattr (6.17) */
+   /* Capabilities of the fake root. The app has none: setpriv, su and daemons that drop them got EPERM. */
+   case 167: {                                                    /* prctl */
++    if ((int)r[0] == 4 && !r[1]) { r[0] = 0; return 1; } /* PR_SET_DUMPABLE 0 (ssh-agent): the app could not find the process, and it would never end */
+     long n = sc(167, r[0], r[1], r[2], r[3], r[4], 0); int o = (int)r[0];
+     if (o == 8) fkeepcaps = r[1] != 0;
+     if (n == -1 && (o == 8 /* PR_SET_KEEPCAPS */ || (!fid[0][1] && (o == 24 /* PR_CAPBSET_DROP */ || o == 28 /* PR_SET_SECUREBITS */ || o == 47 /* PR_CAP_AMBIENT */)))) n = 0;
+@@ -3648,6 +3799,10 @@
      { long el = r[1] ? other_exe((const char *)r[1], out2, rest) : 0; /* the program of another process */
        if (el > 0) { if (el > r[3]) el = r[3]; mcopy((char *)r[2], out2, el); r[0] = el; return 1; } }
      TR(1, r[0], 0, out);
@@ -481,7 +517,7 @@
      if (r[3] > 0 && r[3] < PATHMAX) { /* a small buffer: strip the root from all of the link, then cut it */
        long a[6] = {r[0], r[1], (long)lnk, PATHMAX - 1}, n = run_root(78, a, rest, out2);
        if (n > 0) { strip_root(lnk, &n); if (n > r[3]) n = r[3]; mcopy((char *)r[2], lnk, n); }
-@@ -3814,11 +3963,20 @@
+@@ -3814,11 +3969,20 @@
    /* FR_KEXEC: a text that the loader (or the program) maps from a file gets its sites patched after the call (static.c). stub.S sends only an
       mmap with PROT_EXEC or of a file, and an mprotect with PROT_EXEC. A file mapping with no PROT_EXEC is noted: a later mprotect can make it
       a text. An execute-only or shared text is not patched (the patch reads the text, and a copy of a shared page would lose the writes). */

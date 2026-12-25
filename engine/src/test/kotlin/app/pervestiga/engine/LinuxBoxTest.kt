@@ -28,10 +28,7 @@ class LinuxBoxTest {
         private val dir = Files.createTempDirectory("box").toFile()
         private lateinit var box: LinuxBox
         @BeforeClass @JvmStatic fun setUp() {
-            val image = File(System.getProperty("linux.image"))
-            val proot = File(System.getProperty("linux.proot"))
-            assumeTrue("needs scripts/fetch-linux.sh (and: host)", image.isFile && proot.canExecute())
-            box = LinuxBox(proot, emptyMap(), listOf("--kill-on-exit"), image, File(dir, "linux"), { pid, s -> ProcessBuilder("kill", "-$s", "$pid").start().waitFor() })
+            box = testBox(File(dir, "linux"))
         }
         @AfterClass @JvmStatic fun tearDown() = dir.deleteRecursivelyNoFollow()
     }
@@ -54,6 +51,15 @@ class LinuxBoxTest {
         assertTrue(out, out.startsWith("hi\n13.") && out.endsWith("oops\n"))
         assertEquals(3, end.exit)
         assertEquals("hi\n", File(work, "a.txt").readText())
+    }
+
+    /** What a command left running ends with it, also what went its own way and what asks not to be looked into. */
+    @Test fun nothingIsLeftRunning() {
+        val (out, end) = sh("setsid sleep 71931 >/dev/null 2>&1 & (sleep 71932 >/dev/null 2>&1 &); python3 -c 'import ctypes,os,time; ctypes.CDLL(None).prctl(4,0); os.fork() or (os.setsid(), time.sleep(71933))' >/dev/null 2>&1 & sleep 1; echo done")
+        assertEquals("done\n", out); assertEquals(0, end.exit)
+        assertTrue(end.elapsedMs < 10_000)
+        val left = File("/proc").list()!!.filter { it.toIntOrNull() != null }.mapNotNull { runCatching { File("/proc/$it/cmdline").readText().replace('\u0000', ' ') }.getOrNull() }.filter { "7193" in it }
+        assertEquals(emptyList<String>(), left)
     }
 
     @Test fun theFolderCarriesOver() {

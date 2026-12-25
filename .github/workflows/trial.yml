@@ -2,7 +2,7 @@ name: Engine trial
 on:
   push:
     branches: ["claude/**"]
-    paths: [".github/workflows/trial.yml", "scripts/trial/**", "scripts/test-fastroot.sh", "fastroot/**"]
+    paths: [".github/workflows/trial.yml", "scripts/*pvroot*", "pvroot/**", "engine/**"]
 permissions: { contents: read }
 jobs:
   trial:
@@ -12,4 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq gawk libtalloc-dev libfuse3-dev fuse3
-          bash scripts/test-fastroot.sh
+          bash scripts/build-pvroot.sh
+          bash scripts/test-pvroot.sh
+      - uses: actions/setup-java@v4
+        if: always()
+        with: { distribution: temurin, java-version: "17" }
+      - if: always()
+        run: |
+          cp build/linux-host/linux.txz app/src/main/jniLibs/arm64-v8a/liblinux.so; cp build/linux-host/proot-phone build/linux-host/proot
+          ./gradlew --no-daemon --configure-on-demand --continue -Plinux.fast :engine:test
