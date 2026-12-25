@@ -257,7 +257,7 @@ jobs:
       - name: Every engine is in the APKs for each ABI (Python, numpy, Ruff; by ELF header)
         run: |
           python3 scripts/check-apk-abis.py apks/app-release-arm64-v8a.apk arm64-v8a
-          if unzip -l apks/app-release-arm64-v8a.apk | grep libproot; then exit 1; fi
+          for f in apks/app-release-arm*.apk; do if unzip -l "$f" | grep libproot; then exit 1; fi; done
           for f in libpvroot.so libpvroot-launch.so; do unzip -p apks/app-release-arm64-v8a.apk "lib/arm64-v8a/$f" | cmp - "app/src/main/jniLibs/arm64-v8a/$f"; done
           python3 scripts/check-apk-abis.py apks/app-release-armeabi-v7a.apk armeabi-v7a
           python3 scripts/check-apk-abis.py apks/app-debug-armeabi-v7a.apk armeabi-v7a

@@ -7,4 +7,4 @@ It is based on [fastroot](https://github.com/spizganed/fastroot) by spizganed (A
 - folders with any name can be bound: `\` before `;`, `=`, `!` or `\` in `FR_BINDS`;
 - the launcher starts when built with GCC 13.
 
-`scripts/build-pvroot.sh` builds it, `scripts/test-pvroot.sh` tries it as the app uses it, and the engine's tests run on it on an ARM computer. 32-bit phones have PRoot: pvroot changes a program's 64-bit ARM instructions.
+`scripts/build-pvroot.sh` builds it, `scripts/test-pvroot.sh` tries it as the app uses it, and the engine's tests run on it on an ARM computer. It changes a program's 64-bit ARM instructions, so 32-bit phones don't have it.

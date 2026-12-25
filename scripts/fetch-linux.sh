@@ -65,6 +65,5 @@ PY
   rm -rf "$t"; echo "$key" > "$mark"; echo "linux ($2)"
 }
 one aarch64 arm64-v8a & P1=$!
-one arm armeabi-v7a & P2=$!
 one x86_64 x86_64 & P3=$!
-wait $P1; wait $P2; wait $P3
+wait $P1; wait $P3

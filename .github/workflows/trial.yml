@@ -4,7 +4,7 @@ on:
     branches: ["claude/**"]
     paths: [".github/workflows/trial.yml", "scripts/*pvroot*", "pvroot/**", "engine/**"]
 permissions: { contents: read }
-concurrency: { group: trial, cancel-in-progress: true }
+concurrency: { group: "trial-${{ github.sha }}" }
 jobs:
   pages:
     # Phones with 16 KB pages: the same on a computer whose Linux has them (Debian's own, in a machine made here).

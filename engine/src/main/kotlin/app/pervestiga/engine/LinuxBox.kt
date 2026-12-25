@@ -21,7 +21,7 @@ data class CommandEnd(val exit: Int?, val timedOut: Boolean, val cwd: String, va
 /**
  * A Linux machine inside the app, without root: Debian with Python and pip, the same system the cloud
  * machine starts from, in a folder of the app's own, run by PRoot, which answers every path a program
- * asks for from that folder; on 64-bit ARM phones by a faster one ([Fast]). The workspace is /work in it; the rest of the phone, and of the app, isn't there.
+ * asks for from that folder; on phones by a faster one ([Fast]). The workspace is /work in it; the rest of the phone, and of the app, isn't there.
  * Debian's other everyday tools are installed the first time they are asked for (resources/linux/get).
  *
  * Android lets an app run programs only from its native library folder. PRoot and its loader are there
@@ -48,7 +48,7 @@ class LinuxBox(
     private val git: (own: Boolean) -> String? = { null },
     /** The folders of the notes, whose homes and working copies it runs with. */
     private val notes: File? = null,
-    /** The engine of 64-bit ARM phones; the others have PRoot. */
+    /** The engine of the phones. PRoot is for computers: the emulator and the tests. */
     private val fast: Fast? = null,
     /** Where the phone's own files are, on a disk that is no Linux one. */
     private val files: File? = null,
@@ -71,7 +71,7 @@ class LinuxBox(
 
     /** Whether this phone can have it (the programs were shipped for its chip). */
     val available: Boolean get() = (fast?.launcher ?: proot).canExecute() && image.isFile
-    val ready: Boolean get() = made.isFile && made.readText().let { it == version || it.matches(EARLIER) }
+    val ready: Boolean get() = available && made.isFile && made.readText().let { it == version || it.matches(EARLIER) }
 
     /** [program] of the system, not started yet, with [binds] seen at their places in it. */
     private fun program(binds: List<Pair<String, File>>, program: List<String>): ProcessBuilder {
