@@ -100,7 +100,7 @@ class NoteBooksTest {
         try {
             NoteBooks.inStep(sub)
             File(its, "data/x.txt").writeText("ten")
-            assertEquals("ten\n", cell("print(open('Second try/data/x.txt').read())\nopen('Second try/data/y.txt', 'w').write('made')"))
+            assertEquals("ten\n", cell("open('Second try/data/y.txt', 'w').write('made')\nprint(open('Second try/data/x.txt').read())"))
             assertEquals("made", File(its, "data/y.txt").readText())
             assertEquals(emptyList<String>(), File(dir, "Second try").walkTopDown().filter { it.isFile }.map { it.path }.toList())
             if (Build.VERSION.SDK_INT >= 30) {

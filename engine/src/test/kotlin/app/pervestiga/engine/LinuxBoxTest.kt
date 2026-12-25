@@ -147,6 +147,16 @@ class LinuxBoxTest {
         assertEquals(127, end.exit)
     }
 
+    /** Needs the network. npm comes with Node.js in one download, not as Debian's hundreds of packages, and says how far it is. */
+    @Test fun npmIsOneDownload() {
+        File("/etc/ssl/certs/ca-certificates.crt").takeIf { it.isFile }?.copyTo(File(box.root, "etc/ssl/certs/ca-certificates.crt"), overwrite = true)
+        val net = listOf("http_proxy", "https_proxy").mapNotNull { k -> System.getenv(k.uppercase())?.let { "export $k=$it; " } }.joinToString("")
+        val out = StringBuilder()
+        val end = runBlocking { box.run(net + "npm --version && command -v node npm npx; ls /var/lib/dpkg/info | grep -c '^node-'", work, timeoutMs = 240_000, input = Channel(1), tty = app.pervestiga.core.Tty(80, 24)) { synchronized(out) { out.append(it) } } }
+        assumeTrue("no network: $out", "urlopen error" !in out && "Temporary failure" !in out)
+        assertTrue("$out $end", "Installing npm… 50%" in out && "/usr/local/bin/node" in out && "/usr/local/bin/npx" in out && out.trim().endsWith("0"))
+    }
+
     @Test fun aCommandThatReadsNothingEndsAtOnce() { assertEquals(0, sh("cat", timeoutMs = 10_000).second.exit) }
 
     private fun tar(vararg entries: Triple<String, Char, String>): ByteArray {
