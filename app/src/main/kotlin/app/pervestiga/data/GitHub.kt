@@ -64,7 +64,7 @@ object GitHub {
             remember(k.login, k.id)
             k.token?.let { GitKey(it, k.repos.map(String::lowercase).toSet()) }.also { held = Held(it, System.currentTimeMillis()) }
         }
-    })
+    }, ::need)
 
     private fun remember(login: String?, id: Long?) {
         if (key() != null) return
@@ -109,6 +109,16 @@ object GitHub {
     private fun allow(repo: String, yes: Boolean) = repo.lowercase().let { r -> prefs.edit().putStringSet("repos", if (yes) repos() + r else repos() - r).apply() }
 
     // ------------------------------------------------------------------ connecting
+
+    /** What was just asked of GitHub without it being connected, for the app to say (ui GitHubNeeded): saving to [repo], or opening it. */
+    class Need(val repo: String, val writes: Boolean)
+    private val _needed = MutableStateFlow<Need?>(null)
+    val needed: StateFlow<Need?> = _needed.asStateFlow()
+    private val saidNo = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** What the user runs always says so; the Assistant's tries say it once for a repository they answered "Not now" for. */
+    internal fun need(repo: String, writes: Boolean, own: Boolean) { if (own || repo.lowercase() !in saidNo) _needed.compareAndSet(null, Need(repo, writes)) }
+    fun answered(connected: Boolean) { _needed.value?.let { if (!connected) saidNo += it.repo.lowercase() }; _needed.value = null }
 
     /** Connecting now. [code]: to type on GitHub's page; null while it is asked for. */
     class Asking(val code: String? = null, val said: String = "")

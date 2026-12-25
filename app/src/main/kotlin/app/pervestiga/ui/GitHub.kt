@@ -84,6 +84,29 @@ internal fun ConnectGitHub() {
     }
 }
 
+/** Something needed GitHub and it isn't connected: said wherever the user is in the app, with the way to connect it. */
+@Composable
+fun GitHubNeeded() {
+    val need = GitHub.needed.collectAsState().value ?: return
+    val connected = rememberGitHub().status?.connected == true
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { GitHub.answered(connected) }, containerColor = t.bg, shape = Cut2xl,
+        title = { Text(if (connected) "GitHub is connected" else "Connect GitHub to continue", style = Type.xl, color = t.fg) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(
+                    if (connected) "Run the command again to finish."
+                    else if (need.writes) "GitHub isn’t connected yet. Connect it to save to ${need.repo}."
+                    else "${need.repo} is private or doesn’t exist, and GitHub isn’t connected yet. Connect it to open your repositories.",
+                    style = Type.sm, color = t.muted,
+                )
+                if (!connected) ConnectGitHub()
+            }
+        },
+        confirmButton = { TextBtn(if (connected) "Done" else "Not now", { GitHub.answered(connected) }, strong = connected) },
+    )
+}
+
 /** Runs a command to its end: whether it worked, and the last thing it printed. */
 private suspend fun toEnd(m: Machine, command: String, onLine: (String) -> Unit): Pair<Boolean, String> {
     var r = m.run(command, 5.0)
@@ -132,7 +155,7 @@ internal fun SaveToGitHub(hub: Hub, machine: Machine, phone: Boolean, folder: St
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status == null) { if (problem == null) Busy() }
-        else if (!status.connected) ConnectGitHub()
+        else if (!status.connected) { Muted("GitHub isn’t connected yet. Connect it to save here."); ConnectGitHub() }
         else {
             val name = repoName(repo) ?: repoName("${status.login}/${repoSlug(repo)}")
             val known = name != null && name.lowercase() in status.repos
