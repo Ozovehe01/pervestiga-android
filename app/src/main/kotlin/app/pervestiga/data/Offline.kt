@@ -203,7 +203,7 @@ object Offline {
                     // A note that can't join the account is never lost for it: it stays on this phone, and says why.
                     val ids = when (op) { is Op.CreateNote -> listOf(op.note.id); is Op.CreateCells -> op.rows.map { it.noteId }.distinct(); is Op.JoinNote -> listOf(op.id); else -> emptyList() }
                     if (ids.isNotEmpty()) {
-                        val why = (e as? FriendlyException)?.message ?: "This note couldn’t be saved in your account, so it stays on this phone."
+                        val why = (e as? FriendlyException)?.message ?: "This note couldn’t be saved to the cloud. It is still on this phone."
                         update { ids.fold(it) { d, id -> d.toPhone(id, false, now()).copy(all = d.all) }.sent(op) }
                         _refused.value += ids.associateWith { why }
                         Backend.changed()

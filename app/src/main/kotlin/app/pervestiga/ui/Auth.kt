@@ -61,7 +61,7 @@ private const val WRONG = "Wrong email, username or password."
 fun LoginScreen(why: String, onClose: () -> Unit) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var signin by rememberSaveable { mutableStateOf(true) }
+    var signin by rememberSaveable { mutableStateOf(why != app.pervestiga.data.SignIn.STORE) }
     var identifier by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -139,7 +139,7 @@ fun LoginScreen(why: String, onClose: () -> Unit) {
                 TextBtn("Not now", onClose)
             }
             Gap((room + 32).dp)
-            Text(if (signin) "Sign in" else "Create account", Modifier.padding(bottom = 8.dp), style = Type.h1.copy(fontSize = minOf(38f, wide * 0.095f).sp), color = t.fg)
+            Text(if (signin) "Sign in" else "Sign up", Modifier.padding(bottom = 8.dp), style = Type.h1.copy(fontSize = minOf(38f, wide * 0.095f).sp), color = t.fg)
             Muted(why, Modifier.padding(bottom = 24.dp))
             GoogleButton(enabled = !loading, onError = { error = it })
             Text("or", Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), style = Type.xs.copy(textAlign = TextAlign.Center), color = t.faint)
@@ -155,13 +155,12 @@ fun LoginScreen(why: String, onClose: () -> Unit) {
                 Notice("We sent a link to $it. Open it to confirm, then you're in. Check spam if it's not there.", Modifier.padding(top = 16.dp), error = false)
             }
             Gap(32.dp)
-            FilledBtn(if (signin) "Sign in" else "Create account", ::submit, Modifier.fillMaxWidth(), enabled = !loading)
+            FilledBtn(if (signin) "Sign in" else "Sign up", ::submit, Modifier.fillMaxWidth(), enabled = !loading)
             TextBtn(
-                if (signin) "Create an account" else "I have an account",
+                if (signin) "Sign up" else "I have an account",
                 { signin = !signin; error = null }, Modifier.fillMaxWidth().padding(top = 4.dp), center = true,
             )
             if (signin && canResend) TextBtn("Resend confirmation email", ::resend, Modifier.fillMaxWidth(), enabled = !loading, center = true)
-            if (!signin) Text("Free, with no card. Your notes stay on this phone. Only the ones you sync are in your account too.", Modifier.fillMaxWidth().padding(top = 8.dp), style = Type.xs, color = t.faint, textAlign = TextAlign.Center)
             Row(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
                 TextBtn("Privacy", { uri.openUri(BuildConfig.WEB_URL + "/privacy") }, style = Type.xs)
                 TextBtn("Terms", { uri.openUri(BuildConfig.WEB_URL + "/terms") }, style = Type.xs)

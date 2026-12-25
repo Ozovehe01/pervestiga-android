@@ -659,8 +659,8 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
 
     if (exporting) ExportDialog(note, cells.value.orEmpty(), onDismiss = { exporting = false })
     if (sharing) if (onPhone) ConfirmDialog(
-        "Readers see the copy in your Pervestiga account. Its text, cells and results are kept there from now on, and changes you make here go there too. The files in its data folder stay on this phone.",
-        "Sync this note to share it?", "Sync",
+        "Readers open it from Pervestiga cloud. Its text, cells and results go there. The files in its data folder stay on this phone.",
+        "Save to cloud and share?", "Save",
     ) { if (it) Backend.scope.launch { Backend.syncNote(note.id) } else sharing = false }
     else ShareDialog(note.id, note.title.ifBlank { "Untitled" }, onDismiss = { sharing = false })
 }

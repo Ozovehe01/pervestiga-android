@@ -271,7 +271,7 @@ internal fun GitHubRow(row: @Composable (status: String, action: @Composable () 
         scope.launch { try { hub.status = work(); said = done } catch (e: CancellationException) { throw e } catch (e: Exception) { said = Accounts.message(e, "load") } finally { busy = false } }
     }
     row(
-        if (status == null) (if (said == null) "…" else "Not reachable") else if (status.connected) "Connected as @${status.login}" else "Not connected",
+        if (status == null) (if (said == null) "…" else "Not reachable") else if (status.connected) "@${status.login}" else "Not connected",
         { if (status?.connected == true) TextBtn("Disconnect", { act("GitHub disconnected. What you saved there stays.") { GitHub.disconnect() } }, enabled = !busy) },
         {
             if (status?.connected == true) ChooseRepositories(status.choose)

@@ -351,7 +351,7 @@ object Backend {
      */
     suspend fun unsyncNote(id: String, delete: Boolean) {
         val reached = Offline.online && signedIn() && runCatching { Offline.send() }.getOrDefault(false)
-        if (delete && !reached) needsConnection("Deleting the copy in your account")
+        if (delete && !reached) needsConnection("Deleting it from the cloud")
         val d = Offline.read()
         val brought = HashMap<String, LastRun>()
         for (note in listOf(id) + d.notes.values.filter { it.parentId == id && isMemoryNote(it.title, it.parentId) }.map { it.id }) {
@@ -380,14 +380,14 @@ object Backend {
     }
 
     /** A note of the account that isn't on this phone. */
-    data class There(val id: String, val title: String)
+    data class There(val id: String, val title: String, val project: String?)
 
     /** The notes in the account that aren't on this phone: they were left there when their sync was turned off, or deleted here. */
     suspend fun there(): List<There> {
         Offline.syncAccount()
         val d = Offline.read()
         if (d.apart.isEmpty()) return emptyList()
-        return serverIndex().filter { it.id in d.apart && it.id !in d.notes && !isMemoryNote(it.title, it.parentId) }.map { There(it.id, displayTitle(it.title)) }
+        return serverIndex().filter { it.id in d.apart && it.id !in d.notes && !isMemoryNote(it.title, it.parentId) }.map { n -> There(n.id, displayTitle(n.title), d.projects.firstOrNull { it.id == n.projectId }?.name) }.sortedWith(compareBy(nullsLast()) { it.project })
     }
 
     /** Brings a note of the account back to this phone; it syncs from then on. */

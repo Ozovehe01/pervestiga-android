@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pervestiga.BuildConfig
 import app.pervestiga.data.Accounts
+import app.pervestiga.data.SignIn
 import app.pervestiga.data.Backend
 import app.pervestiga.data.Connections
 import app.pervestiga.data.HfStatus
@@ -46,7 +47,7 @@ import kotlinx.coroutines.launch
 // As the web's components/account/settings.tsx: grouped like a platform settings page. Account
 // (username, email), AI (the model: Sonnet or Haiku), Usage, Connections (Hugging Face: a row with its
 // status and one action, the steps under "How it works"), Usage, On this phone (the notes
-// folder, Android only), Appearance (theme), then one "How your keys are kept" link and Sign out.
+// folder, Android only), Appearance (theme), then one "Security" link and Sign out.
 
 @Composable
 fun SettingsScreen(onHome: () -> Unit) {
@@ -63,10 +64,11 @@ fun SettingsScreen(onHome: () -> Unit) {
         val deleted by Accounts.deletedNotice.collectAsState()
         if (deleted && !signedIn) Notice("Your account and everything in it were deleted. Notes that were only on this phone are still here.", Modifier.padding(top = 24.dp), onDismiss = { Accounts.clearDeletedNotice() }, error = false)
 
-        if (!signedIn) Section("Account") {
-            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(app.pervestiga.data.SignIn.PLAIN + " " + app.pervestiga.data.SignIn.ANY, Modifier.weight(1f), style = Type.sm, color = t.muted)
-                FilledBtn("Sign in", { app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.ANY) }, small = true)
+        if (!signedIn) Section("Pervestiga cloud") {
+            Text("Projects and notes on every device. Free for now.", Modifier.padding(top = 16.dp), style = Type.sm, color = t.muted)
+            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                FilledBtn("Sign up", { SignIn.with(SignIn.STORE) }, small = true)
+                TextBtn("Sign in", { SignIn.with(SignIn.BACK) })
             }
         } else Section("Account") {
             // Who is signed in: an initial in a ring, the username, the email.
@@ -80,24 +82,17 @@ fun SettingsScreen(onHome: () -> Unit) {
                 }
             }
         }
-        Section("Sync") { SyncAllRow() }
-        if (signedIn) Section("AI") { ModelRow() }
+        if (signedIn) Section("Pervestiga cloud") { CloudRow() }
         if (signedIn) GitHubRow { status, action, details ->
-            Section("Connections") {
-                ConnectionRow("GitHub", status, "Save a folder to your GitHub, or open a repository and work on it.", action) {
-                    details()
-                    Steps(
-                        "The key is kept encrypted on our server and never goes into the terminal.",
-                        "The Assistant saves only to the repositories you say yes to. What you run in the terminal may save wherever your account may.",
-                        "A save adds to what is on GitHub and never writes over it. Passwords and key files are left out.",
-                    )
-                }
+            Section("GitHub") {
+                SettingRow(status) { action() }
+                details()
             }
         }
         if (signedIn) Section("Usage") { UsageBlock() }
-        if (signedIn) Section("Where the Assistant works") { WorkPlaceRow() }
         NotesToSettle()
-        Section("Appearance") {
+        Section("App") {
+            if (signedIn) ModelRow()
             SettingRow("Theme") {
                 Segmented(ThemeChoice.entries.map { it to it.label }, ThemePref.current.value, { ThemePref.set(context, it) })
             }
@@ -106,14 +101,14 @@ fun SettingsScreen(onHome: () -> Unit) {
         if (signedIn) Section("Danger zone") { DeleteAccountRow(username) }
 
         Row(Modifier.padding(top = 32.dp, bottom = 48.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            TextBtn("How your keys are kept", { uri.openUri("${BuildConfig.WEB_URL}/security") })
+            TextBtn("Security", { uri.openUri("${BuildConfig.WEB_URL}/security") })
             if (signedIn) Box(
                 Modifier.heightIn(min = 44.dp).border(1.dp, t.line, Stud).plainClick { leaving = true }.padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Sign out", style = Type.sm, color = t.fail) }
         }
     }
-    if (leaving) ConfirmDialog("Synced notes leave this phone and come back when you sign in. Notes that are only on this phone stay.", "Sign out?", "Sign out") { ok ->
+    if (leaving) ConfirmDialog("Notes in the cloud leave this phone until you sign in again. The others stay.", "Sign out?", "Sign out") { ok ->
         leaving = false
         if (ok) Backend.scope.launch { runCatching { Accounts.signOut() } }
     }
@@ -279,11 +274,7 @@ internal fun ConnectionsBlock() {
 private fun ModelRow() {
     val context = LocalContext.current
     val model by app.pervestiga.data.AiModel.current.collectAsState()
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).bottomLine(t.line).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("Model", style = Type.body, color = t.fg)
-            Text(model.what, style = Type.sm, color = t.faint)
-        }
+    SettingRow("Model") {
         Segmented(app.pervestiga.data.AiModel.Choice.entries.map { it to it.label }, model, { app.pervestiga.data.AiModel.set(context, it) })
     }
 }
@@ -311,8 +302,8 @@ private fun UsageBlock() {
                 val aiLimit = u.effectiveAiPerDay
                 val gpuLimit = u.effectiveGpuPerDay
                 val full = u.aiOwn24h >= aiLimit
-                Meter("AI requests today", u.aiOwn24h.toDouble(), aiLimit.toDouble(), if (full && u.aiOldestAt != null) "Next one at ${clock(u.aiOldestAt)}" else "Each Assistant step, Fix or picture check is one")
-                Meter("AI credits this month", u.aiCreditsMonth, u.aiCreditsPerMonth.toDouble(), u.aiMonthResetsAt?.let { "Renews ${day(it)} · Haiku uses fewer" })
+                Meter("AI requests today", u.aiOwn24h.toDouble(), aiLimit.toDouble(), if (full && u.aiOldestAt != null) "Next one at ${clock(u.aiOldestAt)}" else null)
+                Meter("AI credits this month", u.aiCreditsMonth, u.aiCreditsPerMonth.toDouble(), u.aiMonthResetsAt?.let { "Renews ${day(it)}" })
                 Meter("GPU runs today", u.gpuRuns24h.toDouble(), gpuLimit.toDouble(), null)
             }
         }
@@ -338,19 +329,6 @@ private fun Meter(label: String, used: Double, limit: Double, note: String?) {
         }
         Channel(fraction, Modifier.padding(top = 4.dp).fillMaxWidth(), color = if (fraction >= 1f) t.fail else t.fg)
         if (note != null) Text(note, Modifier.padding(top = 4.dp), style = Type.xs, color = t.faint)
-    }
-}
-
-/** The Assistant's computers: this phone's own and the cloud's, or the cloud's only (data/WorkPlace.kt). */
-@Composable
-private fun WorkPlaceRow() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val place by app.pervestiga.data.WorkPlace.current.collectAsState()
-    val can = remember { app.pervestiga.run.PhoneMachines.available(context) }
-    if (!can) { Muted("In the cloud. This phone can’t run a Linux of its own.", Modifier.padding(vertical = 14.dp)); return }
-    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Segmented(app.pervestiga.data.WorkPlace.Choice.entries.map { it to it.label }, place, { app.pervestiga.data.WorkPlace.set(context, it) })
-        Muted(place.what, color = t.faint)
     }
 }
 
@@ -398,14 +376,11 @@ private fun DeleteAccountRow(username: String) {
     val matches = username.isNotEmpty() && typed.trim().removePrefix("@").equals(username, ignoreCase = true)
 
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("Delete account", style = Type.body, color = t.fg)
-            Text("Your account and everything in it, for good. Notes only on this phone stay.", style = Type.sm, color = t.muted)
-        }
+        Text("Delete account", Modifier.weight(1f), style = Type.body, color = t.muted)
         Box(
             Modifier.heightIn(min = 40.dp).border(1.dp, t.fail.copy(alpha = 0.4f), Stud).plainClick { typed = ""; error = null; open = true }.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("Delete account", style = Type.sm, color = t.fail) }
+        ) { Text("Delete", style = Type.sm, color = t.fail) }
     }
 
     if (open) androidx.compose.material3.AlertDialog(
