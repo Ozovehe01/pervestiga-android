@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
         if (app.pervestiga.data.Connections.isReturn(uri)) app.pervestiga.data.Connections.handle(this, uri!!)
     }
 
-    override fun onStart() { super.onStart(); app.pervestiga.ui.PageOver.shown(this); kotlin.concurrent.thread { app.pervestiga.run.PhoneMachines.filesOpened(this) } }
+    override fun onStart() { super.onStart(); app.pervestiga.ui.PageOver.shown(this); app.pervestiga.data.NoteFolder.look(); kotlin.concurrent.thread { app.pervestiga.run.PhoneMachines.filesOpened(this) } }
     override fun onStop() { super.onStop(); app.pervestiga.ui.PageOver.gone(this) }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -149,6 +149,10 @@ private fun Main(signedIn: Boolean) {
     // sync costs only what changed; also when the network comes back: data/Offline.kt).
     LaunchedEffect(signedIn) { if (signedIn) runCatching { app.pervestiga.data.Offline.syncAccount() } }
     LaunchedEffect(Unit) { runCatching { Backend.emptyOld() } }
+    // Android 10 and earlier: the notes can only be in Documents, and be found there, once the user lets the app.
+    val found by app.pervestiga.data.NoteFolder.waiting.collectAsState()
+    val some = app.pervestiga.data.Offline.data.collectAsState().value.notes.isNotEmpty()
+    LaunchedEffect(found, some) { app.pervestiga.data.NoteFolder.askOnce() }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {

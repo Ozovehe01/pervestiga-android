@@ -125,6 +125,9 @@ fun NoteListScreen(
         }
     }
     val showProjects = projectId == null && !searching
+    // Notes from before the app was uninstalled.
+    val found by app.pervestiga.data.NoteFolder.waiting.collectAsState()
+    var later by remember { mutableStateOf(app.pervestiga.data.NoteFolder.later) }
 
     // An experiment's Assistant memory is opened from the Assistant, not listed as a note of its own.
     val list = notes.value?.filterNot { app.pervestiga.core.isMemoryNote(it.title, it.parentId) }
@@ -172,6 +175,7 @@ fun NoteListScreen(
                     actions = if (error == null && notes.error != null) listOf(NoticeAction("Try again") { Backend.changed() }) else emptyList(),
                     onDismiss = if (error != null) ({ error = null }) else null,
                 )
+                if (projectId == null && found != 0 && !later) FoundNotes(found, Modifier.padding(top = 20.dp)) { app.pervestiga.data.NoteFolder.later(); later = true }
             }
         }
         if (showProjects) {
@@ -236,7 +240,7 @@ fun NoteListScreen(
                 }
             }
         }
-        if (list != null && list.isEmpty()) {
+        if (list != null && list.isEmpty() && (found == 0 || later || searching)) {
             item {
                 PageColumn {
                     if (searching) {

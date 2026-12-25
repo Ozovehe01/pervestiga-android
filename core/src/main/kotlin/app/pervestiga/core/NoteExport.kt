@@ -77,7 +77,7 @@ private fun stillFile(item: OutputItem): Still? {
 
 private fun htmlEsc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 private fun str(v: JsonElement?): String = if (v == null || v is JsonNull) "" else cellText(v)
-private fun outcomeLabel(o: String?) = Outcome.of(o)?.label
+internal fun outcomeLabel(o: String?) = Outcome.of(o)?.label
 
 private fun tableHtml(t: OutputItem): String {
     val head = "<tr>${t.columns.joinToString("") { "<th>${htmlEsc(it)}</th>" }}</tr>"

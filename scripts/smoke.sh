@@ -89,6 +89,15 @@ waitfor "Sync this note" 10; tap "Assistant"; waitfor "Sign in to use the Assist
 sleep 3; adb shell am force-stop app.pervestiga; sleep 1
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.pervestiga/.MainActivity; sleep 5
 seek "Phone only" 30; alive; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^42"; echo "note, code and output are still there: ok"
+# Uninstalled and installed again: the note is found by itself, and opened once Android has the user's yes.
+adb shell find /sdcard/Documents/Pervestiga -type f | sort | tee smoke/notes-folder.txt
+adb uninstall app.pervestiga; adb install "$APK"
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.pervestiga/.MainActivity
+waitfor "Open my note" 40; alive; shot 1g-installed-again
+tap "Open my note"; sleep 2; shot 1h-androids-question; waitfor "^Allow access to manage" 15; tap "^Allow access to manage"
+# The app comes back by itself, with the note.
+waitfor "Phone only" 30; alive; [ -z "$(find "Open my note")" ] || { echo "::error::it still asks"; exit 1; }
+shot 1i-notes-back; tap "Phone only"; waitfor "Sync this note" 20; to_bottom; seek_up "^42"; echo "installed again, note, code and output are back: ok"
 to_top; back; to_top; waitfor "Settings and usage" 20; tap "Settings and usage"; waitfor "Sync all notes on this phone" 20; shot 1f-settings
 tap "Sign in"; waitfor "Continue with Google" 20; alive; shot 2-sign-in
 if dump | grep -qF "Run the experiment."; then echo "::error::the web's landing is shown in the app"; exit 1; fi

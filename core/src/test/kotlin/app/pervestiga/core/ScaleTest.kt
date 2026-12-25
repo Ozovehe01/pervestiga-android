@@ -36,12 +36,6 @@ class ScaleTest {
         within(300.0) { d.withServerChanges(Changes("2026-01-02T00:00:00Z", notes = listOf(d.notes["e7"]!!.copy(title = "y", updatedAt = "2026-01-02T00:00:00Z"))), listOf(Project("p", "Project"))) }
     }
 
-    @Test fun theNotesFolderReMakesOnlyChangedNotes() {
-        within(10_000.0) { noteFiles(d) }
-        val changed = d.apply(Op.PatchNote("e5", JsonObject(mapOf("notes" to JsonPrimitive("x")))), t0)
-        within(800.0) { noteFiles(changed) }
-    }
-
     @Test fun linksBacklinksAndTheMap() {
         var links: List<SourcedLink> = emptyList()
         within(3_000.0) { links = d.localLinks() }

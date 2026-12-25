@@ -78,14 +78,14 @@ object NoteBooks {
      * Brings the note and its folder in step, both ways. Quiet when it can't: the next time tries again.
      * A file still being written is looked at again by itself, so nobody waits for it (a command's end, say).
      */
-    suspend fun inStep(noteId: String) = inStep(noteId) {}
+    suspend fun inStep(noteId: String, tell: Boolean = true) = inStep(noteId, tell) {}
 
     /**
      * Puts what the cell's run made in the note's results/. [here] is a run in the folder itself, where the
      * files its code wrote already are. Called once the run is the cell's last.
      */
     suspend fun keepResults(noteId: String, cellId: String, run: LastRun, made: LocalOutputs, here: Boolean) =
-        inStep(noteId) { it.keep(noteId, cellId, run.ranAt, resultFiles(made.manifest.items, here).map { (name, file) -> NoteBook.Result(name, made.file(file)) }) }
+        inStep(noteId, true) { it.keep(noteId, cellId, run.ranAt, resultFiles(made.manifest.items, here).map { (name, file) -> NoteBook.Result(name, made.file(file)) }) }
 
     /** Without the app's own files in results/, which another cell's end may have put there while this one ran. */
     fun ownOnly(noteId: String, made: LocalOutputs): LocalOutputs? {
@@ -94,13 +94,15 @@ object NoteBooks {
         return if (items.isEmpty()) null else LocalOutputs(made.manifest.copy(items = items), made.dir)
     }
 
-    private suspend fun inStep(noteId: String, then: (NoteBook) -> Unit) {
+    /** [tell]: the folder may have changed, and its copy in Documents follows. */
+    private suspend fun inStep(noteId: String, tell: Boolean, then: (NoteBook) -> Unit) {
         try {
             val again = locks.getOrPut(noteId) { Mutex() }.withLock {
                 // What is being typed is part of the note.
                 withContext(Dispatchers.Main.immediate) { AgentSessions.screenOf(noteId) }?.flush()
                 withContext(Dispatchers.IO) { look(noteId).also { then(NoteBook(folder(app, noteId), record(noteId))) } }
             }
+            if (tell) NoteFolder.touched(noteId)
             if (again && soon.add(noteId)) Backend.scope.launch { delay(NoteBook.SETTLED_MS); soon.remove(noteId); inStep(noteId) }
         } catch (e: CancellationException) {
             throw e

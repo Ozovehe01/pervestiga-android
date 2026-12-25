@@ -356,21 +356,31 @@ private fun WorkPlaceRow() {
     }
 }
 
-/** Every note kept as a Markdown file in the phone's Documents (NoteFolder); on by default. */
+/** Every note's folder in the phone's Documents, where it outlives the app (NoteFolder); on by default. */
 @Composable
 private fun NotesFolderRow() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var on by remember { mutableStateOf(app.pervestiga.data.NoteFolder.isOn(context)) }
-    SettingRow("Notes folder") {
-        TextBtn(if (on) "On" else "Off", { on = !on; app.pervestiga.data.NoteFolder.setOn(context, on) }, strong = on)
-    }
+    val folder = app.pervestiga.data.NoteFolder
+    var on by remember { mutableStateOf(folder.isOn) }
+    val left by folder.left.collectAsState()
+    val waiting by folder.waiting.collectAsState()
+    SettingRow("Notes folder") { TextBtn(if (on) "On" else "Off", { on = !on; folder.setOn(on) }, strong = on) }
     Muted(
-        if (on) "Every note is also a Markdown file in ${app.pervestiga.data.NoteFolder.location}, one folder per project, kept up to date by itself, even offline."
-        else "Turn on to keep every note as a Markdown file in ${app.pervestiga.data.NoteFolder.location}.",
+        if (on) "Your notes and their files are in ${app.pervestiga.data.NoteFolder.LOCATION}. They stay there if you uninstall the app, and come back when you install it again."
+        else "Your notes are only inside the app. Uninstalling it deletes them.",
         Modifier.padding(vertical = 14.dp),
         color = t.faint,
     )
+    if (on && left > 0) Muted("$left ${if (left == 1) "file isn’t" else "files aren’t"} there: this phone is short of space.", Modifier.padding(bottom = 14.dp), color = t.faint)
+    if (on && waiting != 0) FoundNotes(waiting, Modifier.padding(bottom = 14.dp), null)
 }
+
+/** Notes from before the app was uninstalled, which Android lets it open only with the user's yes. */
+@Composable
+fun FoundNotes(n: Int, modifier: Modifier, onDismiss: (() -> Unit)?) = Notice(
+    when (n) { app.pervestiga.data.NoteFolder.SOME -> "Your notes are still on this phone."; 1 -> "Your note is still on this phone."; else -> "Your $n notes are still on this phone." } +
+        " Android asks you once to let Pervestiga open ${if (n == 1) "it" else "them"}.",
+    modifier, listOf(NoticeAction(if (n == 1) "Open my note" else "Open my notes") { app.pervestiga.data.Backend.scope.launch { runCatching { app.pervestiga.data.NoteFolder.open() } } }), onDismiss, error = false,
+)
 
 /**
  * Settings → Delete account (as the web's components/account/delete-account.tsx): says what goes,

@@ -47,6 +47,7 @@ object AssistantCache {
         val tmp = File(f.parentFile, "${f.name}.tmp")
         tmp.writeText(Backend.json.encodeToString(SavedHistory.serializer(), history.copy(turns = history.turns.takeLast(KEPT))))
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        NoteFolder.touched(noteId)
     }
 
     /** Adds a turn, or keeps it as it is now. */

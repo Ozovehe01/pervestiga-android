@@ -39,7 +39,7 @@ data class Brought(val brought: List<String>, val removed: List<String>, val cla
 data class Saved(val saved: List<String>, val deleted: List<String>, val clashes: List<String>)
 
 /** Rebuilt by tools, often huge: stays in the working copy, never copied either way. */
-private val MADE_BY_TOOLS = setOf(".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".gradle", ".next", ".cache", ".ipynb_checkpoints", "target")
+internal val MADE_BY_TOOLS = setOf(".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".gradle", ".next", ".cache", ".ipynb_checkpoints", "target")
 private val SYSTEM_FILES = setOf(".DS_Store", "Thumbs.db", ".nomedia")
 
 fun leftOut(path: String): Boolean = path.split('/').let { parts -> parts.any { it in MADE_BY_TOOLS } || parts.last() in SYSTEM_FILES || parts.last().startsWith("~$") }

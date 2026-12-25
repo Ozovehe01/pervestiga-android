@@ -538,6 +538,7 @@ object Backend {
         RunCode.forget(cells)
         if (d.onPhone(id)) { AssistantCache.forget(id); Experiments.forget(id) }
         NoteBooks.forget(id)
+        NoteFolder.forget(id)
     }
 
     /** Notes on this phone alone that were deleted more than 30 days ago go for good, as the account's do there. */

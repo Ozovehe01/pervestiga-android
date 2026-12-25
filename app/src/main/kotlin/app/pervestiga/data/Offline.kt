@@ -222,6 +222,7 @@ object Offline {
         if (!online || !Backend.signedIn() || syncing.isLocked) return
         syncing.withLock {
             lastSync = System.currentTimeMillis()
+            NoteFolder.rejoin()
             if (!send()) return
             runCatching { PendingOutputs.uploadAll(); OutputStore.uploadMade() }.onFailure {
                 if (it is CancellationException) throw it

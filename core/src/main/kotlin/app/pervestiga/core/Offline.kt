@@ -273,7 +273,7 @@ fun LocalData.accountOnly(): LocalData = if (phone.isEmpty()) this else copy(
 )
 
 /** The phone's own notes never point at a note or project that is gone from the copy: they would be in no list. */
-private fun LocalData.settled(): LocalData {
+internal fun LocalData.settled(): LocalData {
     if (phone.isEmpty()) return this
     val filed = projects.mapTo(HashSet()) { it.id }
     val loose = notes.values.filter { it.id in phone && ((it.projectId != null && it.projectId !in filed) || (it.parentId != null && it.parentId !in notes)) }
