@@ -2,17 +2,14 @@ name: Engine trial
 on:
   push:
     branches: ["claude/**"]
-    paths: [".github/workflows/trial.yml", "scripts/trial/**"]
+    paths: [".github/workflows/trial.yml", "scripts/trial/**", "scripts/test-fastroot.sh", "fastroot/**"]
 permissions: { contents: read }
 jobs:
   trial:
-    strategy:
-      fail-fast: false
-      matrix: { engine: [proot, fastroot], round: [1] }
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq gawk libtalloc-dev
-          bash scripts/trial/run.sh ${{ matrix.engine }}
+          sudo apt-get update -qq && sudo apt-get install -y -qq gawk libtalloc-dev libfuse3-dev fuse3
+          bash scripts/test-fastroot.sh

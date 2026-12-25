@@ -1,0 +1,32 @@
+--- a/launch.c
++++ b/launch.c
+@@ -259,7 +259,7 @@
+   if (engine && e_trap) { u64 t = 1UL << 4; sc(135, 1 /* SIG_UNBLOCK */, (long)&t, 0, 8, 0, 0); }
+   if (engine) fr_exec_mark(); /* a tracer with PTRACE_O_TRACEEXEC gets the exec event here (translate.c trace_exec) */
+   u64 entry = loader ? lm.entry : pm.entry;
+-  __asm__ volatile("mov sp, %0\n\tmov x0, xzr\n\tbr %1" : : "r"(nsp), "r"(entry) : "memory");
++  __asm__ volatile("mov sp, %0\n\tmov x0, xzr\n\tbr %1" : : "r"(nsp), "r"(entry) : "x0", "memory"); /* x0 is cleared before the jump: the entry must not be in it */
+   for (;;) { }
+ }
+ 
+--- a/translate.c
++++ b/translate.c
+@@ -553,7 +553,7 @@
+         long n2 = sc(78, AT_FDCWD, (long)out, (long)lnk, PATHMAX - 1, 0, 0), b2 = n2;
+         while (b2 > 0 && lnk[b2 - 1] != '/') b2--;
+         if (n2 > 0 && n2 - b2 > 5 && pre(lnk + b2, ".l2s.")) {
+-          lnk[n2] = 0;
++          lnk[n2] = 0; n2 = l2s_store(lnk, n2); /* a file of the store, at any depth of the name */
+           if (lnk[0] == '/') mcopy(out, lnk, n2 + 1);
+           else { size_t d = slen(out); while (d && out[d - 1] != '/') d--; if (d + (size_t)n2 + 1 < PATHMAX) mcopy(out + d, lnk, n2 + 1); } /* a relative path: from the folder of the name */
+         }
+@@ -1328,7 +1328,8 @@
+      that folder deleted the hidden file, and every other name pointed nowhere (Hermes prunes its uv cache: the venv lost its
+      METADATA files). A file on another file system (a bind) keeps the old place: a rename cannot cross to the store. */
+   uint64_t st[16];
+-  if (underroot(oldp) && fr_rootlen + 32 < PATHMAX && sc(79, AT_FDCWD, (long)oldp, (long)st, 0x100, 0, 0) == 0) {
++  /* A bind on the same file system too (Pervestiga: a note's /work and /root): next to the old name it went with its folder. */
++  if (fr_rootlen + 32 < PATHMAX && sc(79, AT_FDCWD, (long)oldp, (long)st, 0x100, 0, 0) == 0) {
+     mcopy(rest, fr_root, fr_rootlen); mcopy(rest + fr_rootlen, "/.l2s", 6);
+     sc(34, AT_FDCWD, (long)rest, 0700, 0, 0, 0); /* mkdirat: EEXIST after the first link */
+     size_t k = fr_rootlen + 5; mcopy(rest + k, "/.l2s.i", 7); k += 7;
