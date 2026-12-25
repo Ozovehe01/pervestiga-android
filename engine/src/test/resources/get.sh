@@ -21,5 +21,6 @@ stop "nodejs npm" 150
 is "apt after a stopped install" "*jq-1*left 0" "apt-get install -y -qq jq; jq --version; echo left \$(undone)"
 apt-get purge -y -qq nodejs npm >/dev/null 2>&1; hash -r
 is "npm in one download" "*/usr/local/bin/npm*added *moo*" "npm --version; hash -r; type -P npm; npm install -g --no-audit --no-fund cowsay 2>&1; cowsay moo; cat /tmp/.pv-node 2>/dev/null"
-is "Claude Code by its own installer" "*successfully installed*(Claude Code)" "curl -fsSL https://claude.ai/install.sh | bash; ~/.local/bin/claude --version"
+export PATH=$PATH:/root/.local/bin # where the terminal has it too (pv_shell)
+is "Claude Code by its own installer" "*successfully installed*Claude Code?" "curl -fsSL https://claude.ai/install.sh | bash; claude --version"
 [ $failed = 0 ] && echo "ALL GOOD"
