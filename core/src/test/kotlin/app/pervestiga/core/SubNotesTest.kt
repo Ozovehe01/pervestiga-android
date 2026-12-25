@@ -112,7 +112,7 @@ class SubNotesTest {
         val f = tree.folder("sub").write("data/a.csv", "a")
         val auto = AutoRun(tree.folder("main"), null) { tree.at(d, "main", it) }
         val code = "open('Sub/data/a.csv')"
-        val cells = listOf(Cell("c", "u", "main", "", "python", code, 0, LastRun(RunOutcome.Ok, "", "", null, null, 1, "browser", "t1", codeHash(code)), createdAt = t0, updatedAt = t0))
+        val cells = listOf(Cell("c", "u", "main", "", "python", code, 0, LastRun(RunOutcome.Ok, "", "", null, null, 1, "browser", codeHash(code), "t1"), createdAt = t0, updatedAt = t0))
         auto.asked(cells, "c"); auto.ended(cells, "c", "t1")
         fun look() = auto.look(cells, emptySet(), emptySet(), emptySet()) { true }.run
         assertEquals(emptyList<String>(), look() + look())

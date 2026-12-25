@@ -21,4 +21,17 @@ class CellStatusTest {
         assertEquals(3, firstFailed(listOf(CellState.Ok, CellState.Stale, CellState.Failed, CellState.Failed)))
         assertNull(firstFailed(listOf(CellState.Ok, CellState.Never)))
     }
+
+    /** A screen's own list still has the failed run; what is saved since is what counts. */
+    @Test fun aFailedCellThatRanAgainIsNotFailed() {
+        val t0 = "2026-12-25T10:00:00Z"
+        fun cell(outcome: RunOutcome, code: String = "x") = Cell("c", "u", "n", "", "python", code, 0, LastRun(outcome, "", "", null, null, 1, "browser", codeHash("x"), t0), createdAt = t0, updatedAt = t0)
+        val shown = listOf(cell(RunOutcome.Error))
+        fun states(now: Cell?, running: Boolean = false) = cellStates(shown, LocalData(cells = listOfNotNull(now).associateBy { it.id })) { running }
+        assertEquals(listOf(CellState.Failed), states(cell(RunOutcome.Error)))
+        assertEquals(listOf(CellState.Ok), states(cell(RunOutcome.Ok)))
+        assertEquals(listOf(CellState.Stale), states(cell(RunOutcome.Error, "y")))
+        assertEquals(listOf(CellState.Never), states(cell(RunOutcome.Error), running = true))
+        assertEquals(listOf(CellState.Failed), states(null))
+    }
 }

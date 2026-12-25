@@ -766,11 +766,15 @@ private fun CellsBar(
     onStop: () -> Unit,
     onDismissFailed: () -> Unit,
 ) {
-    val firstBad = app.pervestiga.core.firstFailed(cells.map { app.pervestiga.core.cellState(it.content, it.lastRun) })
+    val now by app.pervestiga.data.Offline.data.collectAsState()
+    val states = app.pervestiga.core.cellStates(cells, now) { app.pervestiga.run.CellRuns.of(it) != null }
+    val firstBad = app.pervestiga.core.firstFailed(states)
+    // Run all stopped at it: said until it has run again, or its code has changed.
+    val stoppedAt = failed?.takeIf { (id, _) -> states.getOrNull(cells.indexOfFirst { it.id == id }) == app.pervestiga.core.CellState.Failed }
     val runnable = cells.any { runsOnDevice(it.language) || runsOnServer(it.language) }
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (firstBad != null && running == null && failed == null) {
+            if (firstBad != null && running == null && stoppedAt == null) {
                 TextBtn("Cell $firstBad failed. Go to it", { onGo(cells[firstBad - 1].id) }, style = Type.sm)
             } else {
                 Text("${cells.size} code ${if (cells.size == 1) "cell" else "cells"}", style = Type.xs, color = t.muted)
@@ -786,9 +790,9 @@ private fun CellsBar(
             }
         }
         if (running != null) Working("Running cell ${running.first} of ${running.second}")
-        if (failed != null && running == null) Notice(
-            "Cell ${failed.second} failed, so the cells after it didn’t run.",
-            actions = listOf(NoticeAction("Go to cell ${failed.second}") { onGo(failed.first) }),
+        if (stoppedAt != null && running == null) Notice(
+            "Cell ${stoppedAt.second} failed, so the cells after it didn’t run.",
+            actions = listOf(NoticeAction("Go to cell ${stoppedAt.second}") { onGo(stoppedAt.first) }),
             onDismiss = onDismissFailed,
         )
     }

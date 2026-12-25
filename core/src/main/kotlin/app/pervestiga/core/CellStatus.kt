@@ -15,5 +15,11 @@ fun cellState(content: String, lastRun: LastRun?): CellState = when {
     else -> CellState.Failed
 }
 
+/** Each of [cells] as it is now in [d]: a run that ends is saved there, and a screen's own list isn't read again for it. One that is [running] has no state yet. */
+fun cellStates(cells: List<Cell>, d: LocalData, running: (String) -> Boolean): List<CellState> = cells.map { shown ->
+    val c = d.cells[shown.id] ?: shown
+    if (running(c.id)) CellState.Never else cellState(c.content, c.lastRun)
+}
+
 /** The first failed cell, by position (1-based), for "Go to cell N"; null when none failed. */
 fun firstFailed(states: List<CellState>): Int? = states.indexOf(CellState.Failed).takeIf { it >= 0 }?.plus(1)

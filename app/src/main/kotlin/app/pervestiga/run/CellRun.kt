@@ -54,7 +54,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One cell's run: what it shows while it goes (status, output, figures, how it ended) and everything
@@ -103,7 +102,7 @@ class CellRun(private val context: Context, private val cellId: String, internal
         // Most runs are over at once, and need no notification.
         val soon = if (here) scope.launch { delay(1_000); AgentSessions.cell(context, noteId, cellId, true) } else null
         job.invokeOnCompletion {
-            CellRuns.going.remove(cellId, this)
+            if (CellRuns.going[cellId] === this) CellRuns.going.remove(cellId)
             Backend.scope.launch(Dispatchers.Main) {
                 if (going === job) going = null
                 soon?.cancel()
@@ -370,7 +369,8 @@ class CellRun(private val context: Context, private val cellId: String, internal
 
 /** The cells' runs going now, by cell, so whoever shows or runs a cell next joins the run instead of starting over. */
 object CellRuns {
-    internal val going = ConcurrentHashMap<String, CellRun>()
+    /** Seen by screens: what they say of a cell follows it. */
+    internal val going = androidx.compose.runtime.mutableStateMapOf<String, CellRun>()
     fun of(cellId: String): CellRun? = going[cellId]
     /** Stops what runs in a note. */
     fun stop(noteId: String) = going.values.filter { it.noteId == noteId }.forEach { it.stop() }
