@@ -14,11 +14,28 @@ inside() { # system, command
   if [ "$E" = proot ]; then
     env -i PROOT_TMP_DIR="$T/tmp" PROOT_L2S_DIR="$r/.l2s" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$r" -b /dev -b /proc -b /sys -w /root /usr/bin/env -i "${with[@]}" /bin/bash -c "$2"
   else
-    env -i FR_ROOT="$r" FR_SHIM="$T/fr/libfastroot.so" FR_LAUNCH="$T/fr/fastroot-launch" FR_LIBPATH="$l:$r/usr/lib:$r/usr/local/lib" FR_EXE=/usr/bin/env FR_LOG="$T/log/fr" \
+    ${FIRST:-} env -i ${WITH:-} FR_ROOT="$r" FR_SHIM="$T/fr/libfastroot.so" FR_LAUNCH="$T/fr/fastroot-launch" FR_LIBPATH="$l:$r/usr/lib:$r/usr/local/lib" FR_EXE=/usr/bin/env FR_LOG="$T/log/fr" \
       FR_BINDS="/dev/fd=/proc/self/fd;/dev/shm=$T/shm" "$T/fr/fastroot-launch" "$l/ld-linux-aarch64.so.1" --library-path "$l:$r/usr/lib:$r/usr/local/lib" --preload "$T/fr/libfastroot.so" \
       "$r/usr/bin/env" -i "${with[@]}" /bin/bash -c "umask 022; cd /root; $2"
   fi
 }
+# Where it stops, and the first way of starting it that works.
+if [ "$E" = fastroot ]; then
+  uname -r; gcc --version | head -1; gcc -O2 -o "$T/likeandroid" scripts/trial/likeandroid.c || exit 1
+  way() { # name, first, with
+    export FIRST=$2 WITH=$3; local out; out=$(WITH="$3 FR_DEBUG=1" inside "$T/ready" 'id -u; uname -m; ls / | wc -l; python3 -c "print(6*7)"' 2>&1); echo "WAY $1: ${out//$'\n'/ | }" | cut -c1-900
+    local pc; pc=$(grep -o 'pc=[0-9a-f]*' <<<"$out" | head -1 | cut -c4-)
+    [ -z "$pc" ] || objdump -d --start-address=$((0x$pc - 32)) --stop-address=$((0x$pc + 12)) "$T/fr/fastroot-launch" 2>/dev/null | tail -14
+    grep -qx 42 <<<"$out"
+  }
+  for cc in gcc clang; do
+    make -s -C "$T/fr" clean; make -s -C "$T/fr" CC=$cc 2>/dev/null || { echo "WAY $cc doesn't build it"; continue; }
+    for w in "plain||" "android|$T/likeandroid|" "old start||FR_KEXEC=0" "android, old start|$T/likeandroid|FR_KEXEC=0" "no vdso||FR_NOVDSO=1" "no rseq||GLIBC_TUNABLES=glibc.pthread.rseq=0"; do
+      IFS='|' read -r n f e <<<"$w"; way "$cc, $n" "$f" "$e" && { echo "WORKS: $cc, $n"; break 2; }
+    done
+    false
+  done || { echo "No way of starting it works here"; exit 1; }
+fi
 rm -f "$T/ready/etc/resolv.conf"; printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >"$T/ready/etc/resolv.conf"
 printf 'APT::Sandbox::User "root";\nAPT::Install-Recommends "false";\nAcquire::Languages "none";\nDpkg::Use-Pty "0";\nAPT::Get::Assume-Yes "true";\n' >"$T/ready/etc/apt/apt.conf.d/99pervestiga"
 printf '#!/bin/sh\nexec "$@"\n' >"$T/ready/usr/local/bin/sudo"; chmod +x "$T/ready/usr/local/bin/sudo"
