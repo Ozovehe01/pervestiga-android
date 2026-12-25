@@ -104,7 +104,8 @@ if focus | grep -q "app.pervestiga/"; then
 else
   echo "google: Credential Manager UI in front ($(focus))"; back
 fi
-alive; waitfor "Create an account" 10
+alive; [ -z "$(find "Dismiss")" ] || tap "Dismiss"
+waitfor "Create an account" 10
 adb shell settings put secure show_ime_with_hard_keyboard 1 || true
 tap "Email or username"; alive; shot 2-typing; adb shell input keyevent 4; sleep 1; alive; shot 2-typed
 tap "Create an account"; alive; shot 3-create-account

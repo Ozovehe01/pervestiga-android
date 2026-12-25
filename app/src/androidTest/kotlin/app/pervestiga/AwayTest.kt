@@ -8,7 +8,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.pervestiga.core.AgentState
 import app.pervestiga.core.RunOutcome
+import app.pervestiga.core.onPhone
 import app.pervestiga.data.Backend
+import app.pervestiga.data.Offline
 import app.pervestiga.data.OpenedNote
 import app.pervestiga.data.SessionKeeper
 import app.pervestiga.run.AgentRuns
@@ -74,17 +76,40 @@ class AwayTest {
     }
 
     @Test fun aRequestIsKnownWhileItGoesAndLetGoWhenStopped() = onMain {
-        val note = id()
-        val session = AgentSessions.of(context, note)
-        session.start("What is here?", false, "python")
-        assertTrue(session.working)
-        assertEquals(listOf(note), AgentSessions.working.value.map { it.noteId })
-        AgentSessions.stop(note)
-        withTimeout(10_000) { while (session.working) delay(20) }
-        assertTrue(session.items.single().state is AgentState.Stopped)
-        assertTrue(AgentSessions.working.value.isEmpty())
-        assertSame("still there for whoever opens the note", session, AgentSessions.of(context, note))
-        AgentSessions.forget()
+        val auth = Backend.client.auth
+        auth.importSession(UserSession(accessToken = "test", refreshToken = "", expiresIn = 3600, tokenType = "bearer"), autoRefresh = false)
+        val note = Backend.createNote("Away").id // a request is about a note there is
+        try {
+            val session = AgentSessions.of(context, note)
+            session.start("What is here?", false, "python")
+            assertTrue(session.working)
+            assertEquals(listOf(note), AgentSessions.working.value.map { it.noteId })
+            AgentSessions.stop(note)
+            withTimeout(10_000) { while (session.working) delay(20) }
+            assertTrue(session.items.single().state is AgentState.Stopped)
+            assertTrue(AgentSessions.working.value.isEmpty())
+            assertSame("still there for whoever opens the note", session, AgentSessions.of(context, note))
+            AgentSessions.forget()
+        } finally {
+            Offline.update { it.copy(notes = it.notes - note, phone = it.phone - note) }
+            auth.clearSession()
+        }
+    }
+
+    /** With no account a note is made, read and kept on this phone, and nothing waits to be sent. */
+    @Test fun aNoteNeedsNoAccount() = onMain {
+        val note = Backend.createNote("Here")
+        try {
+            Backend.updateNote(note.id) { notes("kept") }
+            Backend.createEmptyCell(note.id, 0)
+            assertEquals("kept", Backend.note(note.id)?.notes)
+            assertEquals(1, Backend.cells(note.id).size)
+            val d = Offline.read()
+            assertTrue(d.onPhone(note.id))
+            assertTrue(d.outbox.isEmpty())
+        } finally {
+            Offline.update { d -> d.copy(notes = d.notes - note.id, cells = d.cells.filterValues { it.noteId != note.id }, phone = d.phone - note.id) }
+        }
     }
 
     /** The login library drops the login as the app goes to the background; the Assistant needs it there. */

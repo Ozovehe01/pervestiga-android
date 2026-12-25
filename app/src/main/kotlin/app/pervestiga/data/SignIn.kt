@@ -17,6 +17,7 @@ object SignIn {
     const val DATA = "Sign in to use your datasets."
     const val MODELS = "Sign in to use your models."
     const val PLAIN = "Notes, cells and the terminal work without an account."
+    const val ANY = "Sign in for the Assistant, the cloud and sync."
 
     private val _asked = MutableStateFlow<String?>(null)
     /** Why the sign-in is open; null when it isn't. */

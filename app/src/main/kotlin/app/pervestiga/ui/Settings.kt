@@ -65,8 +65,8 @@ fun SettingsScreen(onHome: () -> Unit) {
 
         if (!signedIn) Section("Account") {
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(app.pervestiga.data.SignIn.PLAIN + " Sign in for the Assistant, the cloud and sync.", Modifier.weight(1f), style = Type.sm, color = t.muted)
-                FilledBtn("Sign in", { app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.PLAIN) }, small = true)
+                Text(app.pervestiga.data.SignIn.PLAIN + " " + app.pervestiga.data.SignIn.ANY, Modifier.weight(1f), style = Type.sm, color = t.muted)
+                FilledBtn("Sign in", { app.pervestiga.data.SignIn.with(app.pervestiga.data.SignIn.ANY) }, small = true)
             }
         } else Section("Account") {
             // Who is signed in: an initial in a ring, the username, the email.
