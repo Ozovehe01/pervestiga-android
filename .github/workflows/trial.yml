@@ -8,11 +8,13 @@ concurrency: { group: "trial-${{ github.sha }}" }
 jobs:
   pages:
     # Phones with 16 KB pages: the same on a computer whose Linux has them (Debian's own, in a machine made here).
+    # That machine is slow, so each group of tests has its own.
+    strategy: { fail-fast: false, matrix: { group: [files, threads, folders, programs, older] } }
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-      - run: bash scripts/test-pvroot-16k.sh
+      - run: bash scripts/test-pvroot-16k.sh ${{ matrix.group }}
   trial:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60

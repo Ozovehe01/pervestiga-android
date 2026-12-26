@@ -18,4 +18,4 @@ up() { for _ in $(seq 90); do vm true 2>/dev/null && return; sleep 10; done; tai
 up; vm 'sudo cloud-init status --wait >/dev/null; sudo apt-get update -qq; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq linux-image-arm64-16k git gcc make patch curl gawk xz-utils python3 unzip pkg-config libtalloc-dev libfuse3-dev fuse3 >/dev/null 2>&1; k=$(ls /boot/vmlinuz-*16k | sed "s|.*vmlinuz-||"); sudo apt-get remove -y -qq $(dpkg-query -W -f "\${Package} " "linux-image-*" | tr " " "\n" | grep -v 16k) >/dev/null 2>&1; sudo update-grub 2>/dev/null; echo "kernel: $k"'
 vm 'sudo reboot' || true; sleep 30; up; vm 'uname -r; getconf PAGESIZE; [ "$(getconf PAGESIZE)" = 16384 ]'
 tar -cz --exclude=./.git --exclude=./app/src/main/python . | vm 'mkdir r && tar -xz -C r'
-vm 'cd r && bash scripts/test-pvroot.sh'
+vm 'cd r && bash scripts/test-pvroot.sh '"${1:-}"
