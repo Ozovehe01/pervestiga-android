@@ -1,5 +1,6 @@
 package app.pervestiga.data
 
+import app.pervestiga.core.SharedWithMe
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -31,17 +32,6 @@ data class ShareRow(
 @Serializable
 data class SharePerson(@SerialName("user_id") val userId: String, val username: String? = null, @SerialName("added_at") val addedAt: String, val accepted: Boolean = true)
 
-@Serializable
-data class SharedWithMe(
-    @SerialName("note_id") val noteId: String,
-    val title: String,
-    val outcome: String? = null,
-    val token: String,
-    val author: String? = null,
-    @SerialName("added_at") val addedAt: String,
-    /** An invitation not answered yet (Accept / Decline). */
-    val pending: Boolean = false,
-)
 
 
 object Shares {

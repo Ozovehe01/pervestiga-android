@@ -40,7 +40,7 @@ import app.pervestiga.core.kept
 import app.pervestiga.core.shown
 import app.pervestiga.data.Accounts
 import app.pervestiga.data.Backend
-import app.pervestiga.data.OfferException
+import app.pervestiga.core.OfferException
 import app.pervestiga.data.WebApi
 import app.pervestiga.run.LiveNote
 import kotlinx.coroutines.CancellationException

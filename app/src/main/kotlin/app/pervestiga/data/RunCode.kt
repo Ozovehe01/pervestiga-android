@@ -1,5 +1,6 @@
 package app.pervestiga.data
 
+import app.pervestiga.core.RanCode
 import app.pervestiga.core.cellOnPhone
 import app.pervestiga.core.codeHash
 import kotlinx.coroutines.Dispatchers
@@ -13,15 +14,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One code a cell ran: when it last did, and how many times. */
-@Serializable
-data class RanCode(@SerialName("code_hash") val hash: String, @SerialName("last_ran_at") val lastRanAt: String, val runs: Int = 1)
-
 /**
  * The exact code of every run (the web's lib/data/run-code.ts; table run_code, owner-only): kept as a
  * run starts, once per different code, so any result can be traced to what made it and put back.
  */
-object RunCode {
+object RunCode : app.pervestiga.core.RanCodes {
     @Serializable private data class Code(val code: String)
 
     /** The codes of a cell in a note on this phone alone, kept here. */
@@ -47,7 +44,7 @@ object RunCode {
     }
 
     /** The codes a cell ran, newest run first. */
-    suspend fun list(cellId: String): List<RanCode> {
+    override suspend fun list(cellId: String): List<RanCode> {
         val mine = withContext(Dispatchers.IO) { here(cellId) }.map { it.ran }
         if (Offline.read().cellOnPhone(cellId) || !Backend.signedIn()) return mine
         val there = Backend.client.from("run_code").select(Columns.list("code_hash", "last_ran_at", "runs")) {
@@ -60,7 +57,7 @@ object RunCode {
     }
 
     /** One of them, whole; null when it isn't kept. */
-    suspend fun read(cellId: String, hash: String): String? = withContext(Dispatchers.IO) { here(cellId) }.firstOrNull { it.ran.hash == hash }?.code ?: Backend.client.from("run_code").select(Columns.list("code")) {
+    override suspend fun read(cellId: String, hash: String): String? = withContext(Dispatchers.IO) { here(cellId) }.firstOrNull { it.ran.hash == hash }?.code ?: Backend.client.from("run_code").select(Columns.list("code")) {
         filter { eq("cell_id", cellId); eq("code_hash", hash) }
     }.decodeList<Code>().firstOrNull()?.code
 }

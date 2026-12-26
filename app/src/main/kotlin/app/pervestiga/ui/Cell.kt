@@ -72,7 +72,6 @@ import kotlinx.coroutines.launch
 
 private data class CodeValue(val language: String, val content: String)
 
-private data class Fix(val before: String, val code: String, val summary: String)
 
 /**
  * `before` / `after` are shown directly above the cell and directly below its run output (the cell's
@@ -442,7 +441,7 @@ fun CellBlock(
         }
     }
     if (placing) RunPlaceDialog(language, code.text, onDevice = runnable, onChange = { editLatest.value(it) }, onClose = { placing = false })
-    if (ranCode) RanCodeDialog(cell.id, cell.filename?.trim()?.ifEmpty { null } ?: "Code ${index + 1}", code.text, onPutBack = { editLatest.value(it) }, onClose = { ranCode = false })
+    if (ranCode) RanCodeDialog(app.pervestiga.data.RunCode, { Accounts.message(it, "load") }, cell.id, cell.filename?.trim()?.ifEmpty { null } ?: "Cell ${index + 1}", code.text, onPutBack = { editLatest.value(it) }, onClose = { ranCode = false })
     if (confirmRemove) ConfirmDialog("Remove this code?") { ok -> confirmRemove = false; if (ok) remove(cell, saver, onBeforeRemove, handle, savedOutputs) }
 }
 
@@ -453,23 +452,5 @@ private fun remove(cell: Cell, saver: Autosaver<*>, onBeforeRemove: suspend () -
         saver.flush()
         onBeforeRemove()
         if (runCatching { Backend.deleteCell(cell.id) }.isSuccess) OutputStore.delete(outputs)
-    }
-}
-
-/** The proposed fix as a minimal line diff. Accept replaces the code; Reject drops it. */
-@Composable
-private fun FixDiff(fix: Fix, onAccept: () -> Unit, onReject: () -> Unit) {
-    val hunks = remember(fix) { diffHunks(lineDiff(fix.before, fix.code)) }
-    Column(Modifier.fillMaxWidth().topLine(t.line).padding(top = 8.dp)) {
-        if (fix.summary.isNotEmpty()) Text(fix.summary, style = Type.sm, color = t.muted)
-        if (hunks.isEmpty()) {
-            Text("No change suggested.", Modifier.padding(vertical = 8.dp), style = Type.sm, color = t.muted)
-        } else {
-            DiffLines(fix.before, fix.code)
-        }
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (hunks.isNotEmpty()) FilledBtn("Accept fix", onAccept)
-            TextBtn(if (hunks.isNotEmpty()) "Reject" else "Close", onReject)
-        }
     }
 }

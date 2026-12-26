@@ -72,7 +72,7 @@ fun NoteListScreen(
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
     // Shared with me: read when home shows and whenever the notes change (online; nothing offline).
     val version by app.pervestiga.data.Backend.version.collectAsState()
-    var sharedWithMe by remember { mutableStateOf<List<app.pervestiga.data.SharedWithMe>>(emptyList()) }
+    var sharedWithMe by remember { mutableStateOf<List<app.pervestiga.core.SharedWithMe>>(emptyList()) }
     val signedIn = LocalSignedIn.current
     if (projectId == null) androidx.compose.runtime.LaunchedEffect(version, signedIn) { if (!signedIn) sharedWithMe = emptyList() else runCatching { app.pervestiga.data.Shares.sharedWithMe() }.onSuccess { sharedWithMe = it } }
     var query by rememberSaveable { mutableStateOf("") }

@@ -33,7 +33,7 @@ import app.pervestiga.core.searchTerms
 import app.pervestiga.core.toSee
 import app.pervestiga.core.withSeen
 import app.pervestiga.data.Backend
-import app.pervestiga.data.DATA_SOURCES
+import app.pervestiga.core.DATA_SOURCES
 import app.pervestiga.data.DataLibrary
 import app.pervestiga.data.OutputStore
 import app.pervestiga.data.PhoneStore

@@ -46,10 +46,8 @@ import app.pervestiga.core.formatLogged
 import app.pervestiga.core.higherIsBetter
 import app.pervestiga.core.metricsOf
 import app.pervestiga.core.scoreOf
-import app.pervestiga.data.Accounts
-import app.pervestiga.data.AttemptFacts
-import app.pervestiga.data.Attempts
-import app.pervestiga.data.Experiments
+import app.pervestiga.core.ATTEMPTS_SHOWN
+import app.pervestiga.core.AttemptFacts
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -60,13 +58,12 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, onOpen: (String) -> Unit, onStart: suspend (String) -> Unit) {
-    val tree = remember(noteId, notes) { family(noteId, notes).take(Attempts.SHOWN) }
+fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, /** Something new: a run here moves its score. */ news: Any?, factsOf: suspend (List<String>) -> AttemptFacts, said: (Throwable) -> String, onOpen: (String) -> Unit, onStart: suspend (String) -> Unit) {
+    val tree = remember(noteId, notes) { family(noteId, notes).take(ATTEMPTS_SHOWN) }
     val ids = tree.map { it.note.id }
     var facts by remember(noteId) { mutableStateOf<AttemptFacts?>(null) }
-    val runs by Experiments.runs(noteId).collectAsState() // a new run here moves its score
     // Offline the tree still shows; the changes and scores come with the connection.
-    LaunchedEffect(ids, runs?.firstOrNull()?.id) { if (ids.size > 1) runCatching { Attempts.facts(ids) }.onSuccess { facts = it }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
+    LaunchedEffect(ids, news) { if (ids.size > 1) runCatching { factsOf(ids) }.onSuccess { facts = it }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
     val f = facts
     val metrics = remember(f) { f?.let { metricsOf(it.runs) }.orEmpty() }
     var picked by remember(noteId) { mutableStateOf<String?>(null) }
@@ -104,7 +101,7 @@ fun AttemptTree(noteId: String, notes: List<NoteIndexItem>, onOpen: (String) -> 
         }
         Box(Modifier.fillMaxWidth()) { TextBtn("New attempt", { asking = true }) }
     }
-    if (asking) NewAttemptDialog(onStart) { asking = false }
+    if (asking) NewAttemptDialog(said, onStart) { asking = false }
 }
 
 /** One attempt: what was changed, and what it scored against the one it came from. Its dot says how it went. */
@@ -162,7 +159,7 @@ private fun Modifier.treeLines(lines: TreeLines, depth: Int, went: app.pervestig
 }
 
 @Composable
-private fun NewAttemptDialog(onStart: suspend (String) -> Unit, onClose: () -> Unit) {
+private fun NewAttemptDialog(said: (Throwable) -> String, onStart: suspend (String) -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var change by remember { mutableStateOf("") }
     var starting by remember { mutableStateOf(false) }
@@ -185,7 +182,7 @@ private fun NewAttemptDialog(onStart: suspend (String) -> Unit, onClose: () -> U
                 scope.launch {
                     try { onStart(change); onClose() } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
-                        error = Accounts.message(e, "new_attempt"); starting = false
+                        error = said(e); starting = false
                     }
                 }
             }, strong = true, enabled = !starting)

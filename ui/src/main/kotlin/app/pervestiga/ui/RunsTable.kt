@@ -49,15 +49,15 @@ import app.pervestiga.core.formatLogged
 import app.pervestiga.core.loggedColumns
 import app.pervestiga.core.loggedNumber
 import app.pervestiga.core.numericColumn
-import app.pervestiga.data.ExperimentRun
-import app.pervestiga.data.Experiments
+import app.pervestiga.core.ExperimentRun
+import app.pervestiga.core.RanCodes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-// Experiment tracking on the phone (the web's components/outputs/logged-values.tsx and
+// Experiment tracking (the web's components/outputs/logged-values.tsx and
 // components/notes/runs-table.tsx): what a run logged, under its output, and the note's runs side by
 // side, with a chart of one logged number across runs. Only what the code logged: nothing inferred.
 
@@ -74,18 +74,16 @@ private val OUTCOME = mapOf("error" to "failed", "timeout" to "timed out", "stop
 
 /** The note's Runs: every run of its cells that called log(), newest first. Nothing when no runs and no Python. */
 @Composable
-fun RunsSection(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCell: ((String) -> Unit)? = null, onPutBack: (String, String) -> Unit) {
+fun RunsTable(noteId: String, all: List<ExperimentRun>, cells: List<app.pervestiga.core.Cell>, codes: RanCodes, said: (Throwable) -> String, onRemove: suspend (String) -> Unit, onGoToCell: ((String) -> Unit)? = null, onPutBack: (String, String) -> Unit) {
     val cellIds = cells.map { it.id }
     val hasPython = cells.any { it.language == "python" }
-    val runs by Experiments.runs(noteId).collectAsState()
-    LaunchedEffect(noteId) { runCatching { Experiments.refresh(noteId) } }
-    val all = runs ?: return
     val scope = rememberCoroutineScope()
     var sortBy by remember(noteId) { mutableStateOf<String?>(null) }
     var desc by remember(noteId) { mutableStateOf(true) }
     var picked by remember(noteId) { mutableStateOf(listOf<String>()) }
     var metric by remember(noteId) { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<ExperimentRun?>(null) }
+    var problem by remember(noteId) { mutableStateOf<String?>(null) }
     var codeOf by remember { mutableStateOf<ExperimentRun?>(null) }
 
     if (all.isEmpty()) {
@@ -93,7 +91,7 @@ fun RunsSection(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCel
         Column(Modifier.padding(top = 40.dp)) {
             Eyebrow("Runs")
             Spacer(Modifier.height(6.dp))
-            Muted("Track a run: add log(accuracy=acc, lr=lr) to a cell. Each run that logs shows here, side by side, so you can see what changed.")
+            Muted("Add log(accuracy=acc) to a cell to compare its runs here.")
         }
         return
     }
@@ -156,7 +154,7 @@ fun RunsSection(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCel
                         checked = on,
                         onCheckedChange = { picked = if (on) picked - r.id else (picked.takeLast(1) + r.id) },
                         colors = CheckboxDefaults.colors(checkedColor = t.fg, uncheckedColor = t.faint, checkmarkColor = t.bg),
-                        modifier = Modifier.width(48.dp),
+                        modifier = Modifier.width(48.dp).height(tap()),
                     )
                     Column(Modifier.width(88.dp).padding(horizontal = 6.dp)) {
                         Text(runClock(r.ranAt), style = Type.sm, color = t.fg)
@@ -185,10 +183,10 @@ fun RunsSection(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCel
                             modifier = Modifier.width(104.dp).padding(horizontal = 6.dp),
                         )
                     }
-                    Box(Modifier.size(44.dp).then(if (cellIdx >= 0) Modifier.clickable { codeOf = r }.semantics { contentDescription = "Code of this run" } else Modifier), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(tap(44.dp)).then(if (cellIdx >= 0) Modifier.clickable { codeOf = r }.semantics { contentDescription = "Code of this run" } else Modifier), contentAlignment = Alignment.Center) {
                         if (cellIdx >= 0) BjIcon(Icons.Code, tint = t.faint, size = 16.dp)
                     }
-                    Box(Modifier.size(44.dp).clickable { removing = r }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(tap(44.dp)).clickable { removing = r }, contentAlignment = Alignment.Center) {
                         BjIcon(Icons.Trash, tint = t.faint, size = 16.dp)
                     }
                 }
@@ -197,14 +195,15 @@ fun RunsSection(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCel
         }
     }
 
+    ErrorLine(problem, onDismiss = { problem = null })
     codeOf?.let { r ->
         val i = cellIds.indexOf(r.cellId)
-        cells.getOrNull(i)?.let { c -> RanCodeDialog(c.id, c.filename?.trim()?.ifEmpty { null } ?: "Code ${i + 1}", c.content, r.codeHash, onPutBack = { onPutBack(c.id, it) }, onClose = { codeOf = null }) }
+        cells.getOrNull(i)?.let { c -> RanCodeDialog(codes, said, c.id, c.filename?.trim()?.ifEmpty { null } ?: "Cell ${i + 1}", c.content, r.codeHash, onPutBack = { onPutBack(c.id, it) }, onClose = { codeOf = null }) }
     }
     removing?.let { r ->
         ConfirmDialog("It goes from the table. The cell and its output stay.", title = "Remove this run?", confirmLabel = "Remove") { ok ->
             removing = null
-            if (ok) scope.launch { runCatching { Experiments.delete(noteId, r.id) } }
+            if (ok) scope.launch { try { onRemove(r.id) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; problem = said(e) } }
         }
     }
 }
@@ -294,7 +293,7 @@ private fun MetricChart(runs: List<ExperimentRun>, metric: String, options: List
         }
         val shown = picked?.let { points.getOrNull(it) }
         Text(
-            if (shown != null) "$metric ${formatLogged(kotlinx.serialization.json.JsonPrimitive(shown.second))} · ${runDay(shown.first)} ${runClock(shown.first)}" else "Tap the chart to read a run's value.",
+            if (shown != null) "$metric ${formatLogged(kotlinx.serialization.json.JsonPrimitive(shown.second))} · ${runDay(shown.first)} ${runClock(shown.first)}" else "Pick a run to read its value.",
             style = Type.xs, color = if (shown != null) t.fg else t.faint, modifier = Modifier.padding(top = 6.dp),
         )
     }

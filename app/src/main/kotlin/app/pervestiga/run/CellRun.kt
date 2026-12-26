@@ -376,12 +376,5 @@ object CellRuns {
     fun stop(noteId: String) = going.values.filter { it.noteId == noteId }.forEach { it.stop() }
 }
 
-/** Code as Format would leave it (Ruff for Python, indented JSON); as it is when it can't be formatted. */
-suspend fun formatSource(context: Context, lang: String, src: String): String = when (lang) {
-    "python" -> DeviceRunner.ruff(context).let { if (it.available) runCatching { it.format(src) }.getOrDefault(src) else src }
-    "json" -> runCatching {
-        val pretty = kotlinx.serialization.json.Json { prettyPrint = true }
-        pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), pretty.parseToJsonElement(src))
-    }.getOrDefault(src)
-    else -> src
-}
+/** Code as Format would leave it. */
+suspend fun formatSource(context: Context, lang: String, src: String): String = app.pervestiga.core.formatSource(DeviceRunner.ruff(context), lang, src)

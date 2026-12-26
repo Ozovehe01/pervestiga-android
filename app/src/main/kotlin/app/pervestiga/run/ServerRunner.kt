@@ -78,7 +78,7 @@ object ServerRunner {
             val there = cellId?.takeIf { !Offline.read().cellOnPhone(it) && Offline.send() }
             try {
                 return WebApi.startRun(language, code, there, AgentRuns.gpuOk(cellId), yes).also { if (cellId != null && there == null) CloudRuns.keep(cellId, it.id, codeHash(code)) }
-            } catch (e: app.pervestiga.data.OfferException) {
+            } catch (e: app.pervestiga.core.OfferException) {
                 val amount = e.amount
                 if (e.offer != "spend" || amount == null || amount <= (yes ?: 0.0)) throw e
                 if (stopped() || !SpendQuestions.ask(e.message.orEmpty()) || stopped()) return null

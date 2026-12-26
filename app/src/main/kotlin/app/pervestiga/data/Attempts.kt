@@ -1,5 +1,6 @@
 package app.pervestiga.data
 
+import app.pervestiga.core.AttemptFacts
 import app.pervestiga.core.AttemptRun
 import app.pervestiga.core.Logged
 import app.pervestiga.core.cellsOf
@@ -12,13 +13,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** What the experiment tree shows of each note in a family (the web's lib/data/attempts.ts): its text, its code, and what its runs logged. */
-class AttemptFacts(val bodies: Map<String, String>, val cells: Map<String, List<String>>, val runs: List<AttemptRun>)
-
 object Attempts {
-    /** The most notes a tree shows. */
-    const val SHOWN = 60
-
     @Serializable private data class Body(val id: String, val notes: String)
     @Serializable private data class Code(@SerialName("note_id") val noteId: String, val content: String)
     @Serializable private data class Ran(@SerialName("note_id") val noteId: String, @SerialName("ran_at") val ranAt: String, val outcome: String, val logged: Logged)

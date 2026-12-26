@@ -21,18 +21,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.pervestiga.core.codeHash
-import app.pervestiga.data.Accounts
-import app.pervestiga.data.RanCode
-import app.pervestiga.data.RunCode
+import app.pervestiga.core.RanCode
+import app.pervestiga.core.RanCodes
 
 /**
  * "Code that ran" (the web's ran-code.tsx): every different code a cell ran, what putting one back
  * would change, and Put it back. Opened from the cell's menu, or from a run in Runs (that run's code first).
  */
 @Composable
-fun RanCodeDialog(cellId: String, label: String, current: String, hash: String? = null, onPutBack: (String) -> Unit, onClose: () -> Unit) {
+fun RanCodeDialog(codes: RanCodes, said: (Throwable) -> String, cellId: String, label: String, current: String, hash: String? = null, onPutBack: (String) -> Unit, onClose: () -> Unit) {
     var list by remember { mutableStateOf<List<RanCode>?>(null) }
     var picked by remember { mutableStateOf(hash) }
     var code by remember { mutableStateOf<Pair<String, String?>?>(null) }
@@ -40,15 +40,15 @@ fun RanCodeDialog(cellId: String, label: String, current: String, hash: String? 
     var attempt by remember { mutableIntStateOf(0) }
     val nowHash = remember(current) { codeHash(current) }
     LaunchedEffect(cellId, attempt) {
-        runCatching { RunCode.list(cellId) }
+        runCatching { codes.list(cellId) }
             // The newest that isn't what the cell holds now: the one a person comes here for.
             .onSuccess { l -> list = l; if (picked == null) picked = (l.firstOrNull { it.hash != nowHash } ?: l.firstOrNull())?.hash }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = Accounts.message(it, "load") }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = said(it) }
     }
     LaunchedEffect(cellId, picked, attempt) {
         val p = picked ?: return@LaunchedEffect
-        runCatching { RunCode.read(cellId, p) }.onSuccess { code = p to it }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = Accounts.message(it, "load") }
+        runCatching { codes.read(cellId, p) }.onSuccess { code = p to it }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = said(it) }
     }
     val shown = code?.takeIf { it.first == picked }
     val same = picked == nowHash
@@ -69,7 +69,7 @@ fun RanCodeDialog(cellId: String, label: String, current: String, hash: String? 
                         Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (r in l) {
                                 val on = r.hash == picked
-                                Column(Modifier.border(1.dp, if (on) t.fg else t.line, CutLg).clickable { picked = r.hash }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Column(Modifier.border(1.dp, if (on) t.fg else t.line, CutLg).clip(CutLg).clickable { picked = r.hash }.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     Text("${runDay(r.lastRanAt)} ${runClock(r.lastRanAt)}", style = Type.sm, color = if (on) t.fg else t.muted)
                                     Text(if (r.hash == nowHash) "In the cell now" else if (r.runs == 1) "1 run" else "${r.runs} runs", style = Type.xs, color = t.faint)
                                 }
