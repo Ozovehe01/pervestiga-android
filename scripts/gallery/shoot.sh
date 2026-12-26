@@ -22,10 +22,11 @@ run() { # a note, its picture's name
   to_top; shot "$2-a"; for k in b c d e; do down; shot "$2-$k"; done; }
 open; sleep 5; [ -z "$(find Wait)" ] || tap Wait; [ -z "$(find "Open my notes")" ] || tap "Open my notes"
 waitfor "^Small networks" 60; shot 01-home; tap "^Small networks"; sleep 2; shot 01-project
-run "How many layers" 02-layers; run "Can one wide" 03-wide; run "How narrow" 04-narrow; run "How few" 05-steps
+run "How many layers" 02-layers; run "Can one wide" 03-wide
 adb shell am force-stop app.pervestiga; sleep 1; open
-for t in Figures Data Models Map; do tap "$t" && sleep 5 && shot "06-$t"; done
-list; tap "^How many layers"; waitfor "Save to cloud" 20; seek "Terminal" 8; tap "Terminal"; sleep 20; shot 07-term-a
-type_text "ls"; adb shell input keyevent 66; sleep 4; type_text "python3 widths.py"; adb shell input keyevent 66; sleep 30; shot 07-term-b; adb shell input keyevent 4; sleep 2; shot 07-term-c
-adb shell cmd uimode night no; list; tap "^How many layers"; waitfor "Save to cloud" 20; sleep 2; shot 08-light-a; down; shot 08-light-b
+for t in Figures Map; do tap "$t" && sleep 5 && shot "06-$t"; done
+list; tap "^How many layers"; waitfor "Save to cloud" 20; seek "Terminal" 8; tap "Terminal"; sleep 10
+say() { type_text "$1"; adb shell input keyevent 66; sleep "$2"; }
+say "ls" 25; say "python3 widths.py" 45; shot 07-term-a; say "wc -l spirals.py widths.py" 6; shot 07-term-b; adb shell input keyevent 4; sleep 2; shot 07-term-c
+adb shell cmd uimode night no; list; tap "^How many layers"; waitfor "Save to cloud" 20; sleep 2; shot 08-light-a; for k in b c; do down; shot "08-light-$k"; done
 adb logcat -d | grep -A25 "FATAL EXCEPTION" | head -40; ls smoke
