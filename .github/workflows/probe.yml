@@ -21,6 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - run: |
+          mkdir -p x app/src/main/jniLibs/x86_64 && unzip -q apks/app-debug-x86_64.apk 'lib/*' -d x && for f in x/lib/x86_64/*; do case $f in *python*|*chaquopy*|*crypto*|*ssl*|*sqlite*|*c++*) ;; *) cp $f app/src/main/jniLibs/x86_64/;; esac; done; ls app/src/main/jniLibs/x86_64
           ./gradlew --no-daemon -q -Pabi=x86_64 :app:assembleDebugAndroidTest
           t=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1); ls ~/.android/debug.keystore
           "$t/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android apks/app-debug-x86_64.apk
