@@ -130,6 +130,22 @@ class GitGateTest {
         } finally { gate.close(); closed.stop(0) }
     }
 
+    /** A phone between two networks finds nobody for a moment: what was asked is asked once, when there is one again. */
+    @Test fun aMomentWithoutANetwork() {
+        var away = 2
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val site = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply { createContext("/") { x -> asked += x.requestMethod + " " + x.requestBody.readBytes().decodeToString(); x.sendResponseHeaders(201, 2); x.responseBody.use { it.write("{}".toByteArray()) } }; start() }
+        val gate = GitGate({ key }) { at -> URL(at.replace(Regex("https://[^/]*"), if (away-- > 0) "http://nobody.invalid" else "http://127.0.0.1:${site.address.port}")).openConnection() as HttpURLConnection }
+        fun ask() = (URL(gate.ownBase.trimEnd('/') + "/api.github.com/user/repos").openConnection() as HttpURLConnection).run { requestMethod = "POST"; doOutput = true; outputStream.use { it.write("{\"name\":\"x\"}".toByteArray()) }; responseCode }
+        try {
+            assertEquals(201, ask())
+            assertEquals(listOf("POST {\"name\":\"x\"}"), asked)
+            away = 99
+            assertEquals(502, ask())
+            assertEquals(1, asked.size)
+        } finally { gate.close(); site.stop(0) }
+    }
+
     @Test fun nobodyElseGetsThrough() {
         fun ask(url: String) = (URL(url).openConnection() as HttpURLConnection).responseCode
         val out = gate.base.substringBeforeLast('/')

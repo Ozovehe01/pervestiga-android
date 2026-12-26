@@ -108,26 +108,26 @@ class GitGate(
         if (ask.writes && key == null) { needed(ask.repo, true, own); throw Refused(403, GITHUB_NOT_CONNECTED) }
         if (ask.writes && !own && ask.repo.lowercase() !in key!!.repos) throw Refused(403, notAllowed(ask.repo))
 
-        val out = open(ask.to)
-        out.requestMethod = first[0]
-        out.connectTimeout = 20_000
-        out.readTimeout = 120_000
-        out.useCaches = false
-        for (h in listOf("accept", "content-type", "content-encoding", "git-protocol", "user-agent")) heads[h]?.let { out.setRequestProperty(h, it) }
-        out.setRequestProperty("accept-encoding", "identity")
-        if (key != null) out.setRequestProperty("authorization", "Basic " + Base64.getEncoder().encodeToString("x-access-token:${key.token}".toByteArray()))
+        val size = heads["content-length"]?.toLongOrNull()
+        val out = try { started(ask.to) { out ->
+            out.requestMethod = first[0]
+            for (h in listOf("accept", "content-type", "content-encoding", "git-protocol", "user-agent")) heads[h]?.let { out.setRequestProperty(h, it) }
+            out.setRequestProperty("accept-encoding", "identity")
+            if (key != null) out.setRequestProperty("authorization", "Basic " + Base64.getEncoder().encodeToString("x-access-token:${key.token}".toByteArray()))
+            if (first[0] == "POST") {
+                out.instanceFollowRedirects = false // what is sent goes nowhere else
+                out.doOutput = true
+                if (size != null) out.setFixedLengthStreamingMode(size) else out.setChunkedStreamingMode(64 * 1024)
+            }
+        } } catch (_: SocketTimeoutException) { throw Refused(504, LATE) } catch (_: IOException) { throw Refused(502, AWAY) }
         try {
             val status = try {
                 if (first[0] == "POST") {
-                    out.instanceFollowRedirects = false // what is sent goes nowhere else
-                    out.doOutput = true
                     if (heads["expect"]?.lowercase() == "100-continue") { to.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray()); to.flush() }
-                    val size = heads["content-length"]?.toLongOrNull()
-                    if (size != null) out.setFixedLengthStreamingMode(size) else out.setChunkedStreamingMode(64 * 1024)
                     out.outputStream.use { if (size != null) copy(from, it, size) else chunks(from, it) }
                 }
                 out.responseCode
-            } catch (e: SocketTimeoutException) { throw Refused(504, "GitHub didn't answer in time. Try again.") } catch (e: IOException) { throw Refused(502, "GitHub can't be reached. Check the connection and try again.") }
+            } catch (_: SocketTimeoutException) { throw Refused(504, LATE) } catch (_: IOException) { throw Refused(502, AWAY) }
             if (status == 401 && key == null) needed(ask.repo, false, own)
             if (status == 401) throw Refused(403, if (key == null) "${ask.repo} is private or doesn't exist, and GitHub isn't connected yet. Connect it in Pervestiga to use it in every note, or run gh auth login to use it in this one. Then run the command again." else "GitHub doesn't let this connection in there. Connect GitHub again in Settings.")
             if (status == 404) throw Refused(404, "There is no ${ask.repo} that ${if (key == null) "everyone" else "the user's GitHub account"} can open.")
@@ -165,24 +165,24 @@ class GitGate(
             if (query == null || !onlyReads(query)) return answer(403, ONLY_READS)
             body = JsonObject(asked.filterKeys { it in setOf("query", "variables", "operationName") }).toString().toByteArray()
         }
-        val out = open(at)
-        out.requestMethod = method
-        out.connectTimeout = 20_000
-        out.readTimeout = 120_000
-        out.useCaches = false
-        out.instanceFollowRedirects = false // the key goes to GitHub alone: gh follows by itself
-        for ((h, v) in heads) if (h !in NOT_PASSED) out.setRequestProperty(h, v)
-        out.setRequestProperty("accept-encoding", "identity")
-        out.setRequestProperty("authorization", "token ${key.token}")
+        val out = try { started(at) { out ->
+            out.requestMethod = method
+            out.instanceFollowRedirects = false // the key goes to GitHub alone: gh follows by itself
+            for ((h, v) in heads) if (h !in NOT_PASSED) out.setRequestProperty(h, v)
+            out.setRequestProperty("accept-encoding", "identity")
+            out.setRequestProperty("authorization", "token ${key.token}")
+            if (body != null || sends) {
+                out.doOutput = true
+                if (body != null) out.setFixedLengthStreamingMode(body.size) else if (size != null) out.setFixedLengthStreamingMode(size) else out.setChunkedStreamingMode(64 * 1024)
+            } else if (!reads && method != "DELETE") { out.doOutput = true; out.setFixedLengthStreamingMode(0) }
+        } } catch (_: SocketTimeoutException) { rest(); return answer(504, LATE) } catch (_: IOException) { rest(); return answer(502, AWAY) }
         try {
             val status = try {
                 if (body != null || sends) {
-                    out.doOutput = true
-                    if (body != null) out.setFixedLengthStreamingMode(body.size) else if (size != null) out.setFixedLengthStreamingMode(size) else out.setChunkedStreamingMode(64 * 1024)
                     out.outputStream.use { if (body != null) it.write(body) else if (size != null) copy(from, it, size) else chunks(from, it) }
-                } else if (!reads && method != "DELETE") { out.doOutput = true; out.setFixedLengthStreamingMode(0); out.outputStream.close() }
+                } else if (!reads && method != "DELETE") out.outputStream.close()
                 out.responseCode
-            } catch (_: SocketTimeoutException) { return answer(504, "GitHub didn't answer in time. Try again.") } catch (_: IOException) { return answer(502, "GitHub can't be reached. Check the connection and try again.") }
+            } catch (_: SocketTimeoutException) { return answer(504, LATE) } catch (_: IOException) { return answer(502, AWAY) }
             to.write("HTTP/1.1 $status OK\r\n".toByteArray())
             for ((h, all) in out.headerFields) if (h != null && (h.lowercase() == "content-length" || h.lowercase() !in NOT_PASSED) && !h.startsWith("X-Android", ignoreCase = true)) for (v in all) to.write("$h: $v\r\n".toByteArray())
             to.write("connection: close\r\n\r\n".toByteArray())
@@ -191,9 +191,31 @@ class GitGate(
         } finally { out.disconnect() }
     }
 
+    /**
+     * A connection to GitHub that has begun, with nothing said on it yet. A phone between two networks finds nobody for a
+     * moment: it is tried again then, which is safe for whatever is asked, as nothing was.
+     */
+    private fun started(at: String, set: (HttpURLConnection) -> Unit): HttpURLConnection {
+        var tries = 0
+        while (true) {
+            val out = open(at)
+            out.connectTimeout = 20_000
+            out.readTimeout = 120_000
+            out.useCaches = false
+            set(out)
+            try { out.connect(); return out } catch (e: IOException) {
+                out.disconnect()
+                if (e is SocketTimeoutException || ++tries == 4) throw e
+                Thread.sleep(tries * 1_000L)
+            }
+        }
+    }
+
     private object Nowhere : OutputStream() { override fun write(b: Int) = Unit; override fun write(b: ByteArray, off: Int, len: Int) = Unit }
 
     private companion object {
+        const val LATE = "GitHub didn't answer in time. Try again."
+        const val AWAY = "GitHub can't be reached. Check the connection and try again."
         /** What is between two ends of one connection, and what the gate says itself. */
         val NOT_PASSED = setOf("host", "connection", "authorization", "accept-encoding", "content-length", "transfer-encoding", "keep-alive", "expect", "set-cookie", "cookie", "upgrade", "te", "trailer", "proxy-connection", "proxy-authorization")
     }
