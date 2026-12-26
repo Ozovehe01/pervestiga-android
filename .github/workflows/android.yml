@@ -417,7 +417,9 @@ jobs:
 
   release:
     # Only an APK that passed the emulator checks is published.
-    needs: [build, smoke, armv7, android15, android10, phone-files, pvroot-tests]
+    # The 32-bit version is on hold: its check (armv7) doesn't keep the 64-bit one back, and the 32-bit file
+    # published is the last one that passed.
+    needs: [build, smoke, android15, android10, phone-files, pvroot-tests]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -448,10 +450,11 @@ jobs:
         run: |
           TAG="build-${GITHUB_RUN_NUMBER}"
           cp apks/app-release-arm64-v8a.apk pervestiga.apk
-          cp apks/app-release-armeabi-v7a.apk pervestiga-32bit.apk
+          gh release download --pattern pervestiga-32bit.apk --output pervestiga-32bit.apk # the latest release's
+          test -s pervestiga-32bit.apk
           gh release create "$TAG" pervestiga.apk pervestiga-32bit.apk \
             --title "Pervestiga for Android 0.2.${GITHUB_RUN_NUMBER}" \
-            --notes "Built from ${GITHUB_SHA::7}. pervestiga.apk is for 64-bit phones (arm64-v8a: almost every Android phone of the last several years); pervestiga-32bit.apk is for older 32-bit phones (armeabi-v7a). Each carries Python 3.13 with numpy, pandas, matplotlib, seaborn, scipy, scikit-learn, Pillow, Plotly, Altair and Bokeh for its own chip only; figures, tables and charts open on their own screen and download as PNG, JPG, WebP, SVG, PDF, CSV or JSON. Install it on your phone (allow installs from your browser or Files app). Signed with the repo's sideload key, so each build installs over the last." \
+            --notes "Built from ${GITHUB_SHA::7}. pervestiga.apk is for 64-bit phones (arm64-v8a: almost every Android phone of the last several years); pervestiga-32bit.apk is for older 32-bit phones (armeabi-v7a) and is an earlier build. Each carries Python 3.13 with numpy, pandas, matplotlib, seaborn, scipy, scikit-learn, Pillow, Plotly, Altair and Bokeh for its own chip only; figures, tables and charts open on their own screen and download as PNG, JPG, WebP, SVG, PDF, CSV or JSON. Install it on your phone (allow installs from your browser or Files app). Signed with the repo's sideload key, so each build installs over the last." \
             --latest
       - name: The web's APK link reaches this release (pervestiga.apk, full release, latest)
         if: steps.newer.outputs.skip != 'true'

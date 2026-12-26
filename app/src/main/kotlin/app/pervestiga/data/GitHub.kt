@@ -170,7 +170,8 @@ object GitHub {
     private fun GitHubStatus.known() = also { held = null; remember(login, null) }.copy(signIn = canAsk)
 
     suspend fun status(): GitHubStatus {
-        if (key() != null) { toCloud(); return here() }
+        // Connected is connected: that isn't kept waiting for the cloud to be told.
+        if (key() != null) { Backend.scope.launch { toCloud() }; return here() }
         if (!Backend.signedIn()) return GitHubStatus(signIn = canAsk)
         return WebApi.github("GET").also { remember(it.login, null) }.copy(signIn = canAsk)
     }
