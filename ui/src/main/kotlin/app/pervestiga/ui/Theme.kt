@@ -112,7 +112,8 @@ fun PervestigaTheme(dark: Boolean = isDark(), content: @Composable () -> Unit) {
             bodyLarge = base.bodyLarge.copy(fontFamily = Type.sans), bodyMedium = base.bodyMedium.copy(fontFamily = Type.sans), bodySmall = base.bodySmall.copy(fontFamily = Type.sans),
             labelLarge = base.labelLarge.copy(fontFamily = Type.sans), labelMedium = base.labelMedium.copy(fontFamily = Type.sans), labelSmall = base.labelSmall.copy(fontFamily = Type.sans),
         )
-        MaterialTheme(colorScheme = scheme, typography = typography) {
+        // A dialog has the brand's corners, whoever opens it.
+        MaterialTheme(colorScheme = scheme, typography = typography, shapes = androidx.compose.material3.Shapes(extraLarge = Cut2xl)) {
             androidx.compose.material3.ProvideTextStyle(Type.body, content)
         }
     }

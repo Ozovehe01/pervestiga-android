@@ -1,13 +1,5 @@
-package app.pervestiga.engine
+package app.pervestiga.core
 
-import app.pervestiga.core.RuffDiagnostic
-import app.pervestiga.core.RuffSettings
-import app.pervestiga.core.guardProblems
-import app.pervestiga.core.withoutMagics
-import app.pervestiga.core.parseRuffOutput
-import app.pervestiga.core.ruffFixAll
-import app.pervestiga.core.shellLines
-import app.pervestiga.core.terminalCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -32,7 +24,7 @@ class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000
     suspend fun guard(code: String): List<Pair<Int, String>> = terminalCommand(code)?.let { listOf(it.line to it.message) } ?: guardProblems(run(RuffSettings.guardArgs(), withoutMagics(code)))
 
     private suspend fun run(args: List<String>, code: String): List<RuffDiagnostic> = withContext(Dispatchers.IO) {
-        check(available) { "Ruff is not available on this device" }
+        check(available) { "Ruff isn’t here" }
         val p = ProcessBuilder(listOf(binary.absolutePath) + args)
             .redirectErrorStream(false)
             .apply { environment()["NO_COLOR"] = "1" }
@@ -58,7 +50,7 @@ class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000
 
     /** Formats Python code using `ruff format` on stdin, returning the formatted source. */
     suspend fun format(code: String): String = withContext(Dispatchers.IO) {
-        check(available) { "Ruff is not available on this device" }
+        check(available) { "Ruff isn’t here" }
         val p = ProcessBuilder(listOf(binary.absolutePath) + RuffSettings.formatArgs())
             .redirectErrorStream(false)
             .apply { environment()["NO_COLOR"] = "1" }
@@ -77,3 +69,10 @@ class RuffProcess(private val binary: File, private val timeoutMs: Long = 10_000
     }
 }
 
+/** Code as Format would leave it (Ruff for Python, indented JSON); as it is when it can't be formatted. */
+suspend fun formatSource(ruff: RuffProcess, lang: String, src: String): String = when (lang) {
+    "python" -> if (ruff.available) runCatching { ruff.format(src) }.getOrDefault(src) else src
+    "json" -> runCatching { PRETTY.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), PRETTY.parseToJsonElement(src)) }.getOrDefault(src)
+    else -> src
+}
+private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }

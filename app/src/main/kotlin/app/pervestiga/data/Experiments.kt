@@ -1,6 +1,9 @@
 package app.pervestiga.data
 
-import app.pervestiga.core.Logged
+import app.pervestiga.core.ExperimentRun
+import app.pervestiga.core.cellsOf
+import app.pervestiga.core.runRow
+import app.pervestiga.core.sameRun
 import app.pervestiga.core.onPhone
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
@@ -12,28 +15,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One tracked run (the web's lib/data/experiments.ts; table experiment_runs, owner-only). */
-@Serializable
-data class ExperimentRun(
-    val id: String,
-    @SerialName("cell_id") val cellId: String,
-    @SerialName("ran_at") val ranAt: String,
-    val outcome: String,
-    val ms: Long,
-    val where: String,
-    @SerialName("code_hash") val codeHash: String,
-    val logged: Logged,
-)
-
 /**
  * Experiment tracking: each run whose code called log() is kept with what it logged, so a note shows
  * its runs side by side. Recorded after the run is saved, best effort: a run that couldn't be recorded
  * still shows in its cell.
  */
 object Experiments {
-    @Serializable private data class Id(val id: String)
-
     private val db get() = Backend.client
+    private val FIELDS = Columns.list("id", "cell_id", "ran_at", "outcome", "ms", "where", "code_hash", "logged")
     private val byNote = mutableMapOf<String, MutableStateFlow<List<ExperimentRun>?>>()
 
     /** The note's runs, newest first; null until loaded. */
@@ -51,22 +40,18 @@ object Experiments {
     suspend fun bringHere(noteId: String) { refresh(noteId); keepHere(noteId, runs(noteId).value.orEmpty()) }
     fun forget(noteId: String) { file(noteId).delete() }
 
-    private fun row(noteId: String, r: ExperimentRun) = buildJsonObject {
-        put("note_id", noteId); put("cell_id", r.cellId); put("ran_at", r.ranAt); put("outcome", r.outcome)
-        put("ms", r.ms); put("where", r.where); put("code_hash", r.codeHash)
-        put("logged", kotlinx.serialization.json.JsonObject(r.logged))
-    }
-
     suspend fun refresh(noteId: String) {
         if (Offline.read().onPhone(noteId)) { byNote.getOrPut(noteId) { MutableStateFlow(null) }.value = here(noteId); return }
         // Made while the note was on this phone alone: they join it, now that it syncs.
         val left = here(noteId)
         if (left.isNotEmpty() && Offline.send()) {
-            val known = db.from("experiment_runs").select(Columns.list("id")) { filter { eq("note_id", noteId) } }.decodeList<Id>().mapTo(HashSet()) { it.id }
-            left.filter { it.id !in known }.let { new -> if (new.isNotEmpty()) db.from("experiment_runs").insert(new.map { r -> kotlinx.serialization.json.JsonObject(row(noteId, r) + ("id" to kotlinx.serialization.json.JsonPrimitive(r.id))) }) }
+            val known = db.from("experiment_runs").select(FIELDS) { filter { eq("note_id", noteId) } }.decodeList<ExperimentRun>()
+            // A run of a cell that is gone has no place there.
+            val cells = Offline.read().cellsOf(noteId).mapTo(HashSet()) { it.id }
+            left.filter { r -> r.cellId in cells && known.none { sameRun(it, r) } }.let { new -> if (new.isNotEmpty()) db.from("experiment_runs").insert(new.map { runRow(noteId, it) }) }
             forget(noteId)
         }
-        val rows = db.from("experiment_runs").select(Columns.list("id", "cell_id", "ran_at", "outcome", "ms", "where", "code_hash", "logged")) {
+        val rows = db.from("experiment_runs").select(FIELDS) {
             filter { eq("note_id", noteId) }
             order("ran_at", Order.DESCENDING)
             limit(500)
@@ -78,9 +63,9 @@ object Experiments {
     suspend fun record(noteId: String, cellId: String, run: app.pervestiga.core.LastRun) {
         val logged = run.logged ?: return
         runCatching {
-            val outcome = when (run.outcome) { app.pervestiga.core.RunOutcome.Ok -> "ok"; app.pervestiga.core.RunOutcome.Error -> "error"; app.pervestiga.core.RunOutcome.Timeout -> "timeout"; app.pervestiga.core.RunOutcome.Stopped -> "stopped" }
+            val outcome = app.pervestiga.core.outcomeWord(run.outcome)
             val r = ExperimentRun(java.util.UUID.randomUUID().toString(), cellId, run.ranAt, outcome, run.ms, if (run.where == "server") "server" else "phone", run.codeHash.orEmpty(), logged)
-            if (Offline.read().onPhone(noteId)) keepHere(noteId, here(noteId) + r) else db.from("experiment_runs").insert(row(noteId, r))
+            if (Offline.read().onPhone(noteId)) keepHere(noteId, here(noteId) + r) else db.from("experiment_runs").insert(runRow(noteId, r))
             refresh(noteId)
         }.onFailure { android.util.Log.w("Experiments", "run not recorded", it) }
     }

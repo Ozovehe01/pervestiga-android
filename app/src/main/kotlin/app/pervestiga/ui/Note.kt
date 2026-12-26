@@ -528,7 +528,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     ErrorLine(uploadError, onDismiss = { uploadError = null })
                 }
 
-                cells.value?.let { cs -> RunsSection(note.id, cs, onGoToCell = ::goToCell, onPutBack = { id, code -> controls[id]?.putBack(code); goToCell(id) }) }
+                cells.value?.let { cs -> Runs(note.id, cs, onGoToCell = ::goToCell, onPutBack = { id, code -> controls[id]?.putBack(code); goToCell(id) }) }
 
                 NoteList("Sub-notes", subNotes, empty = null, onOpen = ::openNote) {
                     Column {
@@ -544,7 +544,7 @@ private fun Editor(note: Note, nav: NavHostController, openAt: String? = null) {
                     }
                 }
                 NoteList("Linked from", linkedFrom, empty = "No notes link here.", onOpen = ::openNote)
-                AttemptTree(note.id, notesIndex, onOpen = ::openNote, onStart = ::startAttempt)
+                AttemptTree(note.id, notesIndex, app.pervestiga.data.Experiments.runs(note.id).collectAsState().value?.firstOrNull()?.id, app.pervestiga.data.Attempts::facts, { Accounts.message(it, "new_attempt") }, onOpen = ::openNote, onStart = ::startAttempt)
 
                 // The note's own actions, in the open at its end (as the web: Pin, Move, Export, Delete).
                 Row(Modifier.padding(top = 40.dp).fillMaxWidth().topLine(t.line).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -811,34 +811,10 @@ private fun AutoRunTick(on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Text("Auto run", style = Type.xs, color = t.muted, maxLines = 1)
 }
 
-/** The note's Contents: its headings (as Jupyter's) and every code cell under the heading above it; folded until tapped. */
+/** The note's Runs, from the phone or its account. */
 @Composable
-private fun NoteContents(items: List<app.pervestiga.core.ContentsItem>, onGo: (app.pervestiga.core.ContentsItem) -> Unit) {
-    if (items.size < 2) return
-    var open by remember { mutableStateOf(false) }
-    val top = items.minOf { it.level }
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).card()) {
-        Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Contents", style = Type.sm, color = t.muted, modifier = Modifier.weight(1f))
-            BjIcon(Icons.Chevron, tint = t.faint, size = 14.dp, modifier = Modifier.rotate(if (open) -90f else 90f))
-        }
-        if (open) Column(Modifier.padding(bottom = 8.dp)) {
-            for (it in items) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { onGo(it) }.padding(start = ((it.level - top) * 14).dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (it.cellId != null) {
-                        Text("Cell ${it.n}", style = Type.output.copy(fontSize = Type.xs.fontSize), color = t.faint)
-                        if (it.text.isNotEmpty()) Text("  ${it.text}", style = Type.sm, color = t.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    } else {
-                        Text(it.text, style = Type.sm, color = if (it.level == top) t.fg else t.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
+private fun Runs(noteId: String, cells: List<app.pervestiga.core.Cell>, onGoToCell: (String) -> Unit, onPutBack: (String, String) -> Unit) {
+    val runs by app.pervestiga.data.Experiments.runs(noteId).collectAsState()
+    LaunchedEffect(noteId) { runCatching { app.pervestiga.data.Experiments.refresh(noteId) } }
+    RunsTable(noteId, runs ?: return, cells, app.pervestiga.data.RunCode, { Accounts.message(it, "load") }, { app.pervestiga.data.Experiments.delete(noteId, it) }, onGoToCell, onPutBack)
 }

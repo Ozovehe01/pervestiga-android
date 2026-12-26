@@ -7,7 +7,7 @@ import app.pervestiga.core.RunEvents
 import app.pervestiga.core.RunHandle
 import app.pervestiga.core.Stream
 import app.pervestiga.core.deviceTimeoutMs
-import app.pervestiga.engine.RuffProcess
+import app.pervestiga.core.RuffProcess
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
