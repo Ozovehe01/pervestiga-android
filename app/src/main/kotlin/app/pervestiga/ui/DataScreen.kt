@@ -1,5 +1,6 @@
 package app.pervestiga.ui
 
+import app.pervestiga.core.readableSize
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,11 +45,8 @@ import app.pervestiga.core.DATA_QUOTA
 import app.pervestiga.core.FriendlyException
 import app.pervestiga.core.openLine
 import app.pervestiga.data.Accounts
-import app.pervestiga.data.DATA_SOURCES
 import app.pervestiga.data.DataLibrary
 import app.pervestiga.data.Dataset
-import app.pervestiga.data.FoundDataset
-import app.pervestiga.data.FoundFile
 import app.pervestiga.data.WebApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -61,22 +59,6 @@ import java.io.InputStream
 // phone or the server; one search across public data platforms; and Sources, the
 // accounts runs read from (Hugging Face).
 
-/** Results shown at a time, and a dataset's files shown before "Show all". */
-private const val PAGE = 6
-private const val FILES_PAGE = 5
-
-private fun mb(b: Long) = when {
-    b >= 1_048_576 -> if (b >= 10 * 1_048_576) "${b / 1_048_576} MB" else "%.1f MB".format(java.util.Locale.US, b / 1_048_576.0)
-    b >= 1024 -> "${Math.round(b / 1024.0)} KB"
-    else -> "$b B"
-}
-
-private fun dayOf(iso: String): String = runCatching {
-    val d = java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-    val today = java.time.LocalDate.now()
-    when (d) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")) }
-}.getOrDefault("")
-
 /** Reads a stream up to [limit] bytes, throwing before allocating past it (guards against OOM on huge picks). */
 private fun readBounded(stream: InputStream, limit: Long): ByteArray {
     val out = ByteArrayOutputStream()
@@ -86,7 +68,7 @@ private fun readBounded(stream: InputStream, limit: Long): ByteArray {
         val n = stream.read(buf)
         if (n < 0) break
         total += n
-        if (total > limit) throw FriendlyException("That file is over ${mb(limit)}, the most one dataset can be.")
+        if (total > limit) throw FriendlyException("That file is over ${readableSize(limit)}, the most one dataset can be.")
         out.write(buf, 0, n)
     }
     return out.toByteArray()
@@ -123,7 +105,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
                             if (!c.isNull(1)) size = c.getLong(1)
                         }
                     }
-                    if (size > DATA_FILE_MAX) throw FriendlyException("That file is over ${mb(DATA_FILE_MAX)}, the most one dataset can be.")
+                    if (size > DATA_FILE_MAX) throw FriendlyException("That file is over ${readableSize(DATA_FILE_MAX)}, the most one dataset can be.")
                     val data = context.contentResolver.openInputStream(u)?.use { readBounded(it, DATA_FILE_MAX) } ?: ByteArray(0)
                     n to data
                 }
@@ -167,7 +149,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
         val used = list.orEmpty().sumOf { it.size }
         Row(Modifier.fillMaxWidth().padding(top = 32.dp), verticalAlignment = Alignment.Bottom) {
             Eyebrow("Files", Modifier.weight(1f))
-            if (list != null) Text("${mb(used)} of ${mb(DATA_QUOTA)} · up to ${mb(DATA_FILE_MAX)} a file", style = Type.xs, color = t.faint)
+            if (list != null) Text("${readableSize(used)} of ${readableSize(DATA_QUOTA)} · up to ${readableSize(DATA_FILE_MAX)} a file", style = Type.xs, color = t.faint)
         }
         if (list != null) Channel((used.toFloat() / DATA_QUOTA), Modifier.padding(top = 8.dp).fillMaxWidth(), color = if (used >= DATA_QUOTA) t.fail else t.fg)
         when {
@@ -175,7 +157,7 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
             list.isEmpty() -> Muted("No datasets yet. Upload a CSV, Excel, Parquet or any file, paste an address, or search the platforms below. The Assistant saves what it downloads here too.", Modifier.padding(top = 12.dp).fillMaxWidth().card().padding(16.dp))
             else -> Column(Modifier.padding(top = 12.dp).fillMaxWidth().card()) {
                 list.forEachIndexed { i, f ->
-                    FileRow(f, onRemove = { removing = f })
+                    FileRow(f.name, f.size, f.updatedAt, openLine(f.name), onRemove = { removing = f })
                     if (i < list.lastIndex) Hairline()
                 }
             }
@@ -183,7 +165,10 @@ fun DataScreen(onHome: () -> Unit, onSettings: () -> Unit) {
 
         PhoneFolders()
 
-        DatasetSearch { scope.launch { runCatching { DataLibrary.refresh() } } }
+        DatasetSearch(app.pervestiga.data.CloudLab, { e, action -> Accounts.message(e, action) }, "Public datasets, no sign-in. Add a file and every cell can open it.", DATA_FILE_MAX) {
+            WebApi.dataFetch(it.url, it.name.substringAfterLast('/'))
+            scope.launch { runCatching { DataLibrary.refresh() } }
+        }
 
         // Sources
         Column(Modifier.padding(top = 40.dp)) {
@@ -242,144 +227,5 @@ private fun PhoneFolders() {
             letGo = null
             if (ok) app.pervestiga.data.PhoneStore.disconnect(name)
         }
-    }
-}
-
-@Composable
-private fun FileRow(f: Dataset, onRemove: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(f.name, style = Type.output, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(mb(f.size), dayOf(f.updatedAt)).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.xs, color = t.faint)
-        }
-        TextBtn(if (copied) "Copied" else "Copy code", {
-            clipboard.setText(AnnotatedString(openLine(f.name))); copied = true
-            scope.launch { delay(1500); copied = false }
-        }, style = Type.xs)
-        Box(Modifier.size(44.dp).clickable(onClick = onRemove), contentAlignment = Alignment.Center) { BjIcon(Icons.Trash, tint = t.faint, size = 16.dp) }
-    }
-}
-
-/** Find datasets: one search across Hugging Face, Zenodo, OpenML, Harvard Dataverse and figshare (no sign-in). */
-@Composable
-private fun DatasetSearch(onAdded: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var asked by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<FoundDataset>?>(null) }
-    var missed by remember { mutableStateOf(listOf<String>()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var only by remember { mutableStateOf<String?>(null) }
-    var open by remember { mutableStateOf<String?>(null) }
-    /** Results shown: a few at a time, more on request, so the list never takes the whole screen. */
-    var limit by remember { mutableStateOf(PAGE) }
-    val names = DATA_SOURCES.values.toList()
-
-    fun search() {
-        val q = query.trim()
-        if (q.isEmpty() || searching) return
-        searching = true; error = null; open = null; only = null; asked = q; limit = PAGE
-        scope.launch {
-            try { val r = WebApi.dataSearch(q); results = r.results; missed = r.missed } catch (e: Exception) { error = Accounts.message(e, "load"); results = null } finally { searching = false }
-        }
-    }
-
-    Column(Modifier.padding(top = 40.dp)) {
-        Eyebrow("Find datasets")
-        Muted("One search across ${names.dropLast(1).joinToString(", ")} and ${names.last()}. Public datasets, no sign-in. Add a file and every cell can open it.", Modifier.padding(top = 4.dp))
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            UnderlineField(query, { query = it }, "iris, titanic, air quality…", Modifier.weight(1f), keyboard = KeyboardOptions(imeAction = ImeAction.Search), actions = KeyboardActions(onSearch = { search() }))
-            TextBtn("Search", { search() }, enabled = query.isNotBlank() && !searching)
-        }
-        if (searching) Working("Searching ${names.size} platforms…", Modifier.padding(top = 12.dp))
-        error?.let { Notice(it, Modifier.padding(top = 16.dp), onDismiss = { error = null }) }
-        val all = results
-        if (all != null && !searching) {
-            if (missed.isNotEmpty()) Muted("${missed.joinToString(", ") { DATA_SOURCES[it] ?: it }} didn’t answer this time; showing the others.", Modifier.padding(top = 10.dp), style = Type.xs, color = t.faint)
-            if (all.isEmpty()) Muted("No dataset titles match “$asked”. Try fewer or other words. OpenML matches exact dataset names only, such as iris or mnist_784.", Modifier.padding(top = 12.dp))
-            else {
-                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("All ${all.size}", only == null) { only = null; limit = PAGE }
-                    for ((id, name) in DATA_SOURCES) {
-                        val n = all.count { it.source == id }
-                        if (n > 0) Chip("$name $n", only == id) { only = id; limit = PAGE }
-                    }
-                }
-                val matching = all.filter { only == null || it.source == only }
-                val shown = matching.take(limit)
-                Column(Modifier.padding(top = 10.dp).fillMaxWidth().card()) {
-                    shown.forEachIndexed { i, d ->
-                        val key = "${d.source}:${d.id}"
-                        Row(Modifier.fillMaxWidth().clickable { open = if (open == key) null else key }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(d.title, style = Type.sm, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(DATA_SOURCES[d.source] ?: d.source, d.detail).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.xs, color = t.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(if (open == key) "Hide" else "Files", style = Type.xs, color = t.muted)
-                        }
-                        if (open == key) DatasetFiles(d, onAdded)
-                        if (i < shown.lastIndex) Hairline()
-                    }
-                }
-                if (matching.size > shown.size) TextBtn("Show ${minOf(PAGE, matching.size - shown.size)} more · ${shown.size} of ${matching.size}", { limit += PAGE }, Modifier.padding(top = 4.dp), style = Type.sm)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        label, style = Type.xs, color = if (on) t.bg else t.muted,
-        modifier = Modifier.background(if (on) t.fg else t.tint, Stud).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
-    )
-}
-
-@Composable
-private fun DatasetFiles(d: FoundDataset, onAdded: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val uri = LocalUriHandler.current
-    var files by remember(d.id) { mutableStateOf<List<FoundFile>?>(null) }
-    var error by remember(d.id) { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf<String?>(null) }
-    var added by remember { mutableStateOf(setOf<String>()) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var allFiles by remember(d.id) { mutableStateOf(false) }
-    LaunchedEffect(d.source, d.id) {
-        runCatching { WebApi.dataFiles(d.source, d.id).files }.onSuccess { files = it }.onFailure { error = Accounts.message(it, "load") }
-    }
-    Column(Modifier.fillMaxWidth().background(t.tint.copy(alpha = 0.4f)).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        val list = files
-        when {
-            error != null -> Muted(error!!, style = Type.xs)
-            list == null -> Working("Reading its files…")
-            list.isEmpty() -> Muted("No data files here (tables, arrays or data archives).", style = Type.xs)
-            else -> (if (allFiles) list else list.take(FILES_PAGE)).forEach { f ->
-                val tooBig = f.size > DATA_FILE_MAX
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(f.name, style = Type.output, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text((if (f.size > 0) mb(f.size) else "Size not given") + if (tooBig) " · over 50 MB" else "", style = Type.xs, color = t.faint)
-                    }
-                    when {
-                        f.url in added -> Text("Added", style = Type.xs, color = t.ok)
-                        tooBig -> Text("Server cell", style = Type.xs, color = t.faint)
-                        else -> TextBtn(if (adding == f.url) "Adding…" else "Add", {
-                            adding = f.url; problem = null
-                            scope.launch {
-                                try { WebApi.dataFetch(f.url, f.name.substringAfterLast('/')); added = added + f.url; onAdded() } catch (e: Exception) { problem = Accounts.message(e, "upload") } finally { adding = null }
-                            }
-                        }, enabled = adding == null, style = Type.xs)
-                    }
-                }
-            }
-        }
-        if (!allFiles && (files?.size ?: 0) > FILES_PAGE) TextBtn("Show all ${files!!.size} files", { allFiles = true }, style = Type.xs)
-        problem?.let { Text(it, Modifier.padding(top = 6.dp), style = Type.xs, color = t.fail) }
-        if (d.page.startsWith("https://")) TextBtn("More about it on ${DATA_SOURCES[d.source] ?: d.source}", { uri.openUri(d.page) }, style = Type.xs, underline = true)
     }
 }

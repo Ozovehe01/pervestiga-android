@@ -1,5 +1,13 @@
 package app.pervestiga.data
 
+import app.pervestiga.core.LabEntry
+import app.pervestiga.core.Lab
+import app.pervestiga.core.DataPlaces
+import app.pervestiga.core.FoundDatasets
+import app.pervestiga.core.FoundFiles
+import app.pervestiga.core.LabReply
+import app.pervestiga.core.LabPushed
+import app.pervestiga.core.OfferException
 import app.pervestiga.BuildConfig
 import app.pervestiga.core.AgentReply
 import app.pervestiga.core.AgentRequest
@@ -36,8 +44,6 @@ import kotlinx.serialization.json.jsonPrimitive
 // connected AI), and /api/agent (one step of the voice agent; the
 // words themselves come from the phone's own speech recognition, voice/Speech.kt). The server checks every limit (the day's GPU runs); the app shows its answer.
 
-/** A route's own words that come with something to offer: "hf" (Connect Hugging Face), "hf-jobs" (allow runs on their account there), "spend" (a yes to at most [amount] dollars). */
-class OfferException(message: String, val offer: String, val amount: Double? = null) : FriendlyException(message)
 
 /** The AI's own limit, said in the route's words: the agent waits out one that clears within a minute or two. */
 class LimitNotice(message: String, override val retryAfter: Double?) : FriendlyException(message), app.pervestiga.core.StatusFailure {
@@ -222,8 +228,8 @@ object WebApi {
         post("/api/data/fetch", FetchBody(url, name), FetchBody.serializer(), AddedData.serializer())
 
     /** Find datasets: one search across public data platforms (/api/data/search). */
-    suspend fun dataSearch(q: String): FoundDatasets =
-        call(HttpMethod.Get, "/api/data/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"), null, FoundDatasets.serializer())
+    suspend fun dataSearch(words: String): FoundDatasets =
+        call(HttpMethod.Get, "/api/data/search?q=" + java.net.URLEncoder.encode(words, "UTF-8"), null, FoundDatasets.serializer())
 
     /** The Assistant's find_papers: one search across open paper indexes (/api/papers/search). */
     suspend fun papers(q: String, since: Int?): app.pervestiga.core.PaperFind =
@@ -329,8 +335,8 @@ object WebApi {
         post("/api/lab/push", LabPushBody(e.path, e.kind, e.base?.takeIf { it.isNotEmpty() }, e.generates, repo, private), LabPushBody.serializer(), LabPushed.serializer())
 
     /** Find models: Hugging Face's public models, most downloaded first (/api/lab/models). */
-    suspend fun labModels(query: String, task: String?): List<app.pervestiga.core.FoundModel> =
-        call(HttpMethod.Get, "/api/lab/models?q=" + java.net.URLEncoder.encode(query, "UTF-8") + (task?.let { "&task=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), null, app.pervestiga.core.FoundModels.serializer()).models
+    suspend fun labModels(words: String, task: String?): List<app.pervestiga.core.FoundModel> =
+        call(HttpMethod.Get, "/api/lab/models?q=" + java.net.URLEncoder.encode(words, "UTF-8") + (task?.let { "&task=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""), null, app.pervestiga.core.FoundModels.serializer()).models
 
     /** Get: copies a Hugging Face model into the lab (/api/lab/get); where it went and its size. */
     suspend fun labGet(repo: String): LabGot = post("/api/lab/get", LabGetBody(repo), LabGetBody.serializer(), LabGot.serializer())
@@ -340,24 +346,23 @@ object WebApi {
         call(HttpMethod.Post, "/api/see", agentJson.encodeToString(SeeRequest.serializer(), request), SeeReply.serializer())
 }
 
+/** Models and Find datasets, as the screens both apps share ask for them (core's Find.kt). */
+object CloudLab : Lab, DataPlaces {
+    override suspend fun search(words: String) = WebApi.dataSearch(words)
+    override suspend fun files(source: String, id: String) = WebApi.dataFiles(source, id).files
+    override suspend fun list() = WebApi.labList()
+    override suspend fun models(words: String, task: String?) = WebApi.labModels(words, task)
+    override suspend fun get(repo: String) { WebApi.labGet(repo) }
+    override suspend fun download(path: String, kind: String) = WebApi.labDownload(path, kind)
+    override suspend fun ask(path: String, kind: String, base: String?, prompt: String) = WebApi.labTry(path, kind, base, prompt)
+    override suspend fun push(e: LabEntry, repo: String, private: Boolean) = WebApi.labPush(e, repo, private)
+}
 
 @kotlinx.serialization.Serializable data class FetchBody(val url: String, val name: String? = null)
 @kotlinx.serialization.Serializable data class AddedData(val name: String, val size: Long = 0)
-@kotlinx.serialization.Serializable data class FoundDataset(val source: String, val id: String, val title: String, val detail: String = "", val page: String = "")
-@kotlinx.serialization.Serializable data class FoundDatasets(val results: List<FoundDataset> = emptyList(), val missed: List<String> = emptyList())
-@kotlinx.serialization.Serializable data class FoundFile(val name: String, val size: Long = 0, val url: String)
-@kotlinx.serialization.Serializable data class FoundFiles(val files: List<FoundFile> = emptyList())
-
-/** The platforms Find datasets searches, as the user reads them (the web's SOURCE_NAMES). */
-val DATA_SOURCES = linkedMapOf("hf" to "Hugging Face", "zenodo" to "Zenodo", "openml" to "OpenML", "dataverse" to "Harvard Dataverse", "figshare" to "figshare")
-
 @kotlinx.serialization.Serializable data class LabDownloadBody(val path: String, val kind: String)
 @kotlinx.serialization.Serializable data class LabLink(val url: String)
 @kotlinx.serialization.Serializable data class LabTryBody(val path: String, val kind: String, val base: String? = null, val prompt: String)
-/** A try's answer: the model's reply, or why it didn't get one, and how long it took. */
-@kotlinx.serialization.Serializable data class LabReply(val reply: String? = null, val error: String? = null, val ms: Long = 0)
 @kotlinx.serialization.Serializable data class LabPushBody(val path: String, val kind: String, val base: String? = null, val generates: Boolean? = null, val repo: String, val private: Boolean)
-/** Where a push went: "user/name", and its page on huggingface.co. */
-@kotlinx.serialization.Serializable data class LabPushed(val repo: String, val url: String)
 @kotlinx.serialization.Serializable data class LabGetBody(val repo: String)
 @kotlinx.serialization.Serializable data class LabGot(val path: String, val bytes: Long = 0)
