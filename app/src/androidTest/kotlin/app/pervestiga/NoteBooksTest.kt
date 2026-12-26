@@ -57,6 +57,22 @@ class NoteBooksTest {
         assertFalse(dir.exists())
     }
 
+    @Test fun anAttemptRunsWithTheNotesOwnFiles() = runBlocking {
+        File(dir, "helper.py").writeText("rate = 0.5")
+        File(dir, "data/in.csv").apply { parentFile!!.mkdirs() }.writeText("x")
+        File(dir, "results/train.txt").writeText("old")
+        val new = app.pervestiga.data.Backend.newAttempt(id, "Lower the rate")
+        try {
+            val to = NoteBooks.folder(context, new)
+            assertEquals("rate = 0.5" to "x", File(to, "helper.py").readText() to File(to, "data/in.csv").readText())
+            assertFalse(File(to, "results/train.txt").exists())
+            assertEquals(1, Offline.read().cellsOf(new).size)
+        } finally {
+            Offline.update { d -> d.copy(notes = d.notes - new, cells = d.cells.filterValues { it.noteId != new }) }
+            NoteBooks.forget(new)
+        }
+    }
+
     private fun cell(code: String): String = runBlocking {
         val out = StringBuilder()
         val r = withContext(Dispatchers.Main) {

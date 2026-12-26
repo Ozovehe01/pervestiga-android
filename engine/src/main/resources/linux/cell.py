@@ -71,7 +71,9 @@ def main(job, out):
     sys.dont_write_bytecode = False
     sys.path.insert(0, here)
     import pv_capture
+    import pv_lacking
 
+    pv_lacking.watch(INSTALL)  # what the note's own files import
     sys.path.remove(here)
     sys.dont_write_bytecode = True
     with open(os.path.join(job, "code"), encoding="utf-8") as f:

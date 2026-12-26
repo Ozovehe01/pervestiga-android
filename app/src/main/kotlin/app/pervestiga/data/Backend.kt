@@ -507,6 +507,7 @@ object Backend {
             val ops = d.attempt(fromId, change, now(), ::newId)
             val made = (ops.firstOrNull() as? Op.CreateNote)?.note ?: throw DataError("Not found", status = 404)
             ops.forEach { Offline.change(it, notify = false) }
+            NoteBooks.attempt(fromId, made.id)
             changed()
             return made.id
         }
@@ -521,6 +522,7 @@ object Backend {
             if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.w("Backend", "the attempt's change wasn't written in", e)
         }
+        NoteBooks.attempt(fromId, id)
         changed()
         return id
     }

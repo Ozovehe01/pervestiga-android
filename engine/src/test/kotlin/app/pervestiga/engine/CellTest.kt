@@ -99,6 +99,33 @@ class CellTest {
         assertEquals("", no.out)
     }
 
+    /** What a cell has without asking, a program run in the terminal has, and so has a file of the note that a cell imports. */
+    @Test fun whatCellsHaveTheTerminalHas() {
+        val said = LinuxBox::class.java.getResource("/linux/pv_lacking.py")!!.readText()
+        val names = Regex("\"(\\w+)\": \"([\\w-]+)\"").findAll(said.substringAfter("PACKAGES = {").substringBefore("}")).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals(app.pervestiga.core.builtInPackages((app.pervestiga.core.DEVICE_PYTHON + app.pervestiga.core.PHONE_PYTHON).joinToString("\n") { "import $it" }), names)
+
+        for (name in listOf("seaborn", "bokeh", "altair")) wheel(work, name, "$name is here")
+        val here = "export PIP_NO_INDEX=1 PIP_FIND_LINKS=/work; "
+        File(work, "plot.py").writeText("import seaborn\nfrom bokeh import says\nprint(seaborn.says, says)\n")
+        assertEquals("Installing seaborn, bokeh (first use only)…\nseaborn is here bokeh is here\n", sh(here + "python3 plot.py"))
+        assertEquals("seaborn is here bokeh is here\n", sh("python3 plot.py"))
+        // One that is only looked for isn't installed, nor one a library would like to have.
+        assertEquals("None\n", sh(here + "python3 -c 'import importlib.util; print(importlib.util.find_spec(\"altair\"))'"))
+        File(work, "lib-packages").mkdirs(); File(work, "lib-packages/likes.py").writeText("try:\n    import altair\nexcept ImportError:\n    print('without')\n")
+        assertEquals("without\n", sh(here + "PYTHONPATH=lib-packages python3 -c 'import likes'"))
+        // An environment of the user's own is left to them.
+        assertTrue("No module named 'altair'" in sh(here + "python3 -m venv --without-pip mine && mine/bin/python3 -c 'import altair' || true"))
+        // One that can't be had says why, and Python says the rest.
+        sh(here + "python3 -c 'import openpyxl' || true").let { assertTrue(it, it.startsWith("Installing openpyxl (first use only)…") && "openpyxl couldn't be installed" in it && "No module named 'openpyxl'" in it) }
+
+        File(work, "charts.py").writeText("import altair\nprint(altair.says)\n")
+        val r = cell("import os\nos.environ.update(PIP_NO_INDEX='1', PIP_FIND_LINKS='/work')\nimport charts")
+        assertNull(r.end.error)
+        assertEquals("altair is here\n", r.out)
+        assertEquals("Installing altair (first use only)…\n", r.err)
+    }
+
     @Test fun itIsACellOfTheNote() {
         File(work, "cells").mkdirs()
         File(work, "cells/helper.py").writeText("def twice(x): return 2 * x\n")

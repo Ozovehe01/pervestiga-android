@@ -2,7 +2,7 @@
 # early and late, doesn't keep the next one from working, and npm is one download. Ends with ALL GOOD, or says what failed.
 failed=0
 is() { # what, expected, command
-  local said; said=$(timeout "${T:-280}" bash -c "$3" 2>&1 </dev/null); said=${said%$'\n'}
+  local said; said=$(timeout $((${T:-280} * ${SLOW:-1})) bash -c "$3" 2>&1 </dev/null); said=${said%$'\n'}
   if [[ $said == $2 ]]; then echo "ok: $1"; else echo "FAILED: $1: $said"; failed=1; fi
 }
 bash "$1" --setup /opt/get; export PATH=/opt/get/.open:$PATH:/opt/get

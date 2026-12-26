@@ -3,6 +3,7 @@
 # Android's refuses (proot/test/weakfs.c), what Android's rules refuse an app is refused (pvroot/test/likeandroid.c), and
 # PRoot used the same system before, and does after. On an ARM computer, after scripts/build-pvroot.sh.
 # With a name, only that group: files, threads, folders, programs, older.
+# SLOW: how many times longer everything may take, on a machine that is.
 #   needs libtalloc-dev libfuse3-dev fuse3 gawk
 set -uo pipefail
 cd "$(dirname "$0")/.."; T=$(readlink -f "$(mktemp -d "$HOME/pvroot.XXXX")"); mkdir "$T"/{tmp,shm,home,work,kept,phone,root}
@@ -15,7 +16,7 @@ R=$T/root; tar -xJf build/linux-host/linux.txz -C "$R" --no-same-owner; chmod -R
 cat /etc/resolv.conf >"$T/dns"; rm -f "$R/etc/resolv.conf"; echo 'nameserver 8.8.8.8' >"$R/etc/resolv.conf"
 printf 'APT::Sandbox::User "root";\nAPT::Install-Recommends "false";\nAPT::Get::Assume-Yes "true";\nDpkg::Use-Pty "0";\n' >"$R/etc/apt/apt.conf.d/99pervestiga"
 cp engine/src/main/resources/linux/{get,gh} engine/src/test/resources/{check,get,gh,links,phone-files,both}.sh engine/src/test/resources/names.py engine/src/test/resources/threads.py "$R/tmp/"
-E=(HOME=/root USER=root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin LANG=C.UTF-8 TERM=xterm DEBIAN_FRONTEND=noninteractive PIP_ROOT_USER_ACTION=ignore)
+E=(HOME=/root USER=root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin LANG=C.UTF-8 TERM=xterm DEBIAN_FRONTEND=noninteractive PIP_ROOT_USER_ACTION=ignore "SLOW=${SLOW:-1}")
 old() { env -i PROOT_TMP_DIR="$T/tmp" PROOT_L2S_DIR="$R/.l2s" PROOT_PHONE_FILES="$T/phone" build/linux-host/proot-phone --link2symlink --kill-on-exit -0 -r "$R" -b /dev -b "$T/shm:/dev/shm" -b /proc -b /sys -b "$T/home:/root" -b "$T/work:/work" -b "$T/phone:/sdcard" -w /work /usr/bin/env -i "${E[@]}" /bin/bash -c "$1"; }
 l=$R/usr/lib/aarch64-linux-gnu; libs=$l:$R/usr/lib:$R/usr/local/lib
 new() { env -i ${OLD:+OLD=1} FR_ROOT="$R" FR_SHIM="$lib/libpvroot.so" FR_LAUNCH="$lib/libpvroot-launch.so" FR_LIBPATH="$libs" FR_EXE=/usr/bin/env \
@@ -55,6 +56,8 @@ part "programs that install themselves, and stopped installs" new "ALL GOOD" 'ba
 part "GitHub's own program with the app's connection" new "ALL GOOD" 'bash /tmp/gh.sh /tmp/gh /tmp/get'
 fi
 if group older; then
+# On its own it has none of the programs that the group before leaves.
+[ -z "$only" ] || part "git and npm" new "ALL GOOD" 'bash /tmp/get --setup /opt/get; export PATH=$PATH:/opt/get; git --version && npm --version && echo "ALL GOOD"'
 part "the phone's own folders" new "ALL GOOD" 'bash /tmp/phone-files.sh /sdcard/Documents/test'
 export OLD=1 # Android 9 to 11: kernels without the calls of the last years, which end an app's program there
 part "on an older Android: the app's check" new fine 'cd /work && bash /tmp/check.sh'

@@ -90,7 +90,9 @@ class LinuxTest {
     /** Everything a person does at a terminal: installing with pip, apt and by just asking, an environment, git, a server. */
     @Test fun installsAndUsesEverything() {
         assertEquals("4950\n", ok("python3 -c 'print(sum(range(100)))'"))
-        ok("pip install modal && modal --version && pip install numpy && python3 -c 'import modal, numpy; print(numpy.arange(4).sum())'", 400_000).let { assertTrue(it, it.trim().endsWith("6") && "Successfully installed" in it) }
+        // What cells have, a program in the terminal has: installed the first time.
+        ok("echo 'import numpy; print(numpy.arange(3).sum())' > sum.py && python3 sum.py", 400_000).let { assertTrue(it, it.trim().endsWith("3") && "Installing numpy (first use only)" in it) }
+        ok("pip install modal && modal --version && python3 -c 'import modal, numpy; print(numpy.arange(4).sum())'", 400_000).let { assertTrue(it, it.trim().endsWith("6") && "Successfully installed" in it) }
         // git isn't there (another test may have had it): asking for it installs it (Debian's own installer, dpkg and all).
         sh("apt-get purge -y -qq git", timeoutMs = 200_000)
         ok("git init -q -b main . && git config user.name T && git config user.email t@example.com && echo one > f && git add f && git commit -qm first && echo two >> f && git diff --stat && git commit -qam second && git log --oneline", 400_000)
