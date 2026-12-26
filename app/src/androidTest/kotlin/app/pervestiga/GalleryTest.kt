@@ -66,7 +66,6 @@ class GalleryTest {
             Thread.sleep(5000); shot("n0")
             tap("Assistant"); Thread.sleep(6000)
             for (i in 1..14) { shot("a%02d".format(i))
-                if (i == 1) shell("uiautomator dump /data/local/tmp/tree.xml")
                 shell("input swipe 540 900 540 1500 700") }
         }
     }
