@@ -23,7 +23,6 @@ import app.pervestiga.data.Offline
 import app.pervestiga.ui.LocalNav
 import app.pervestiga.ui.LocalSignedIn
 import app.pervestiga.ui.NoteScreen
-import app.pervestiga.ui.OfflineBar
 import app.pervestiga.ui.PervestigaTheme
 import app.pervestiga.ui.t
 import kotlinx.coroutines.runBlocking
@@ -56,8 +55,7 @@ class GalleryTest {
                         val nav = rememberNavController()
                         CompositionLocalProvider(LocalSignedIn provides true, LocalNav provides nav) {
                             Box(Modifier.fillMaxSize().background(t.bg)) {
-                                Column {
-                                    OfflineBar(true, Modifier.statusBarsPadding())
+                                Column(Modifier.statusBarsPadding()) {
                                     NavHost(nav, "note", Modifier.weight(1f)) { composable("note") { NoteScreen(note.id, nav) } }
                                 }
                             }
@@ -66,8 +64,10 @@ class GalleryTest {
                 }
             }
             Thread.sleep(5000); shot("n0")
-            tap("Assistant"); Thread.sleep(3000)
-            for (i in 1..14) { shot("a%02d".format(i)); shell("input swipe 540 900 540 1500 700") }
+            tap("Assistant"); Thread.sleep(6000)
+            for (i in 1..14) { shot("a%02d".format(i))
+                if (i == 1) shell("uiautomator dump /data/local/tmp/tree.xml")
+                shell("input swipe 540 900 540 1500 700") }
         }
     }
 
@@ -78,7 +78,8 @@ class GalleryTest {
             for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
             return null
         }
-        val r = android.graphics.Rect(); find(inst.uiAutomation.rootInActiveWindow)!!.getBoundsInScreen(r)
-        shell("input tap ${r.centerX()} ${r.centerY()}")
+        var n = find(inst.uiAutomation.rootInActiveWindow)!!
+        while (!n.isClickable) n = n.parent!!
+        check(n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
     }
 }
