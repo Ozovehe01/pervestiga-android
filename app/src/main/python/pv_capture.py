@@ -34,6 +34,7 @@ import math
 import os
 import re
 import sys
+import warnings
 
 MANIFEST = "manifest.json"
 MAX_LOGGED = 50  # the most values one run may log
@@ -107,6 +108,8 @@ VECTOR_FORMATS = ("svg", "pdf")
 # boundary plot's SVG drops from about 8 MB to about 1 MB, so it fits beside the run's other outputs.
 VECTOR_DENSE_BYTES = 512 * 1024
 IMAGE_EXTS = {".png": "png", ".jpg": "jpg", ".jpeg": "jpg", ".gif": "gif", ".webp": "webp", ".svg": "svg", ".bmp": "bmp", ".mp4": "mp4", ".webm": "webm"}
+STILL = ("png", "jpg", "webp", "bmp")  # pictures that can be made lighter when a run's outputs are near their limit
+LIGHTER = (1, 0.75, 0.55, 0.4)  # in fewer colours first, then smaller
 # Formats whose files carry another extension: an animation's frame strip is a PNG.
 FILE_EXT = {"strip": "png"}
 # An animation's frame strip: this many frames in time order, each at most this wide, in this many columns.
@@ -137,6 +140,8 @@ class _Session:
         self.logged = {}  # scalar metrics/params the code logged, in order (log())
         self.saved = []  # files for the Data library that the app uploads after the run: {"name", "path"} (save_data())
         self.inline = 0
+        self.later = []  # figures' SVG and PDF, (item, name, data): written once every picture has its place
+        self.pictures = {}  # still pictures kept so far: {file name: size}, which can be made lighter for a later one
 
     def _name(self, fmt):
         # A file's extension is its format's, except an animation's frame strip (a PNG).
@@ -151,6 +156,41 @@ class _Session:
             f.write(data)
         self.total += len(data)
         return True
+
+    def _picture(self, name, data):
+        """Writes a still picture; one that doesn't fit is made lighter, then the ones before it: none goes missing."""
+        def fits(d):
+            if not self._write(name, d):
+                return False
+            self.pictures[name] = len(d)
+            return True
+
+        if fits(data):
+            return True
+        fmt = name.rsplit(".", 1)[-1]
+        said = "Pictures were made lighter so that all of them fit. For full quality, run the cell on your device."
+        for scale in LIGHTER:
+            small = _lighter(data, fmt, scale)
+            if small is None:
+                return False
+            if fits(small):
+                self.note(said)
+                return True
+        for scale in LIGHTER:
+            for other in sorted(self.pictures, key=self.pictures.get, reverse=True):
+                path = os.path.join(self.dir, other)
+                with open(path, "rb") as f:
+                    lighter = _lighter(f.read(), other.rsplit(".", 1)[-1], 1 if scale == 1 else 0.75)
+                if lighter is None or len(lighter) >= self.pictures[other]:
+                    continue
+                with open(path, "wb") as f:
+                    f.write(lighter)
+                self.total -= self.pictures[other] - len(lighter)
+                self.pictures[other] = len(lighter)
+                if fits(small):
+                    self.note(said)
+                    return True
+        return False
 
     def full(self):
         if len(self.items) >= MAX_OUTPUTS:
@@ -188,7 +228,10 @@ class _Session:
         names = {}
         for fmt, data in files.items():
             name = self._name(fmt)
-            if not self._write(name, data):
+            if fmt in VECTOR_FORMATS and names:  # a copy to download: after every picture
+                self.later.append((item, fmt, name, data))
+                continue
+            if not (self._picture(name, data) if fmt in STILL else self._write(name, data)):
                 size = len(data.encode("utf-8") if isinstance(data, str) else data) / (1024 * 1024)
                 what = f"“{item['title']}”" if item.get("title") else f"output {len(self.items) + 1}"
                 why = f"over the {MAX_FILE_BYTES // (1024 * 1024)} MB a file may be" if size * 1024 * 1024 > MAX_FILE_BYTES else f"past the {MAX_TOTAL_BYTES / (1024 * 1024):g} MB a run's outputs may total"
@@ -201,6 +244,16 @@ class _Session:
         self.items.append(item)
 
     def save(self):
+        # The PDFs first (what papers use), then the SVGs, for as long as there is room.
+        short = False
+        for item, fmt, name, data in sorted(self.later, key=lambda x: x[1] != "pdf"):
+            if self._write(name, data):
+                item["files"][fmt] = name
+            else:
+                short = True
+        self.later = []
+        if short:
+            self.note("Some figures have no PDF or SVG: there was no room for them. Run the cell on your device to have them all.")
         manifest = {"version": 1, "items": self.items, "notes": self.notes}
         if self.logged:
             manifest["logged"] = self.logged
@@ -209,6 +262,27 @@ class _Session:
         with open(os.path.join(self.dir, MANIFEST), "w", encoding="utf-8") as f:
             json.dump(manifest, f, allow_nan=False, default=str)
         return manifest
+
+
+def _lighter(data, fmt, scale):
+    """A picture's bytes in fewer colours and `scale` times its size; None when it can't be made."""
+    try:
+        import io
+
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(data))
+        im = im.convert("RGBA" if fmt == "png" and ("A" in im.mode or "transparency" in im.info) else "RGB")
+        if scale != 1:
+            im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
+        out = io.BytesIO()
+        if fmt == "png":
+            im.quantize(256, method=Image.Quantize.FASTOCTREE).save(out, format="PNG", optimize=True)
+        else:
+            im.save(out, format={"jpg": "JPEG"}.get(fmt, fmt.upper()), quality=75)
+        return out.getvalue()
+    except Exception:
+        return None
 
 
 # --------------------------------------------------------------------- emitters
@@ -320,16 +394,20 @@ def _vector_bytes(fig, fmt, extra):
     if not dense:
         return data
     try:
-        for artist in dense:
-            artist.set_rasterized(True)
-        buf = io.BytesIO()
-        fig.savefig(buf, format=fmt, dpi=FIG_DPI, bbox_inches="tight", **extra)
+        with warnings.catch_warnings():  # some (3D ones) can't be: ours to know, not the user's
+            warnings.simplefilter("ignore")
+            for artist in dense:
+                artist.set_rasterized(True)
+            buf = io.BytesIO()
+            fig.savefig(buf, format=fmt, dpi=FIG_DPI, bbox_inches="tight", **extra)
         lighter = buf.getvalue()
     except Exception:
         return data
     finally:
-        for artist in dense:
-            artist.set_rasterized(False)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for artist in dense:
+                artist.set_rasterized(False)
     if len(lighter) < len(data):
         if _session is not None:
             _session.note("A figure's many points or filled areas are stored as an image inside its SVG and PDF, so the files stay small; text and axes stay sharp.")
