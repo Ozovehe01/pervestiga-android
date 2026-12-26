@@ -192,11 +192,26 @@ class NoteBook(val dir: File, private val record: File) {
             ?.takeIf { r -> r.note == noteId && r.cells.values.all { c -> inFolder(c.code.path, CELLS_DIR) && (c.notes == null || inFolder(c.notes.path, CELLS_DIR)) && (c.result == null || inFolder(c.result.path, RESULTS_DIR)) && (c.made == null || (plain(c.made.folder) && c.made.files.keys.all(::plain))) } }
             ?: Record(noteId)
 
+    /** With the cells whose record was lost but whose file is there, word for word: it is theirs, not a new cell's. */
+    private fun Record.knowing(all: List<Cell>): Record {
+        val lost = all.filter { it.id !in cells }
+        if (lost.isEmpty()) return this
+        val known = cells.values.mapTo(HashSet()) { it.code.path }
+        val free = File(dir, CELLS_DIR).listFiles().orEmpty().map { "$CELLS_DIR/${it.name}" }.filter { it !in known && isCode(it) }.sorted().toMutableList()
+        val found = lost.mapNotNull { c ->
+            val h = hash(ended(lines(c.content)))
+            val same = free.filter { languageFromFilename(it) == c.language && hashOf(it) == h }
+            (same.firstOrNull { it.removePrefix("$CELLS_DIR/") == c.filename } ?: same.firstOrNull())?.let { free -= it; c.id to CellFiles(Agreed(it, h, hash(c.content))) }
+        }
+        return copy(cells = cells + found)
+    }
+
     private fun inFolder(path: String, folder: String) = path.startsWith("$folder/") && plain(path.removePrefix("$folder/"))
 
     /** Looks at both sides. [now] is the time for new rows (ISO); [clock] tells which files are still being written. */
     fun look(note: Note, cells: List<Cell>, now: String, newId: () -> String, clock: Long = System.currentTimeMillis()): Step {
-        val was = record(note.id)
+        val before = record(note.id)
+        val was = before.knowing(cells)
         val ops = mutableListOf<Op>()
         val kept = LinkedHashMap<String, String>()
         val tooBig = mutableListOf<String>()
@@ -339,7 +354,7 @@ class NoteBook(val dir: File, private val record: File) {
         if (made.isNotEmpty()) ops += Op.CreateCells(made)
 
         val next = Record(note.id, text, out)
-        val same = next == was && writes.isEmpty() && copies.isEmpty() && moves.isEmpty()
+        val same = next == before && writes.isEmpty() && copies.isEmpty() && moves.isEmpty()
         return Step(ops, kept, tooBig, again, if (same) null else ({ finish(copies, writes, moves, next) }))
     }
 
@@ -399,6 +414,33 @@ class NoteBook(val dir: File, private val record: File) {
     }
 
     companion object {
+        /**
+         * What else a new attempt needs of the folder [from] it comes from: the user's own files, beside the cells and
+         * in data/. The cells and the text are the app's to write, results are of runs it hasn't had, and what tools
+         * make they make again. [others]: folders in it that are sub-notes. [reserve]: room that is left free. Says
+         * what couldn't be had.
+         */
+        fun bring(from: File, to: File, others: Set<String> = emptySet(), reserve: Long = 200L * 1024 * 1024): List<String> {
+            val left = mutableListOf<String>()
+            fun into(path: String) {
+                for (f in File(from, path).listFiles().orEmpty().sortedBy { it.name }) {
+                    val rel = if (path.isEmpty()) f.name else "$path/${f.name}"
+                    if (leftOut(f.name) || f.name.endsWith(".part") || (path.isEmpty() && (f.name in others || f.name == NOTE_FILE || f.name == RESULTS_DIR || f.name == KEPT_DIR))) continue
+                    if (path == CELLS_DIR && (isCode(f.name) || f.name.endsWith(NOTES_END))) continue
+                    val at = File(to, rel)
+                    if (f.isDirectory && !isLink(f)) { if (!File(f, "pyvenv.cfg").isFile && !File(f, "CACHEDIR.TAG").isFile) { at.mkdirs(); into(rel) }; continue }
+                    if (at.exists()) continue
+                    try {
+                        if (!isLink(f) && to.usableSpace < f.length() + reserve) throw java.io.IOException("no room")
+                        if (isLink(f)) Files.copy(f.toPath(), at.toPath(), LinkOption.NOFOLLOW_LINKS)
+                        else Files.copy(f.toPath(), at.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+                    } catch (_: java.io.IOException) { left += "$rel wasn’t copied from the note this came from." }
+                }
+            }
+            into("")
+            return left
+        }
+
         /** A name in a folder, never a way out of it. */
         private fun plain(name: String) = name.isNotEmpty() && '/' !in name && name != "." && name != ".."
 

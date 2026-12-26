@@ -14,6 +14,7 @@ import app.pervestiga.core.SubFolders
 import app.pervestiga.core.cellsOf
 import app.pervestiga.core.mainOf
 import app.pervestiga.core.resultFiles
+import app.pervestiga.core.subNotes
 import app.pervestiga.core.subNotesBelow
 import app.pervestiga.run.AutoRuns
 import app.pervestiga.run.PhoneMachines
@@ -109,6 +110,16 @@ object NoteBooks {
     private fun files(dir: File): Map<String, Pair<Long, Long>> =
         (listOf(File(dir, NOTE_FILE)) + listOf(CELLS_DIR, RESULTS_DIR).flatMap { File(dir, it).listFiles().orEmpty().toList() })
             .associate { it.path to (it.lastModified() to it.length()) }
+
+    /** A new attempt has the files of the note it came from, those its code imports and reads. */
+    suspend fun attempt(from: String, to: String) {
+        inStep(from)
+        val left = locks.getOrPut(to) { Mutex() }.withLock {
+            withContext(Dispatchers.IO) { runCatching { NoteBook.bring(folder(app, from), folder(app, to).apply { mkdirs() }, Offline.read().subNotes(from).keys) } }
+        }.onFailure { android.util.Log.w("Pervestiga", "an attempt's files weren't copied", it) }.getOrDefault(emptyList())
+        if (left.isNotEmpty()) said.update { it + (to to it[to].orEmpty() + left) }
+        inStep(to)
+    }
 
     /** Whether the note's files are other than when this was last asked: a program still going may have changed them. */
     fun moved(noteId: String): Boolean { val now = files(folder(app, noteId)); val was = stood.put(noteId, now); return was != null && was != now }

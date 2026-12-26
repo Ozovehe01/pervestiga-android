@@ -388,4 +388,37 @@ class NoteBookTest {
         assertFalse(file("results/train").exists() || file("results/train.txt").exists())
         settled()
     }
+
+    @Test fun aLostRecordMakesNoCellTwice() {
+        step()
+        record.delete()
+        step()
+        assertEquals(listOf("a", "b"), app.cellsOf("n").map { it.id })
+        assertEquals(setOf("train.py", "cell-2.r"), file("cells").list()!!.toSet())
+        // And known from then on: what a program writes there is the cell's.
+        file("cells/train.py").writeText("print(2)\n")
+        step()
+        assertEquals("print(2)", cellNow("a")!!.content)
+        assertEquals(2, app.cellsOf("n").size)
+        settled()
+    }
+
+    @Test fun anAttemptHasTheFilesOfWhereItCameFrom() {
+        step()
+        file("spirals.py").writeText("def train(): pass\n")
+        file("data/deep").mkdirs(); file("data/deep/a.csv").writeText("x\n1\n")
+        file("cells/table.csv").writeText("mine")
+        file("results/train.txt").writeText("99")
+        for (d in listOf(".venv", ".git", "env", "Sub note", "kept", "src/__pycache__")) { file(d).mkdirs(); file("$d/f").writeText("no") }
+        file("env/pyvenv.cfg").writeText(""); file("src/lib.py").writeText("1")
+        val to = File(tmp.root, "attempt").apply { mkdirs() }
+        File(to, "note.md").writeText("# Attempt\n"); File(to, "src").mkdirs(); File(to, "src/lib.py").writeText("its own")
+        assertEquals(emptyList<String>(), NoteBook.bring(dir, to, setOf("Sub note")))
+        assertEquals(
+            mapOf("note.md" to "# Attempt\n", "spirals.py" to "def train(): pass\n", "data/deep/a.csv" to "x\n1\n", "cells/table.csv" to "mine", "src/lib.py" to "its own"),
+            to.walk().filter { it.isFile }.associate { it.relativeTo(to).invariantSeparatorsPath to it.readText() },
+        )
+        // Without the room for them, it says which.
+        assertTrue(NoteBook.bring(dir, File(tmp.root, "full").apply { mkdirs() }, reserve = Long.MAX_VALUE / 2).any { it.startsWith("spirals.py") })
+    }
 }

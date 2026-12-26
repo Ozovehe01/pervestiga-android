@@ -145,6 +145,10 @@ class LinuxBox(
         val tools = File(system, "usr/local/lib/pervestiga").apply { mkdirs() }
         for (name in OWN) File(tools, name).apply { writeText(part(name)); setExecutable(true, false) }
         File(tools, "phone").delete() // an earlier version's
+        // Every Python reads this as it starts: what cells have without asking, the terminal's programs have too.
+        for (python in File(system, "usr/local/lib").listFiles { f -> f.name.startsWith("python3") }.orEmpty()) File(python, "site-packages").takeIf { it.isDirectory }?.let { at ->
+            File(at, "pervestiga.pth").writeText("import os, sys; sys.path.append('/$HERE'); os.path.isfile('/$HERE/pv_lacking.py') and __import__('pv_lacking').watch(); sys.path.remove('/$HERE')\n")
+        }
         val bin = File(tools, "bin").apply { deleteRecursivelyNoFollow(); mkdirs() }
         fun link(name: String, to: String) = java.nio.file.Files.createSymbolicLink(File(bin, name).toPath(), File(to).toPath())
         for (name in Regex("NAMES=\"([^\"]+)\"").find(part("get"))!!.groupValues[1].split(' ').distinct()) link(name, "../get")
@@ -434,13 +438,14 @@ class LinuxBox(
             "PIP_DISABLE_PIP_VERSION_CHECK" to "1", "PIP_ROOT_USER_ACTION" to "ignore", "DEBIAN_FRONTEND" to "noninteractive", "BROWSER" to "open", "PV_OPEN" to "$TOOLS/.open",
         )
         /** The app's own files in it (resources/linux; pv_capture.py is the app's Python's too). */
-        private val OWN = listOf("get", "gh", "open", "cell.py", "pv_capture.py")
+        private val OWN = listOf("get", "gh", "open", "cell.py", "pv_capture.py", "pv_lacking.py")
         /** What runs a note's cell ([PhoneMachine.cell]). */
         internal const val CELL = "/usr/local/lib/pervestiga/cell.py"
         internal const val CELL_JOB = "/run/cell"
         internal const val CELL_OUT = "/run/cell-out"
         /** The self-installing commands, after everything else on PATH. */
         private const val TOOLS = "/usr/local/lib/pervestiga/bin"
+        private const val HERE = "usr/local/lib/pervestiga"
         private fun part(name: String) = LinuxBox::class.java.getResourceAsStream("/linux/$name")!!.use { it.reader().readText() }
 
         /** Android's: the programs in the app's native library folder. */

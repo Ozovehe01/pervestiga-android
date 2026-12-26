@@ -3,7 +3,7 @@
 mkdir -p "$1" && cd "$1" || exit 1
 failed=0
 is() { # what, expected, command
-  local said; said=$(timeout "${T:-60}" bash -c "$3" 2>&1); said=${said%$'\n'}
+  local said; said=$(timeout $((${T:-60} * ${SLOW:-1})) bash -c "$3" 2>&1); said=${said%$'\n'}
   if [[ $said == $2 ]]; then echo "ok: $1"; else echo "FAILED: $1: $said"; failed=1; fi
 }
 is "mine, and I may run it" "root 700" "echo hi > f; stat -c '%U %a' f"
