@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -836,7 +837,8 @@ fun FoldedCode(code: String, content: @Composable () -> Unit) {
     val folded = line * app.pervestiga.core.FOLD_LINES + 8.dp
     Column(Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus && fold) open = true }) {
         Box(Modifier.fillMaxWidth().then(if (closed) Modifier.heightIn(max = folded).clipToBounds() else Modifier)) {
-            content()
+            // Folded, the code keeps its whole height and is cut: held to less, it would scroll away from its line numbers.
+            Box(if (closed) Modifier.wrapContentHeight(Alignment.Top, unbounded = true) else Modifier) { content() }
             if (closed) Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.bg.copy(alpha = 0f), t.bg))),
