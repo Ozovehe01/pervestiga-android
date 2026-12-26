@@ -64,21 +64,26 @@ class GalleryTest {
                 }
             }
             Thread.sleep(5000); shot("n0")
-            tap("Assistant"); Thread.sleep(6000)
+            for (i in 1..12) {
+                if (tap("Wait")) Thread.sleep(3000)
+                if (seen("New chat") || seen("Clear") || !seen("Run all")) break
+                tap("Assistant"); Thread.sleep(6000)
+            }
             for (i in 1..14) { shot("a%02d".format(i))
                 shell("input swipe 540 900 540 1500 700") }
         }
     }
 
-    private fun tap(text: String) {
-        fun find(n: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
-            if (n == null) return null
-            if (n.text?.toString() == text || n.contentDescription?.toString() == text) return n
-            for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
-            return null
-        }
-        var n = find(inst.uiAutomation.rootInActiveWindow)!!
-        while (!n.isClickable) n = n.parent!!
-        check(n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+    private fun find(n: android.view.accessibility.AccessibilityNodeInfo?, text: String): android.view.accessibility.AccessibilityNodeInfo? {
+        if (n == null) return null
+        if (n.text?.toString() == text || n.contentDescription?.toString() == text) return n
+        for (i in 0 until n.childCount) find(n.getChild(i), text)?.let { return it }
+        return null
+    }
+    private fun seen(text: String) = find(inst.uiAutomation.rootInActiveWindow, text) != null
+    private fun tap(text: String): Boolean {
+        var n = find(inst.uiAutomation.rootInActiveWindow, text) ?: return false
+        while (!n.isClickable) n = n.parent ?: return false
+        return n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
     }
 }
